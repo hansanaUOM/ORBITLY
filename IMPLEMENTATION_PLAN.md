@@ -40,7 +40,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | Phase | Tasks | Status |
 |---|---|---|
 | 0 – Preparation | T00 | COMPLETED |
-| 1 – Foundation | T01–T09 | NOT STARTED |
+| 1 – Foundation | T01–T09 | IN PROGRESS (T01 done) |
 | 2 – Authentication | T10–T17 | NOT STARTED |
 | 3 – API layer | T18–T22 | NOT STARTED |
 | 4 – Main application | T23–T29 | NOT STARTED |
@@ -85,7 +85,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 1 — Foundation
 
 ## T01 — ESLint configuration and typecheck script
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Get `npm run lint` and a `typecheck` script working with 0 errors on the current code.
 - **Why:** Assignment requires ESLint passing; AGENTS.md requires lint + typecheck before any task is declared done.
 - **Prerequisites:** T00
@@ -100,6 +100,23 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** `npm run lint`, `npm run typecheck`.
 - **Manual verification:** Run both commands; optionally add an unused variable to a file and see lint flag it, then remove it.
 - **Expected outcome:** Working lint/typecheck commands used by every later task.
+- **Outcome:**
+  - Ran `npx expo lint` (first run). It installed `eslint@^9.0.0` (resolved 9.39.5) and `eslint-config-expo@~58.0.4` as devDependencies and generated a flat-config `eslint.config.js` that extends `eslint-config-expo/flat` with `ignores: ['dist/*']`. This is the SDK 58 recommended setup (https://docs.expo.dev/guides/using-eslint/).
+  - Extended `ignores` to `['dist/*', '.expo/*', '.github/modernize/*']`. `expo lint` already skipped these, but a plain `npx eslint .` (and the editor ESLint extension) linted Expo-generated `.expo/types/router.d.ts` and the gitignored local tooling script `.github/modernize/.runtime/agent-hooks/guardModernizeDelegation.mjs`, which produced 2 `no-unused-vars` warnings in code that isn't ours.
+  - Added `"typecheck": "tsc --noEmit"` to `package.json`. All existing scripts were kept.
+  - The starter template code needed **no lint fixes**: 0 errors and 0 warnings.
+  - `tsconfig.json` is unchanged (`strict: true` kept).
+  - **Files created:** `eslint.config.js`. **Files modified:** `package.json` (2 devDependencies + `typecheck` script), `package-lock.json` (257 added entries; lockfile comparison showed 0 existing packages changed version and 0 removed), `README.md` (lint/typecheck commands, tooling status), `IMPLEMENTATION_PLAN.md`.
+  - **Checks (actual results):**
+    - `npm run lint` → exit 0, no problems reported
+    - `npx eslint .` → exit 0, 0 errors, 0 warnings (before the extra ignores: 22 files, 0 errors, 2 warnings, all in `.github/modernize/`)
+    - `npm run typecheck` → exit 0
+  - **Warnings / limitations:**
+    - npm reports `eslint@9.39.5` as deprecated ("no longer supported"). `eslint@^9.0.0` is the range Expo's `expo lint` installs for SDK 58, so it was kept. Don't upgrade to ESLint 10 unless `eslint-config-expo` supports it.
+    - `npm audit` reports 3 moderate vulnerabilities in `minimatch`, pulled in through `expo` → `@expo/fingerprint`. The only fix offered is `npm audit fix --force`, which would downgrade to `expo@52` (breaking), so it was not applied. This is a dev-tooling dependency of Expo itself; wait for an Expo patch release.
+    - npm prints a "LF will be replaced by CRLF" Git notice for `package.json`/`package-lock.json`. This is a line-ending notice only.
+  - **Manual verification:** run `npm run lint` and `npm run typecheck`; both should finish with no errors. Optionally add `const unused = 1;` inside a component in `src/`, run `npm run lint` to see a warning, then remove it.
+  - **Next task:** T02 (Jest + RNTL). Its prerequisite (T01) is COMPLETED.
 
 ## T02 — Jest and React Native Testing Library setup
 - **Status:** NOT STARTED

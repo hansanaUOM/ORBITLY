@@ -81,7 +81,7 @@ Orbitly is designed to work **offline-first**:
 | Local storage | `@react-native-async-storage/async-storage` | Planned |
 | Connectivity | `@react-native-community/netinfo` | Planned |
 | Icons | Feather (`@react-native-vector-icons/feather`, to be confirmed in T05) | Planned |
-| Linting | ESLint (`eslint-config-expo`) | Planned |
+| Linting | ESLint 9 flat config (`eslint-config-expo`) | Configured |
 | Testing | Jest (`jest-expo`) + React Native Testing Library | Planned |
 
 ## External APIs
@@ -209,16 +209,11 @@ npm start          # expo start (dev server, then scan the QR code with Expo Go)
 npm run android    # expo start --android
 npm run ios        # expo start --ios
 npm run web        # expo start --web (web is not a target platform)
-npm run lint       # expo lint (ESLint is configured in task T01)
+npm run lint       # expo lint (ESLint flat config, eslint-config-expo)
+npm run typecheck  # tsc --noEmit
 ```
 
 `npm run reset-project` comes from the Expo template and will be removed in task T03. **Don't run it**, because it moves the source into `example/`.
-
-Type check:
-
-```bash
-npx tsc --noEmit
-```
 
 ### Demo account
 

@@ -219,7 +219,7 @@ src/
 3. Inspect the relevant existing code before changing it.
 4. Check current Expo SDK 58 docs / live API responses for anything you touch.
 5. Implement **only** the requested task. No unrelated refactoring.
-6. Run checks: `npx tsc --noEmit`, `npm run lint` (once T01 is done), `npm test -- --watchAll=false` (once T02 is done), plus task-specific checks.
+6. Run checks: `npm run typecheck`, `npm run lint`, `npm test -- --watchAll=false` (once T02 is done), plus task-specific checks.
 7. Update `IMPLEMENTATION_PLAN.md` (status, outcome, actual check results, remaining issues).
 8. Update `CLAUDE.md` if an architectural decision, convention or project-wide instruction changed.
 9. Update `README.md` if setup, architecture or implemented features changed (move items from "Planned" to "Implemented").
