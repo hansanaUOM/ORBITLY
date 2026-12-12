@@ -29,9 +29,9 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 **Statuses:** `NOT STARTED` · `IN PROGRESS` · `COMPLETED` · `BLOCKED`
 
 **Standard checks** (referred to as "standard checks" below):
-- `npx tsc --noEmit` — must exit 0
-- `npm run lint` — 0 errors (available from T01)
-- `npm test -- --watchAll=false` — all pass (available from T02)
+- `npm run typecheck` — must exit 0
+- `npm run lint` — 0 errors
+- `npm test` — all pass (runs once, no watch mode)
 
 ---
 
@@ -40,7 +40,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | Phase | Tasks | Status |
 |---|---|---|
 | 0 – Preparation | T00 | COMPLETED |
-| 1 – Foundation | T01–T09 | IN PROGRESS (T01 done) |
+| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T02 done) |
 | 2 – Authentication | T10–T17 | NOT STARTED |
 | 3 – API layer | T18–T22 | NOT STARTED |
 | 4 – Main application | T23–T29 | NOT STARTED |
@@ -119,7 +119,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T02 (Jest + RNTL). Its prerequisite (T01) is COMPLETED.
 
 ## T02 — Jest and React Native Testing Library setup
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Configure Jest (`jest-expo` preset) + RNTL so later tasks can add tests.
 - **Why:** ≥3 meaningful tests are mandatory; tests must be runnable from the start.
 - **Prerequisites:** T01
@@ -134,6 +134,44 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Run `npm test` and see the suite pass.
 - **Expected outcome:** Test infrastructure ready.
+- **Outcome:**
+  - **Docs checked:** https://docs.expo.dev/develop/unit-testing/, https://docs.expo.dev/versions/v58.0.0/ (no testing entry), RNTL quick-start and v14 migration guide (oss.callstack.com/react-native-testing-library).
+    - Confirmed: `jest-expo` 58 requires Jest 30, and Expo Router testing needs RNTL ≥ 14.
+    - **Differences from the original plan:**
+      - RNTL v14 has a required peer dependency `test-renderer@^1` (the replacement for the deprecated `react-test-renderer`). Expo's page doesn't mention it, so it was installed per RNTL's docs.
+      - In RNTL v14, `render`, `fireEvent`, `act` and `renderHook` are **async** (use `await`).
+      - Matchers such as `toBeOnTheScreen` are available automatically. No setup file is needed.
+  - **Dependencies (all devDependencies):**
+    - `jest` ~30.5.2 → 30.5.2
+    - `jest-expo` ~58.0.16 → 58.0.16
+    - `@types/jest` 30.0.0 (exact, as chosen by `expo install`)
+    - `@testing-library/react-native` ^14.1.1 → 14.1.1
+    - `test-renderer` ^1.3.3 → 1.3.3
+    - `@react-native/jest-preset` 0.88.2 is a required peer of `jest-expo`; npm installed it automatically (lockfile only), and it matches `react-native` 0.88.2.
+    - `react-test-renderer` is **not** installed.
+  - **Install note:** `npx expo install … -- --dev` run from Git Bash did not forward `--dev`, so the packages first landed in `dependencies`. They were moved to `devDependencies` with `npm install --save-dev` using the same version ranges, and `@types/jest` was re-pinned exactly with `--save-exact`. The lockfile comparison against HEAD shows 561 entries added, **0 removed, 0 existing versions changed**. npm marks `jest`, RNTL and `test-renderer` as `devOptional` because `expo-router` declares RNTL as an optional peer; this is expected.
+  - **Jest config (`package.json`):** `"jest": { "preset": "jest-expo" }` and `"test": "jest"`. Jest runs once and exits; it only watches if `--watch`/`--watchAll` is passed. No `transformIgnorePatterns` or other config was needed.
+  - **TypeScript:** added `"types": ["jest"]` to `tsconfig.json`. This is **required** because TypeScript 6 no longer includes `@types/*` packages automatically when `types` isn't set: without it, typecheck failed with `TS2593: Cannot find name 'it'`. `strict`, `paths` and the Expo base config are unchanged.
+  - **ESLint:** no change needed. `eslint-config-expo` turns `no-undef` off for TS files (the TypeScript compiler checks undefined names instead, and now knows the Jest globals). The test file is linted with 0 errors and 0 warnings. Tests must be `.ts`/`.tsx` (project convention); a `.js` test file would need Jest globals added to `eslint.config.js`.
+  - **Utility + test:**
+    - `src/utils/format-date.ts`: `formatDate(value: string | null | undefined): string | null`. It formats ISO dates (`YYYY-MM-DD`, e.g. APOD `date`) and ISO timestamps (e.g. Spaceflight News `published_at`) as `"12 Dec 2026"`. Date-only values are never shifted by the device time zone. Timestamps use the device-local date, and fractional seconds beyond milliseconds are trimmed before parsing so it doesn't depend on the JS engine. Missing, non-ISO or impossible dates return `null`.
+    - `src/utils/__tests__/format-date-test.ts`: 18 test cases.
+  - **RNTL readiness:** checked with a **temporary** test (deleted afterwards): `await render(<Text>…</Text>)` plus `toBeOnTheScreen()` passed.
+    - A temporary test rendering the template `ThemedText` **failed**: `src/constants/theme.ts` imports `@/global.css` (web font variables), and Jest can't parse CSS (`SyntaxError: Unexpected token ':'`). No permanent test needs it yet, so no speculative config was added. This must be handled in **T04** (when `theme.ts` is reworked) or at the latest **T06** (first component test): either drop the web-only CSS import (web isn't a target), or add a `moduleNameMapper` for `\.css$` to a stub.
+  - **Files created:** `src/utils/format-date.ts`, `src/utils/__tests__/format-date-test.ts`.
+  - **Files modified:** `package.json`, `package-lock.json`, `tsconfig.json`, `README.md`, `CLAUDE.md` (§1.1, §3.10, §3.11 testing/tooling conventions), `AI_USAGE.md` (log row), `IMPLEMENTATION_PLAN.md`.
+  - **Checks (actual results):**
+    - `npm test` → exit 0, 1 suite, **18/18 tests passed**
+    - `npm run lint` → exit 0
+    - `npx eslint .` → exit 0
+    - `npm run typecheck` → exit 0 (exit 2 before `types: ["jest"]` was added)
+  - **Warnings / limitations:**
+    - npm prints deprecation warnings for transitive packages (`glob@7/10/13`, `whatwg-encoding`).
+    - `npm audit` now reports 22 moderate vulnerabilities, all in transitive dev/tooling packages. They weren't investigated individually; `npm audit fix --force` would downgrade Expo and must not be used.
+    - Git shows "LF will be replaced by CRLF" notices.
+    - The first `jest` run takes ~14 s (cold Babel cache); later runs take under 1 s.
+  - **Manual verification:** run `npm test` (expect "Tests: 18 passed"), `npm run lint`, `npm run typecheck`. Optionally change one expected string in the test (e.g. `'1 Dec 2026'` → `'2 Dec 2026'`), run `npm test` to see it fail, then revert.
+  - **Next task:** T03 (remove starter template, app identity). Its prerequisite (T01) is COMPLETED. T03 changes `app.json` name/slug, which depends on pending decision **D10**.
 
 ## T03 — Remove starter template content and set app identity
 - **Status:** NOT STARTED
@@ -161,6 +199,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - Keep a light palette with the same keys (for bonus dark-mode toggle).
   - `Spacing`, `Radius`, `Typography` scale (display/title/heading/body/caption/label), `TouchTarget = 48`, `MaxContentWidth`.
   - Update `useTheme`, `ThemedText` (new type variants mapped to typography tokens), `ThemedView`.
+  - **Jest compatibility (found in T02):** `theme.ts` currently imports `@/global.css`, which Jest can't parse, so any component test that imports the theme fails. Either remove the web-only CSS import (and `src/global.css` if unused) or add a `moduleNameMapper` stub for `\.css$`. Choose one, and verify by rendering a themed component in a test.
   - `app.json` `userInterfaceStyle`: decide `"dark"` vs `"automatic"` per D8 and record it.
 - **Expected files:** `src/constants/theme.ts`, `src/hooks/use-theme.ts`, `src/components/themed-text.tsx`, `src/components/themed-view.tsx`, `app.json`.
 - **Technical considerations:** Check colour contrast (WCAG AA for body text). No new dependencies. Custom fonts are optional and out of scope unless approved.
@@ -188,7 +227,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Objective:** Build `Button` (primary/secondary/ghost, loading, disabled), `IconButton`, and `TextField` (label, error text, secure entry toggle).
 - **Why:** Reused by auth forms, details and favourites; enforce ≥48dp touch targets once.
 - **Prerequisites:** T05
-- **Scope:** `src/components/ui/button.tsx`, `icon-button.tsx`, `text-field.tsx`; accessibility props; pressed states; use tokens only. One RNTL test (e.g. Button disabled/loading does not fire `onPress`).
+- **Scope:** `src/components/ui/button.tsx`, `icon-button.tsx`, `text-field.tsx`; accessibility props; pressed states; use tokens only. One RNTL test (e.g. Button disabled/loading does not fire `onPress`). RNTL v14: `await render(...)`, `await fireEvent.press(...)`. Make sure the theme's CSS import is handled (see T04 note).
 - **Acceptance criteria:** Components have min height/width 48; RNTL test passes; standard checks pass.
 - **Checks:** standard checks.
 - **Manual verification:** Temporarily visible on the placeholder Home (remove before finishing) **or** verified via test only — state which.

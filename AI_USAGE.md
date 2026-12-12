@@ -49,3 +49,5 @@ Add entries below as development progresses (prompt summary → AI output → re
 | Date | Task | Summary |
 |---|---|---|
 | 2026-12-13 | T00 | Claude Code inspected the Expo starter repository and created the project documentation and implementation plan. Pending review by the developer. |
+| 2026-12-13 | T01 | Claude Code configured ESLint via `npx expo lint` and added a `typecheck` script. Reviewed and committed by the developer. |
+| 2026-12-13 | T02 | Claude Code set up Jest and RNTL. **AI self-correction (not yet a human correction):** the install command Claude itself had written into the T00 docs (`npx expo install … -- --dev`) put the test packages into `dependencies` when run from Git Bash. Claude noticed this in `package.json`, moved them to `devDependencies`, and updated `CLAUDE.md`. It also found that the plan had missed a required package (`test-renderer`, needed by RNTL v14) and a required tsconfig change (TypeScript 6 needs `"types": ["jest"]`). |

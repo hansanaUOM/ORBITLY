@@ -82,7 +82,7 @@ Orbitly is designed to work **offline-first**:
 | Connectivity | `@react-native-community/netinfo` | Planned |
 | Icons | Feather (`@react-native-vector-icons/feather`, to be confirmed in T05) | Planned |
 | Linting | ESLint 9 flat config (`eslint-config-expo`) | Configured |
-| Testing | Jest (`jest-expo`) + React Native Testing Library | Planned |
+| Testing | Jest 30 (`jest-expo`) + React Native Testing Library 14 | Configured |
 
 ## External APIs
 
@@ -211,6 +211,7 @@ npm run ios        # expo start --ios
 npm run web        # expo start --web (web is not a target platform)
 npm run lint       # expo lint (ESLint flat config, eslint-config-expo)
 npm run typecheck  # tsc --noEmit
+npm test           # jest (jest-expo preset), runs once
 ```
 
 `npm run reset-project` comes from the Expo template and will be removed in task T03. **Don't run it**, because it moves the source into `example/`.
@@ -221,7 +222,19 @@ DummyJSON test user: **`emilys` / `emilyspass`**.
 
 ## Testing
 
-*Planned (task T02 onward).* Jest (`jest-expo` preset) and React Native Testing Library. The planned suites cover:
+**Set up:** Jest 30 with the `jest-expo` preset, React Native Testing Library 14 (with `test-renderer`). Test files are named `*-test.ts(x)` and live in `__tests__/` folders next to the code they test.
+
+```bash
+npm test                      # run all tests once
+npx jest --watch              # watch mode while developing
+npx jest src/utils            # run tests in one folder
+```
+
+**Current suites:**
+
+- `src/utils/__tests__/format-date-test.ts`: date formatting for API dates and timestamps (valid dates, leap days, impossible dates, time-zone-safe calendar dates, invalid input)
+
+**Planned suites:**
 
 - Auth form validation
 - API response normalisation (news and APOD → `DiscoveryItem`)
@@ -229,7 +242,7 @@ DummyJSON test user: **`emilys` / `emilyspass`**.
 - Feed cache: written only on a successful, valid response, and never overwritten when a request fails
 - Offline banner and key UI components
 
-Once configured, run the tests with `npm test`. An optional Maestro E2E flow is planned in T38.
+An optional Maestro E2E flow is planned in T38.
 
 ## Screenshots
 
