@@ -1,0 +1,621 @@
+# Orbitly — Implementation Plan
+
+> Living plan for **Orbitly – Space & Science Explorer** (IN3210 Assignment 2).
+> Claude must read `CLAUDE.md` and this file before starting any task, and update this file after finishing one.
+
+---
+
+## How to use this plan (permanent instructions)
+
+**Before a task**
+1. Read `CLAUDE.md` then this file.
+2. Locate the task by ID. Confirm every prerequisite is **COMPLETED**. If not, stop and report.
+3. Set the task's status to **IN PROGRESS**.
+4. Implement only the scope listed. Anything discovered outside scope → note it under "Notes / follow-ups", do not do it.
+
+**After completing a task**
+1. Update the task's **Status** (COMPLETED / BLOCKED / IN PROGRESS if partial).
+2. Fill in the task's **Outcome** block: what was implemented, files changed, dependencies added.
+3. Record the **actual** results of tests/checks (command + pass/fail + counts). Never record unexecuted checks as passing.
+4. Record anything that remains incomplete.
+5. Explain how the user can manually verify the result (or why manual verification isn't applicable).
+6. Identify the next task and state whether its prerequisites are satisfied.
+7. Provide the technical context ChatGPT needs to prepare the next Claude prompt.
+8. Suggest a Git commit message (Claude never commits — see `CLAUDE.md` §8).
+9. **Do not begin the next task automatically.** The user reviews and decides when to proceed.
+
+Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`, `T24b`) and record why. If a decision changes, update `CLAUDE.md` §10 and README "Key decisions".
+
+**Statuses:** `NOT STARTED` · `IN PROGRESS` · `COMPLETED` · `BLOCKED`
+
+**Standard checks** (referred to as "standard checks" below):
+- `npx tsc --noEmit` — must exit 0
+- `npm run lint` — 0 errors (available from T01)
+- `npm test -- --watchAll=false` — all pass (available from T02)
+
+---
+
+## Progress overview
+
+| Phase | Tasks | Status |
+|---|---|---|
+| 0 – Preparation | T00 | COMPLETED |
+| 1 – Foundation | T01–T09 | NOT STARTED |
+| 2 – Authentication | T10–T17 | NOT STARTED |
+| 3 – API layer | T18–T22 | NOT STARTED |
+| 4 – Main application | T23–T29 | NOT STARTED |
+| 5 – Offline-first (mandatory) | T30–T36 | NOT STARTED |
+| 6 – Testing & quality | T37–T40 | NOT STARTED |
+| 7 – Finalisation | T41–T46 | NOT STARTED |
+
+**Requirement → task traceability**
+
+| Requirement | Tasks |
+|---|---|
+| Registration/login + validation (DummyJSON) | T10, T12, T13, T14 |
+| Secure token storage (Keychain/Keystore) | T11, T15 |
+| User name in header/profile | T16, T25 |
+| Logout clears session | T16 |
+| Auth flow / tabs / Home→Details stack / typed params | T09, T26 |
+| Home cards + loading/error/empty/retry | T07, T23, T24, T25 |
+| Details by ID + favourite toggle | T26, T28 |
+| Redux Toolkit + RTK Query (+ README reasoning) | T08, T19, T21, T22, T43 |
+| Favourites (add/remove, tab, persist, offline) | T27, T28, T29, T34 |
+| Design system, Feather icons, responsive, ≥44pt/48dp | T04, T05, T06, T07, T39 |
+| TypeScript, feature folders, ESLint, ≥3 tests | T01, T02, T37, T40 |
+| Offline: banner, cache last list, offline view, auto-refresh, safe failure | T30–T36 |
+| README / AI_USAGE / demo video | T43, T44, T46 (+ progressive updates) |
+| Bonus | T42 |
+
+---
+
+# Phase 0 — Preparation
+
+## T00 — Repository assessment, documentation and implementation plan
+- **Status:** COMPLETED (2026-12-13)
+- **Objective:** Inspect the Expo starter and create `CLAUDE.md`, `IMPLEMENTATION_PLAN.md`, `README.md`, `AI_USAGE.md`.
+- **Outcome:**
+  - Repo is a fresh `create-expo-app` (SDK 58) template: Expo Router with `NativeTabs` (Home/Explore demo screens), template theme in `src/constants/theme.ts`, themed components, `scripts/reset-project.js`. No ESLint config, no Jest, no Redux, no `.env`. `npx tsc --noEmit` passes on the template.
+  - Assignment PDF / SRS PDF are **not** in the repository — requirements were taken from the task prompt.
+  - Live API checks: DummyJSON login works; `/users/add` is simulated and new users cannot log in; Spaceflight News list + detail endpoints work; **NASA APOD returned HTTP 503** on repeated calls.
+  - No application code changed. No dependencies installed. No Git operations performed.
+
+---
+
+# Phase 1 — Foundation
+
+## T01 — ESLint configuration and typecheck script
+- **Status:** NOT STARTED
+- **Objective:** Get `npm run lint` and a `typecheck` script working with 0 errors on the current code.
+- **Why:** Assignment requires ESLint passing; AGENTS.md requires lint + typecheck before any task is declared done.
+- **Prerequisites:** T00
+- **Scope:**
+  - Run `npx expo lint` (first run installs `eslint` + `eslint-config-expo` and generates flat `eslint.config.js` — verify current behaviour in Expo docs first).
+  - Add `"typecheck": "tsc --noEmit"` to `package.json` scripts.
+  - Add ignores for generated folders if needed (`.expo/`, `dist/`, `.github/modernize/`).
+  - Fix any lint errors in existing template code (minimal changes).
+- **Expected files:** `eslint.config.js` (new), `package.json`, `package-lock.json`.
+- **Technical considerations:** Flat config is the default since SDK 53. Don't add Prettier unless the user asks.
+- **Acceptance criteria:** `npm run lint` exits 0 with 0 errors; `npm run typecheck` exits 0.
+- **Checks:** `npm run lint`, `npm run typecheck`.
+- **Manual verification:** Run both commands; optionally add an unused variable to a file and see lint flag it, then remove it.
+- **Expected outcome:** Working lint/typecheck commands used by every later task.
+
+## T02 — Jest and React Native Testing Library setup
+- **Status:** NOT STARTED
+- **Objective:** Configure Jest (`jest-expo` preset) + RNTL so later tasks can add tests.
+- **Why:** ≥3 meaningful tests are mandatory; tests must be runnable from the start.
+- **Prerequisites:** T01
+- **Scope:**
+  - `npx expo install jest-expo jest @types/jest @testing-library/react-native "--" --dev` (verify versions: SDK 58 jest-expo needs Jest 30; RNTL ≥14 for Expo Router testing).
+  - `package.json`: `"test": "jest"` (non-watch by default so CI/Claude can run it) and `"jest": { "preset": "jest-expo" }`; add `transformIgnorePatterns` only if needed.
+  - `tsconfig.json`: add `"types": ["jest"]` if the docs still require it.
+  - Add one real test for an existing pure piece of code **or** a tiny `src/utils/` helper needed soon (e.g. `formatDate` for article dates) with its test.
+- **Expected files:** `package.json`, `tsconfig.json`, `src/utils/format-date.ts`, `src/utils/__tests__/format-date-test.ts`.
+- **Technical considerations:** Do not use `react-test-renderer` (deprecated with React 19). Make sure ESLint recognises Jest globals in test files.
+- **Acceptance criteria:** `npm test` runs and passes; lint and typecheck still pass.
+- **Checks:** standard checks.
+- **Manual verification:** Run `npm test` and see the suite pass.
+- **Expected outcome:** Test infrastructure ready.
+
+## T03 — Remove starter template content and set app identity
+- **Status:** NOT STARTED
+- **Objective:** Remove Expo demo content and rename the app to Orbitly, leaving a minimal running app.
+- **Why:** The template's Explore screen, demo components and assets are not part of Orbitly.
+- **Prerequisites:** T01
+- **Scope:**
+  - Delete `src/app/explore.tsx`, demo-only components (`hint-row`, `web-badge`, `external-link` if unused, `animated-icon*`, `ui/collapsible` if unused), demo images (`react-logo*`, `expo-badge*`, `expo-logo`, `logo-glow`, `tutorial-web`, `tabIcons/`) and `scripts/reset-project.js` + its npm script. **Do not run** `reset-project` (it moves files into `example/`).
+  - Replace `src/app/index.tsx` with a minimal Orbitly screen (title + tagline) and simplify `_layout.tsx`/`app-tabs` so the app still runs (tab structure is rebuilt properly in T09).
+  - `app.json`: `name` → `"Orbitly"`; splash/adaptive-icon background colours → Orbitly deep-space colour. Keep `scheme: "orbitly"`. **Slug change only if the user approves** (see `CLAUDE.md` §10, D10).
+- **Expected files:** `app.json`, `package.json`, `src/app/_layout.tsx`, `src/app/index.tsx`, `src/components/app-tabs*.tsx`, deletions listed above.
+- **Technical considerations:** Search for imports of each file before deleting. Keep `themed-text`, `themed-view`, `use-theme`, `use-color-scheme`, `global.css`, `theme.ts`.
+- **Acceptance criteria:** No template demo text remains; app starts in Expo Go showing "Orbitly"; standard checks pass.
+- **Checks:** standard checks; `npx expo-doctor`.
+- **Manual verification:** `npx expo start`, open in Expo Go → see the Orbitly placeholder home, no Explore tab.
+- **Expected outcome:** Clean base to build on.
+
+## T04 — Design tokens (colours, spacing, typography, radii)
+- **Status:** NOT STARTED
+- **Objective:** Turn `src/constants/theme.ts` into Orbitly's design system.
+- **Why:** Assignment requires centralised theme colours, spacing and typography.
+- **Prerequisites:** T03
+- **Scope:**
+  - Space palette (dark default): background, surface, surfaceElevated, border, text, textSecondary, textMuted, primary/accent (e.g. nebula violet / cyan), success, warning (offline banner), danger, overlay.
+  - Keep a light palette with the same keys (for bonus dark-mode toggle).
+  - `Spacing`, `Radius`, `Typography` scale (display/title/heading/body/caption/label), `TouchTarget = 48`, `MaxContentWidth`.
+  - Update `useTheme`, `ThemedText` (new type variants mapped to typography tokens), `ThemedView`.
+  - `app.json` `userInterfaceStyle`: decide `"dark"` vs `"automatic"` per D8 and record it.
+- **Expected files:** `src/constants/theme.ts`, `src/hooks/use-theme.ts`, `src/components/themed-text.tsx`, `src/components/themed-view.tsx`, `app.json`.
+- **Technical considerations:** Check colour contrast (WCAG AA for body text). No new dependencies. Custom fonts are optional and out of scope unless approved.
+- **Acceptance criteria:** All tokens exported and typed; no hard-coded colours in the updated components; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Home placeholder renders with the new dark space background and text colours.
+- **Expected outcome:** Single source of truth for styling.
+
+## T05 — Feather icon setup and `Icon` component
+- **Status:** NOT STARTED
+- **Objective:** Add Feather icons through one reusable `Icon` component.
+- **Why:** Assignment mandates Feather icons.
+- **Prerequisites:** T04
+- **Scope:**
+  - Check Expo SDK 58 icon guide + `@react-native-vector-icons/feather` README. Install via `npx expo install`. Confirm it renders in Expo Go (or note dev-build requirement). If it doesn't work in the current workflow, fall back to `@expo/vector-icons/Feather` and record why in `CLAUDE.md` §3.6.
+  - `src/components/ui/icon.tsx`: typed `name` (Feather glyph names), `size`, `color` defaulting to theme tokens.
+- **Expected files:** `package.json`, `src/components/ui/icon.tsx`.
+- **Acceptance criteria:** An icon renders on the placeholder Home on a device; `name` is type-checked; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** See a Feather icon (e.g. `star`) on screen in Expo Go.
+- **Expected outcome:** Icons ready for tabs, buttons and cards.
+
+## T06 — Core interactive UI components
+- **Status:** NOT STARTED
+- **Objective:** Build `Button` (primary/secondary/ghost, loading, disabled), `IconButton`, and `TextField` (label, error text, secure entry toggle).
+- **Why:** Reused by auth forms, details and favourites; enforce ≥48dp touch targets once.
+- **Prerequisites:** T05
+- **Scope:** `src/components/ui/button.tsx`, `icon-button.tsx`, `text-field.tsx`; accessibility props; pressed states; use tokens only. One RNTL test (e.g. Button disabled/loading does not fire `onPress`).
+- **Acceptance criteria:** Components have min height/width 48; RNTL test passes; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Temporarily visible on the placeholder Home (remove before finishing) **or** verified via test only — state which.
+- **Expected outcome:** Consistent controls for the rest of the app.
+
+## T07 — Screen container and state-view components
+- **Status:** NOT STARTED
+- **Objective:** Build `Screen` (safe area + background + max width), `Card` surface, `LoadingState`, `ErrorState` (message + Retry button), `EmptyState` (icon + message + optional action).
+- **Why:** Home, Details and Favourites all need loading/error/empty/retry states.
+- **Prerequisites:** T06
+- **Scope:** `src/components/ui/screen.tsx`, `card.tsx`, `state-views.tsx` (or one file per view). RNTL test: `ErrorState` calls `onRetry`.
+- **Acceptance criteria:** Components are token-driven and responsive (max width on tablets); test passes; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Via tests (no screen uses them yet) — say so in the report.
+- **Expected outcome:** Reusable state handling.
+
+## T08 — Redux Toolkit store foundation
+- **Status:** NOT STARTED
+- **Objective:** Install Redux Toolkit + React Redux, create the store and typed hooks, wrap the app in `Provider`.
+- **Why:** Required state-management approach; needed by auth and API layers.
+- **Prerequisites:** T03
+- **Scope:**
+  - `npx expo install @reduxjs/toolkit react-redux`.
+  - `src/store/index.ts` (`configureStore`, `RootState`, `AppDispatch`), `src/store/hooks.ts` (`useAppDispatch`, `useAppSelector`).
+  - `src/services/api/base-api.ts`: empty `createApi` (`baseApi`) with `fetchBaseQuery` placeholder base (endpoints injected later via `injectEndpoints`), registered in the store with its middleware.
+  - Wrap root layout with `<Provider>`.
+- **Expected files:** `src/store/*`, `src/services/api/base-api.ts`, `src/app/_layout.tsx`, `package.json`.
+- **Technical considerations:** One `createApi` instance with injected endpoints (RTK Query recommendation) — but news/APOD/DummyJSON have different base URLs, so use per-endpoint full URLs or a small custom base query; decide here and record it.
+- **Acceptance criteria:** App runs with the Provider; standard checks pass; a store test verifies the store initialises.
+- **Checks:** standard checks.
+- **Manual verification:** App still launches normally.
+- **Expected outcome:** State layer ready.
+
+## T09 — Navigation skeleton (auth group, tabs, details route, typed params)
+- **Status:** NOT STARTED
+- **Objective:** Build the final route structure with an auth guard driven by Redux.
+- **Why:** Required: separate auth flow, bottom tabs (Home, Favourites), Home → Details stack, typed params.
+- **Prerequisites:** T05, T07, T08
+- **Scope:**
+  - `features/auth/auth-slice.ts` minimal: `{ status: 'restoring' | 'signedOut' | 'signedIn', user: AuthUser | null }` (no API yet).
+  - Routes: `src/app/_layout.tsx` (Stack with `Stack.Protected guard={signedIn}` for `(app)` and `guard={!signedIn}` for `(auth)`), `(auth)/_layout.tsx`, `(auth)/login.tsx`, `(auth)/register.tsx` (simple screens with headings), `(app)/_layout.tsx` (Stack), `(app)/(tabs)/_layout.tsx` (expo-router `Tabs` with Feather icons: Home `home`, Favourites `heart`, Profile `user`), `(app)/(tabs)/index.tsx`, `favourites.tsx`, `profile.tsx`, `(app)/discovery/[id].tsx` reading `useLocalSearchParams<{ id: string }>()`.
+  - Delete `src/components/app-tabs.tsx` / `.web.tsx` (replaced).
+  - A temporary dev-only way to flip `signedIn` is **not** allowed in production code — instead verify the guard via a unit test of the slice and by temporarily setting initial state during manual check (revert before finishing).
+- **Expected files:** routes listed above, `src/features/auth/auth-slice.ts`, `src/features/auth/types.ts`.
+- **Technical considerations:** Verify `Stack.Protected` + `Tabs` APIs in SDK 58 router docs. Tab bar uses theme tokens; tab items ≥48dp.
+- **Acceptance criteria:** Signed-out → login screen only; signed-in → tabs; navigating to `/discovery/news-1` shows the ID; typed routes compile; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Launch → Login screen appears (status `signedOut`). Report explains how the signed-in path was checked.
+- **Expected outcome:** Navigation backbone matching the assignment.
+
+---
+
+# Phase 2 — Authentication
+
+## T10 — Auth form validation
+- **Status:** NOT STARTED
+- **Objective:** Pure validation functions for login and registration forms.
+- **Why:** Required input validation; easiest meaningful unit tests.
+- **Prerequisites:** T02
+- **Scope:** `features/auth/validation.ts`: `validateLogin({username, password})`, `validateRegistration({firstName, lastName, username, email, password, confirmPassword})` returning per-field error maps. Rules: required fields, trimmed username length 3–30, email format, password ≥ 8 chars (login only checks non-empty because DummyJSON demo passwords are short, e.g. `emilyspass` is 10 — confirm), confirm matches. Unit tests covering valid + each failure.
+- **Expected files:** `src/features/auth/validation.ts`, `src/features/auth/__tests__/validation-test.ts`.
+- **Acceptance criteria:** ≥6 test cases pass; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Not applicable (pure logic) — verified by tests.
+- **Expected outcome:** Meaningful test #1 (validation).
+
+## T11 — Secure session storage service
+- **Status:** NOT STARTED
+- **Objective:** Store/load/clear the session in Keychain/Keystore.
+- **Why:** Mandatory secure token storage.
+- **Prerequisites:** T08
+- **Scope:** `npx expo install expo-secure-store`. `services/storage/secure-storage.ts` thin wrapper; `features/auth/session-storage.ts`: `saveSession(session)`, `loadSession(): Session | null` (validates JSON shape; corrupt → delete + null), `clearSession()`. Session = `{ accessToken, refreshToken, user: AuthUser }`. Unit tests with SecureStore mocked.
+- **Technical considerations:** SecureStore isn't supported on web (fine — mobile only). Handle native errors (e.g. size) gracefully. Never AsyncStorage.
+- **Acceptance criteria:** Tests cover save/load round-trip, corrupt data, clear; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Not yet user-visible — verified by tests.
+- **Expected outcome:** Secure persistence ready.
+
+## T12 — DummyJSON auth API endpoints
+- **Status:** NOT STARTED
+- **Objective:** RTK Query endpoints `login`, `registerUser` (`POST /users/add`), `getCurrentUser` (`GET /auth/me`).
+- **Why:** Auth must use DummyJSON.
+- **Prerequisites:** T08, T10
+- **Scope:** `features/auth/api/auth-api.ts` (injected endpoints), DTO types from verified responses, type guards, mapping to `AuthUser`/`Session`. Errors mapped to user messages (`Invalid credentials` → "Incorrect username or password"). Tests for DTO→model mapping and guard rejection of malformed responses.
+- **Technical considerations:** Re-verify endpoints with `curl` before coding (`/auth/login` vs `/user/login` both appear in DummyJSON docs — use `/auth/*`). Set `expiresInMins` explicitly (e.g. 60). Don't keep the `/users/add` response (contains password).
+- **Acceptance criteria:** Endpoints typed; tests pass; standard checks pass.
+- **Checks:** standard checks; optional live `curl` evidence in report.
+- **Manual verification:** Not yet user-visible.
+- **Expected outcome:** Auth API layer.
+
+## T13 — Login screen and sign-in flow
+- **Status:** NOT STARTED
+- **Objective:** Working Login screen → validated → DummyJSON login → session saved → Home.
+- **Prerequisites:** T09, T11, T12
+- **Scope:** `(auth)/login.tsx` + `features/auth/components/login-form.tsx`; inline errors; loading state on button; API error banner; `signedIn` action stores user and calls `saveSession`; demo-credentials hint (`emilys` / `emilyspass`); link to Register; keyboard handling (`KeyboardAvoidingView`/scroll).
+- **Acceptance criteria:** Valid demo login lands on Home tabs; wrong password shows a friendly error; empty fields show validation errors; password never stored; standard checks pass.
+- **Checks:** standard checks; RNTL test for "shows validation errors on empty submit" if feasible.
+- **Manual verification:** Log in with `emilys`/`emilyspass` → Home. Try a wrong password → error message. Submit empty → field errors.
+- **Expected outcome:** First end-to-end user flow.
+
+## T14 — Registration screen (simulated DummyJSON registration)
+- **Status:** NOT STARTED
+- **Objective:** Registration form → `POST /users/add` → success notice → Login pre-filled (Decision D5).
+- **Prerequisites:** T13
+- **Scope:** `(auth)/register.tsx` + `register-form.tsx`; validation; on success navigate to Login with `username` param and an info message explaining DummyJSON doesn't persist accounts; error handling.
+- **Technical considerations:** If the user chooses a different D5 option, implement that instead and update docs.
+- **Acceptance criteria:** Valid form → simulated success → Login with message; invalid → field errors; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Register a new user → see success → land on Login with username filled and notice shown.
+- **Expected outcome:** Registration requirement met honestly.
+
+## T15 — Session restoration on launch
+- **Status:** NOT STARTED
+- **Objective:** Keep users signed in across restarts (including offline).
+- **Prerequisites:** T13
+- **Scope:** On root mount: `loadSession()` → `signedIn` or `signedOut`; keep splash visible while `status === 'restoring'` (`SplashScreen.preventAutoHideAsync`/`hideAsync`). No network needed to restore.
+- **Acceptance criteria:** Kill + reopen app → still on Home with user's name available; with no stored session → Login; standard checks pass.
+- **Checks:** standard checks; unit test of the restore thunk/listener with mocked storage.
+- **Manual verification:** Log in, fully close app, reopen (also try in airplane mode) → still signed in.
+- **Expected outcome:** Persistent sessions.
+
+## T16 — Profile tab and logout
+- **Status:** NOT STARTED
+- **Objective:** Profile screen with user's name, username, email, avatar (with fallback) and a Logout button.
+- **Prerequisites:** T15
+- **Scope:** `(app)/(tabs)/profile.tsx` + `features/profile/components/*`; logout → `clearSession()` + reset auth state + reset RTK Query auth cache → guard returns to Login. Confirmation dialog optional.
+- **Acceptance criteria:** Name shown; logout returns to Login; reopening app after logout shows Login; SecureStore emptied (verified by test); standard checks pass.
+- **Checks:** standard checks; unit test that logout clears storage.
+- **Manual verification:** Profile shows "Emily Johnson"; tap Logout → Login; restart → still Login.
+- **Expected outcome:** Auth requirements complete.
+
+## T17 — Session validation and token refresh (online only)
+- **Status:** NOT STARTED
+- **Objective:** When online at startup, validate the token with `/auth/me`; on 401 try `/auth/refresh`; if that fails, sign out.
+- **Why:** DummyJSON tokens expire (default 60 min); keeps the session realistic without breaking offline use.
+- **Prerequisites:** T16 (and ideally T30 for connectivity; if T30 isn't done, attempt only and treat network errors as "keep session")
+- **Scope:** Validation logic in `features/auth`; refresh writes new tokens to SecureStore; network errors/timeouts never sign the user out.
+- **Acceptance criteria:** Expired/invalid token → refresh or sign-out; offline launch keeps the session; tests cover the three branches; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Hard to reproduce expiry manually — rely on tests; optionally log in with `expiresInMins: 1` in a temporary local run (revert after).
+- **Expected outcome:** Robust session handling.
+
+---
+
+# Phase 3 — State management & API layer
+
+## T18 — Environment configuration and NASA API key
+- **Status:** NOT STARTED
+- **Objective:** Central config for API base URLs and the NASA key.
+- **Prerequisites:** T08
+- **Scope:** `src/services/config.ts` (`DUMMYJSON_BASE_URL`, `SPACEFLIGHT_NEWS_BASE_URL`, `NASA_APOD_URL`, `NASA_API_KEY = process.env.EXPO_PUBLIC_NASA_API_KEY ?? 'DEMO_KEY'`); `.env.example` with `EXPO_PUBLIC_NASA_API_KEY=`; verify Expo SDK 58 env-variable docs. Update README environment section.
+- **Acceptance criteria:** Config typed; `.env.local` ignored (already in `.gitignore`); standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Create `.env.local` with a personal key, restart Metro, confirm (later in T22) requests use it.
+- **Expected outcome:** Base URLs swappable for the future backend.
+
+## T19 — API base query: timeouts and error mapping
+- **Status:** NOT STARTED
+- **Objective:** Shared base query with timeout and a typed `AppError` mapper.
+- **Prerequisites:** T18
+- **Scope:** `services/api/app-error.ts` (`toAppError(FetchBaseQueryError | SerializedError)` → `{ kind, message }`), timeout via `fetchBaseQuery({ timeout })`, used by `baseApi`. Unit tests for mapping (FETCH_ERROR, TIMEOUT_ERROR, PARSING_ERROR, 401, 5xx).
+- **Acceptance criteria:** Tests pass; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Not applicable (pure logic).
+- **Expected outcome:** Consistent error UX.
+
+## T20 — Discovery domain model and normalisers
+- **Status:** NOT STARTED
+- **Objective:** `DiscoveryItem` app model + DTO types + type guards + normalisers for news and APOD.
+- **Why:** Different APIs → one card/details model; safe handling of missing fields.
+- **Prerequisites:** T02
+- **Scope:** `features/discovery/types.ts` (`NewsArticleDto`, `ApodDto`, `DiscoveryItem { id, source: 'news'|'apod', sourceId, title, summary, imageUrl|null, mediaType, publishedAt, sourceName, externalUrl, credit? }`), `normalizers.ts`, `discovery-id.ts` (`buildDiscoveryId`, `parseDiscoveryId`). Fixtures copied from real responses. Tests: valid mapping, missing image → null, missing title → dropped, APOD video handling, id parse/build round-trip, malformed id rejected.
+- **Acceptance criteria:** Tests pass; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Not applicable (pure logic).
+- **Expected outcome:** Meaningful test #2 (normalisation).
+
+## T21 — Spaceflight News API endpoints
+- **Status:** NOT STARTED
+- **Objective:** RTK Query `getNewsArticles({ limit })` and `getNewsArticle(id)`.
+- **Prerequisites:** T19, T20
+- **Scope:** `features/discovery/api/news-api.ts`; `transformResponse` validates + normalises; invalid/empty → error. Tags for refetch. Re-check live response before coding.
+- **Acceptance criteria:** Hooks typed; a temporary manual run (or test with mocked fetch) shows normalised items; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Verified when Home uses it (T24).
+- **Expected outcome:** News data layer.
+
+## T22 — NASA APOD API endpoints (resilient)
+- **Status:** NOT STARTED
+- **Objective:** RTK Query `getRecentApod({ days })` (via `start_date`/`end_date`) and `getApodByDate(date)`.
+- **Prerequisites:** T19, T20
+- **Scope:** `features/discovery/api/apod-api.ts`; **first re-check whether APOD is reachable** (`curl`). If still returning 503, implement against the documented contract, ensure failures degrade gracefully, and report it. Handle `media_type: 'video'` (no image → fallback/thumbnail) and rate-limit 429.
+- **Acceptance criteria:** Failure produces a typed `AppError` without crashing; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Verified in T25.
+- **Expected outcome:** APOD data layer that tolerates outages.
+
+---
+
+# Phase 4 — Main application
+
+## T23 — DiscoveryCard component
+- **Status:** NOT STARTED
+- **Objective:** Card with image (expo-image, fallback), source badge (News / APOD), title, summary (2–3 lines), date, favourite indicator.
+- **Prerequisites:** T07, T20
+- **Scope:** `features/discovery/components/discovery-card.tsx`; whole card pressable (≥48dp), accessibility label; RNTL test (renders title, fallback when `imageUrl` null, `onPress` fires).
+- **Acceptance criteria:** Test passes; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Visible in T24.
+- **Expected outcome:** Reusable card for Home and Favourites.
+
+## T24 — Home screen: news feed
+- **Status:** NOT STARTED
+- **Objective:** Home lists news articles as cards with loading, error (retry), empty states and pull-to-refresh.
+- **Prerequisites:** T21, T23
+- **Scope:** `(app)/(tabs)/index.tsx` + `features/discovery/components/news-feed.tsx`; `FlatList` with sensible `keyExtractor`, `initialNumToRender`; card press → `router.push` to `/discovery/news-<id>`.
+- **Acceptance criteria:** Online → cards; airplane mode at first launch → error state with Retry; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Open Home → loading → news cards; pull down to refresh; tap card → details route opens with the ID.
+- **Expected outcome:** Core discovery experience.
+
+## T25 — Home screen: APOD section and user greeting
+- **Status:** NOT STARTED
+- **Objective:** Featured "Astronomy Picture of the Day" section at the top of Home + header greeting with the user's first name.
+- **Prerequisites:** T16, T22, T24
+- **Scope:** `features/discovery/components/apod-highlight.tsx` (own loading/error/retry, independent of news); greeting "Hello, Emily"; APOD tap → `/discovery/apod-<date>`.
+- **Acceptance criteria:** If APOD fails, news still shows and the APOD section shows a compact error with retry; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** See greeting and APOD (or graceful APOD error if NASA is down).
+- **Expected outcome:** Richer Home; name-in-header requirement met.
+
+## T26 — Details screen
+- **Status:** NOT STARTED
+- **Objective:** Details screen that receives only `id`, resolves the item and displays it.
+- **Prerequisites:** T24, T25
+- **Scope:** `(app)/discovery/[id].tsx` + `features/discovery/components/discovery-details.tsx`; `parseDiscoveryId`; resolve from RTK Query cache, else fetch (`getNewsArticle` / `getApodByDate`); large image, title, date, source, full text/explanation, credit, "Read full article"/"Open on NASA" via `expo-web-browser`; loading/error/not-found states; invalid ID → not-found state.
+- **Technical considerations:** Offline lookup (feed cache, favourites) is added in T34 — design the resolver hook so it can be extended there.
+- **Acceptance criteria:** Works for news and APOD IDs; invalid ID handled; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Tap any card → full details; tap "Read full article" → in-app browser.
+- **Expected outcome:** Details requirement (minus favourite toggle).
+
+## T27 — Favourites state and persistence
+- **Status:** NOT STARTED
+- **Objective:** Favourites slice storing `DiscoveryItem` snapshots per user, persisted to AsyncStorage.
+- **Prerequisites:** T15, T20
+- **Scope:** `npx expo install @react-native-async-storage/async-storage`; `services/storage/local-storage.ts` (typed JSON get/set/remove with safe parse); `features/favourites/favourites-slice.ts` (`toggleFavourite`, `removeFavourite`, `hydrated`), selectors (`selectIsFavourite(id)`, `selectFavourites` sorted by savedAt); listener middleware saves to `orbitly.favourites.v1.<userId>` on change; hydrate after sign-in/restore. Tests: reducer add/remove/toggle, persistence called with correct key, corrupt storage → empty list.
+- **Acceptance criteria:** Tests pass; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Verified in T28/T29.
+- **Expected outcome:** Meaningful test #3 (favourites logic).
+
+## T28 — Favourite toggle (Details + cards)
+- **Status:** NOT STARTED
+- **Objective:** Heart toggle in the Details header/body and on cards.
+- **Prerequisites:** T26, T27
+- **Scope:** `features/favourites/components/favourite-button.tsx` (IconButton, `heart` filled/outline via colour, accessibility state `selected`); use in Details and DiscoveryCard.
+- **Acceptance criteria:** Toggling updates immediately everywhere; persists after restart; standard checks pass.
+- **Checks:** standard checks; RNTL test for the button.
+- **Manual verification:** Favourite an item on Details → heart filled → back to Home → card shows it; restart app → still favourited.
+- **Expected outcome:** Favourite toggle requirement met.
+
+## T29 — Favourites tab screen
+- **Status:** NOT STARTED
+- **Objective:** List saved favourites with empty state and removal.
+- **Prerequisites:** T28
+- **Scope:** `(app)/(tabs)/favourites.tsx` using DiscoveryCard; empty state with "Explore" action → Home; tap → Details.
+- **Acceptance criteria:** Shows favourites from store (no network); removal updates list; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Favourite 2 items → Favourites tab lists them → unfavourite one → disappears; empty state when none.
+- **Expected outcome:** Favourites requirements met (offline guarantee completed in Phase 5).
+
+---
+
+# Phase 5 — Offline-first (mandatory twist)
+
+## T30 — Connectivity monitoring
+- **Status:** NOT STARTED
+- **Objective:** Track online/offline status in Redux via NetInfo.
+- **Prerequisites:** T08
+- **Scope:** `npx expo install @react-native-community/netinfo`; `features/offline/connectivity-slice.ts` (`isOnline: boolean | null`); `connectivity-listener.ts` subscribing with `NetInfo.addEventListener` at app start (unsubscribe on teardown); `useIsOnline()` hook. Tests for the state-mapping function (`isConnected`/`isInternetReachable` → online/offline/unknown).
+- **Acceptance criteria:** Tests pass; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Verified with the banner in T31.
+- **Expected outcome:** Reliable connectivity signal.
+
+## T31 — Offline banner
+- **Status:** NOT STARTED
+- **Objective:** Visible banner when offline ("You're offline — showing saved content").
+- **Prerequisites:** T30, T07
+- **Scope:** `features/offline/components/offline-banner.tsx` (warning colour token, `wifi-off` icon, `accessibilityLiveRegion="polite"` / `accessibilityRole="alert"`); shown in the `(app)` layout above content on all tabs. RNTL test: renders only when offline.
+- **Acceptance criteria:** Banner appears/disappears with connectivity; test passes; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Toggle airplane mode → banner appears within a few seconds → turn off → banner disappears.
+- **Expected outcome:** Offline requirement 3 met.
+
+## T32 — Feed cache persistence (write-on-success only)
+- **Status:** NOT STARTED
+- **Objective:** Save the last successful, valid news and APOD lists to AsyncStorage.
+- **Prerequisites:** T21, T22, T27 (AsyncStorage wrapper)
+- **Scope:** `features/offline/feed-cache.ts` (`saveFeedCache(source, items)`, `loadFeedCache(source)` with versioned key and shape validation); listener middleware on `matchFulfilled` of list endpoints → save only if `items.length > 0`; `feedCache` slice (`items`, `savedAt`). Tests: fulfilled valid → saved; rejected → not saved; empty → not saved; corrupt stored JSON → null.
+- **Acceptance criteria:** Tests pass (meaningful offline test); standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Not directly visible — verified in T33.
+- **Expected outcome:** Offline requirements 2 and 8 met.
+
+## T33 — Show cached feed on Home when offline / on failure
+- **Status:** NOT STARTED
+- **Objective:** Home falls back to the cached list when live data isn't available.
+- **Prerequisites:** T31, T32, T25
+- **Scope:** Hydrate `feedCache` at startup; `useDiscoveryFeed()` hook returns `{ items, origin: 'live' | 'cache', savedAt, isLoading, error, refetch }`; Home shows "Last updated <time>" when using cache; error state only when there is neither live nor cached data.
+- **Acceptance criteria:** Offline cold start after a previous online session shows the cached list; standard checks pass; hook logic unit-tested.
+- **Checks:** standard checks.
+- **Manual verification:** Open app online → let feed load → close app → airplane mode → reopen → banner + cached cards + "Last updated".
+- **Expected outcome:** Offline requirement 4 met.
+
+## T34 — Offline details and favourites
+- **Status:** NOT STARTED
+- **Objective:** Details and Favourites work fully offline.
+- **Prerequisites:** T33, T29
+- **Scope:** Extend the details resolver: RTK Query cache → feed cache → favourites → network; offline + not found → clear "Not available offline" state. Ensure expo-image uses disk caching for card/detail images; offline image fallback.
+- **Acceptance criteria:** Offline: tap cached card → details render; favourites tab and favourite details render; standard checks pass; resolver unit-tested.
+- **Checks:** standard checks.
+- **Manual verification:** In airplane mode, open a cached item and a favourite → both show details (images if previously loaded).
+- **Expected outcome:** Offline requirements 5 and 6 confirmed.
+
+## T35 — Automatic refresh on reconnection
+- **Status:** NOT STARTED
+- **Objective:** When connectivity returns, refetch discovery data automatically.
+- **Prerequisites:** T30, T33
+- **Scope:** Wire NetInfo into RTK Query `setupListeners(dispatch, customHandler)` with `refetchOnReconnect: true` (verify RTK docs), or a listener that refetches on offline→online transition — pick one, document it. Avoid duplicate refetch storms (debounce/only on real transition).
+- **Acceptance criteria:** Offline→online triggers exactly one refresh per source; standard checks pass; transition logic tested.
+- **Checks:** standard checks.
+- **Manual verification:** Airplane mode on → off → banner disappears and feed refreshes ("Last updated" changes / newest article appears).
+- **Expected outcome:** Offline requirement 7 met.
+
+## T36 — Offline failure handling and verification
+- **Status:** NOT STARTED
+- **Objective:** Prove a failed refresh never destroys cached content or favourites; polish failure messaging.
+- **Prerequisites:** T34, T35
+- **Scope:** Non-blocking error notice when a refresh fails while cached data is displayed; integration-style test: cache present → refetch rejected → cache + favourites unchanged; manual offline test checklist added to README.
+- **Acceptance criteria:** Tests pass; manual checklist documented; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Follow README offline checklist (cold start offline, toggle while browsing, flaky network, restart).
+- **Expected outcome:** Offline requirement 9 met; Phase 5 complete.
+
+---
+
+# Phase 6 — Testing & quality
+
+## T37 — Test suite review and gap filling
+- **Status:** NOT STARTED
+- **Objective:** Ensure ≥3 meaningful tests (expected: validation, normalisers, favourites, feed cache, offline banner, components) and fill gaps.
+- **Prerequisites:** T36
+- **Scope:** Review coverage of critical logic; add missing tests; `npm test -- --coverage` summary in report.
+- **Acceptance criteria:** All tests pass; README testing section lists suites.
+- **Checks:** standard checks + coverage.
+- **Manual verification:** Run `npm test`.
+- **Expected outcome:** Testing requirement clearly satisfied.
+
+## T38 — Maestro E2E flow (optional)
+- **Status:** NOT STARTED
+- **Objective:** One Maestro flow: login → Home → open details → favourite → Favourites tab.
+- **Prerequisites:** T37
+- **Scope:** `.maestro/login-and-favourite.yaml`; README instructions. Requires Maestro installed locally and an emulator — user runs it.
+- **Acceptance criteria:** Flow file valid; user confirms run result.
+- **Checks:** Claude can't run Maestro without an emulator — state this explicitly.
+- **Manual verification:** `maestro test .maestro/login-and-favourite.yaml`.
+- **Expected outcome:** Optional E2E evidence.
+
+## T39 — Accessibility, touch-target and responsiveness audit
+- **Status:** NOT STARTED
+- **Objective:** Verify ≥44pt/48dp targets, labels, contrast, small phones and tablets.
+- **Prerequisites:** T36
+- **Scope:** Audit all pressables; fix issues; check layouts at small width and tablet width (`MaxContentWidth`, grid columns on wide screens if cheap).
+- **Acceptance criteria:** Audit table in report; fixes applied; standard checks pass.
+- **Checks:** standard checks.
+- **Manual verification:** Try a small emulator and a tablet emulator; enable TalkBack/VoiceOver briefly on Login and Home.
+- **Expected outcome:** Styling requirements satisfied.
+
+## T40 — Full QA pass and bug fixing
+- **Status:** NOT STARTED
+- **Objective:** End-to-end check against the requirement checklist in `CLAUDE.md` §2; fix bugs.
+- **Prerequisites:** T37, T39
+- **Scope:** Standard checks, `npx expo-doctor`, `npx expo install --check`; walk the checklist; fix defects (split into follow-up tasks if large).
+- **Acceptance criteria:** All checks clean; checklist all ticked or issues logged.
+- **Checks:** standard checks, expo-doctor.
+- **Manual verification:** User runs through the full checklist on a device.
+- **Expected outcome:** Submission-ready app.
+
+---
+
+# Phase 7 — Finalisation
+
+## T41 — UI polish and branding
+- **Status:** NOT STARTED
+- **Objective:** App icon, splash, consistent spacing, subtle visual polish.
+- **Prerequisites:** T40
+- **Scope:** Orbitly icon/splash assets (user-provided or generated simple asset), `app.json` updates, minor visual tweaks. No new features.
+- **Acceptance criteria:** Icon/splash show Orbitly branding; standard checks pass.
+- **Manual verification:** Launch app → branded splash and icon.
+- **Expected outcome:** Professional look.
+
+## T42 — Bonus feature
+- **Status:** NOT STARTED
+- **Objective:** Implement exactly one bonus option, only after all mandatory work is complete.
+- **Prerequisites:** T40
+- **Options:** (a) Smooth Reanimated interaction — e.g. animated favourite heart + card press scale (Reanimated 4 already installed; **recommended**, low risk); (b) dark-mode toggle persisted in AsyncStorage (light palette already exists from T04); (c) additional RNTL component tests.
+- **Acceptance criteria:** Chosen feature works, documented in README; standard checks pass.
+- **Manual verification:** Depends on choice.
+- **Expected outcome:** Up to +5 marks.
+
+## T43 — README finalisation and screenshots
+- **Status:** NOT STARTED
+- **Objective:** Final README: screenshots, accurate feature list, architecture, state-management reasoning, Key decisions.
+- **Prerequisites:** T41 (T42 if done)
+- **Scope:** User captures screenshots into `docs/screenshots/`; Claude updates README text and links.
+- **Acceptance criteria:** No "planned" items remain that are actually implemented (and vice versa).
+- **Expected outcome:** Submission-quality README.
+
+## T44 — AI_USAGE.md finalisation
+- **Status:** NOT STARTED
+- **Objective:** Ensure AI_USAGE.md contains real examples, including at least one corrected AI output with reasons.
+- **Prerequisites:** T43
+- **Expected outcome:** Assignment documentation requirement met.
+
+## T45 — Release build verification
+- **Status:** NOT STARTED
+- **Objective:** Produce an installable Android build (EAS preview APK) and verify it.
+- **Prerequisites:** T40
+- **Scope:** `npx eas-cli@latest build:configure` / `eas.json` preview profile (user must log in to Expo — interactive); build; user installs and smoke-tests including offline flow.
+- **Checks:** Build succeeds; user smoke test.
+- **Expected outcome:** App runs outside the dev server.
+
+## T46 — Demo video preparation
+- **Status:** NOT STARTED
+- **Objective:** Script and checklist for a ≤3-minute narrated demo (features + technical walkthrough).
+- **Prerequisites:** T43, T45
+- **Scope:** `docs/demo-script.md` with timed segments: auth, Home, Details, favourites, offline demo (airplane mode), architecture/state/offline code walkthrough.
+- **Expected outcome:** User records and uploads the video.
+
+---
+
+## Notes / follow-ups
+- Assignment PDF and SRS PDF were not available in the repository during T00 — if added later, re-check this plan against them.
+- `.github/modernize/` (local tooling folder, untracked/ignored) is not part of the app; exclude from lint.
+- NASA APOD outage (503) observed 2026-12-13 — re-check in T22.

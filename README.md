@@ -1,56 +1,278 @@
-# Welcome to your Expo app 👋
+# 🪐 Orbitly – Space & Science Explorer
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+> **Explore Beyond the Ordinary.**
 
-## Get started
+Orbitly is a cross-platform mobile app (Android & iOS) built with **Expo** and **React Native** for exploring astronomy pictures, spaceflight news and scientific discoveries. You can save the discoveries you like and keep browsing them **offline**.
 
-1. Install dependencies
+> **Project status:** 🚧 *Early development.* The repository currently contains the Expo SDK 58 starter template plus project documentation. Each feature below is marked **Planned** or **Implemented**, and this README is updated as tasks in [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) are completed.
 
-   ```bash
-   npm install
-   ```
+---
 
-2. Start the app
+## Contents
+1. [Overview](#overview)
+2. [Features](#features)
+3. [Offline-first](#offline-first-mandatory-feature)
+4. [Tech stack](#tech-stack)
+5. [External APIs](#external-apis)
+6. [Architecture](#architecture)
+7. [Getting started](#getting-started)
+8. [Testing](#testing)
+9. [Screenshots](#screenshots)
+10. [Key decisions](#key-decisions)
+11. [Future backend](#future-nodejs-backend)
+12. [Academic information](#academic-information)
 
-   ```bash
-   npx expo start
-   ```
+---
 
-In the output, you'll find options to open the app in a
+## Overview
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+Space news and astronomy imagery are spread across many sources and usually need a constant connection to read. Orbitly brings astronomy pictures and spaceflight news into one place, lets users keep the discoveries they care about, and keeps that content available when the connection drops (in flight, on poor mobile data, or in remote areas).
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## Features
 
-## Get a fresh project
+| Feature | Status |
+|---|---|
+| Registration & login with validation (DummyJSON) | Planned |
+| Secure session storage (Keychain / Keystore via `expo-secure-store`) | Planned |
+| Session restore on launch, logout | Planned |
+| Home: spaceflight news cards + NASA Astronomy Picture of the Day | Planned |
+| Loading, error (with retry) and empty states | Planned |
+| Details screen (loaded by ID) with external "read more" link | Planned |
+| Favourites: add/remove, dedicated tab, persisted per user | Planned |
+| Offline banner, cached feed, offline favourites, auto-refresh on reconnect | Planned |
+| Profile tab with user details | Planned |
+| Space-themed design system with Feather icons | Planned |
+| Bonus: Reanimated interaction (or dark-mode toggle) | Planned (optional) |
 
-When you're ready, run:
+## Offline-first (mandatory feature)
 
-```bash
-npm run reset-project
+Orbitly is designed to work **offline-first**:
+
+1. **Online:** discovery content is fetched from the public APIs.
+2. **Cache on success only:** the last *successful, valid* list is saved on the device. A failed, empty or malformed response **never** overwrites it.
+3. **Offline banner:** a banner appears as soon as the device loses connectivity.
+4. **Offline browsing:** the previously loaded list and its details are still available, with a "Last updated" time.
+5. **Offline favourites:** favourites are stored as full snapshots on the device, so they open without internet and survive restarts.
+6. **Auto-refresh:** when connectivity returns, the feed refreshes automatically.
+7. **Safe failure:** if the refresh fails, the cached list and favourites stay as they are.
+
+> The app can only show content that has been downloaded at least once. It cannot fetch new information without a connection.
+
+```
+ NetInfo ──► connectivity slice ──► Offline banner / reconnect refetch
+                                         │
+ RTK Query request ──success+valid──► Redux cache ──► AsyncStorage feed cache
+          │                                                  ▲
+          └──failure──► keep existing cache ──────────────────┘ (untouched)
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+*Status: Planned (Phase 5 of the implementation plan).*
 
-### Other setup steps
+## Tech stack
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+| Area | Technology | Status |
+|---|---|---|
+| Framework | Expo SDK 58, React Native 0.88, React 19, TypeScript (strict) | Installed |
+| Navigation | Expo Router (file-based, built on React Navigation), typed routes | Installed (template) |
+| Images | `expo-image` | Installed |
+| Animation | `react-native-reanimated` 4 | Installed |
+| State / data fetching | Redux Toolkit + RTK Query | Planned |
+| Secure storage | `expo-secure-store` | Planned |
+| Local storage | `@react-native-async-storage/async-storage` | Planned |
+| Connectivity | `@react-native-community/netinfo` | Planned |
+| Icons | Feather (`@react-native-vector-icons/feather`, to be confirmed in T05) | Planned |
+| Linting | ESLint (`eslint-config-expo`) | Planned |
+| Testing | Jest (`jest-expo`) + React Native Testing Library | Planned |
 
-## Learn more
+## External APIs
 
-To learn more about developing your project with Expo, look at the following resources:
+| API | Used for | Auth / key |
+|---|---|---|
+| [DummyJSON](https://dummyjson.com/docs/auth) | Login (`/auth/login`), current user (`/auth/me`), token refresh, simulated registration (`/users/add`) | None |
+| [Spaceflight News API v4](https://api.spaceflightnewsapi.net/v4/docs/) | Space news articles (`/v4/articles/`, `/v4/articles/{id}/`) | None |
+| [NASA APOD](https://api.nasa.gov/) | Astronomy Picture of the Day (`/planetary/apod`) | `DEMO_KEY` or a free personal key |
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+API responses are validated and normalised into a single `DiscoveryItem` app model, so screens don't depend on the response format of any particular API.
 
-## Join the community
+> ⚠️ On 2026-12-13, the NASA APOD endpoint returned HTTP 503 during development checks. Orbitly treats APOD as a separate section with its own error and cache handling, so the news feed keeps working if APOD is unavailable.
 
-Join our community of developers creating universal apps.
+## Architecture
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Planned layers:
+
+```
+Screens (src/app, Expo Router)        ← thin route files
+   │ use hooks / selectors
+Feature modules (src/features/*)      ← components, slices, RTK Query endpoints, normalisers
+   │
+Store (src/store)                     ← Redux Toolkit store + RTK Query middleware + listeners
+   │
+Services (src/services)               ← config/base URLs, base query, secure & local storage wrappers
+   │
+Public APIs (DummyJSON, Spaceflight News, NASA APOD)   → future: Orbitly Node.js backend
+```
+
+### Folder structure
+
+Current (Expo template):
+
+```
+src/
+  app/            _layout.tsx, index.tsx, explore.tsx   (template screens, to be replaced)
+  components/     themed-text, themed-view, app-tabs, …  (template components)
+  constants/      theme.ts
+  hooks/          use-theme, use-color-scheme
+assets/           template icons and images
+```
+
+Planned:
+
+```
+src/
+  app/                       # routes only
+    _layout.tsx              # Provider, session restore, auth guard (Stack.Protected)
+    (auth)/login.tsx, register.tsx
+    (app)/(tabs)/index.tsx (Home), favourites.tsx, profile.tsx
+    (app)/discovery/[id].tsx # Details
+  features/
+    auth/  discovery/  favourites/  offline/  profile/
+  components/ui/             # Button, TextField, Card, state views, Icon
+  constants/theme.ts         # design tokens
+  services/                  # config, API base query, storage wrappers
+  store/                     # Redux store and typed hooks
+  utils/
+```
+
+### Navigation (planned)
+
+- **Auth flow:** `(auth)` group with Login and Register, shown only when signed out (`Stack.Protected`).
+- **App flow:** bottom tabs **Home · Favourites · Profile** with Feather icons.
+- **Details:** `/discovery/[id]` is pushed on top of the tabs from Home or Favourites. It only receives an `id` such as `news-41418` or `apod-2026-12-01`, and the route parameter is typed.
+
+### Authentication (planned)
+
+- Login with DummyJSON `POST /auth/login`. The user's name is shown on Home and on the Profile tab.
+- **Registration is simulated:** DummyJSON's `POST /users/add` returns a new user but does not save it (we checked that a newly added user can't log in). After registering, the user is sent back to Login with an explanation and the demo account details (`emilys` / `emilyspass`).
+- Access/refresh tokens and a minimal profile are stored **only** in `expo-secure-store` (iOS Keychain / Android Keystore). Tokens are never stored in AsyncStorage. Logout deletes the stored session.
+
+### State management (planned)
+
+**Redux Toolkit** with **RTK Query**:
+
+- **RTK Query** handles API requests, caching, loading and error state, de-duplication, and refetching (including on reconnect), with much less boilerplate than hand-written thunks.
+- **Slices** hold client state that isn't server data: auth session, favourites, connectivity, and the persisted feed cache.
+- **Listener middleware** persists favourites and writes the feed cache only when a request succeeds. This makes "never overwrite the cache on failure" explicit and testable.
+- `redux-persist` was not chosen, because it would persist the whole state automatically and make it harder to guarantee that tokens never reach AsyncStorage and that failed refreshes never replace good data.
+
+### Local persistence (planned)
+
+| Data | Storage | Why |
+|---|---|---|
+| Access/refresh tokens, minimal profile | `expo-secure-store` | Encrypted Keychain/Keystore, as the assignment requires |
+| Favourites (per user) | AsyncStorage | Non-sensitive; must survive restarts and work offline |
+| Last successful feed | AsyncStorage | Offline browsing |
+| Images | `expo-image` disk cache | Previously viewed images available offline |
+
+## Getting started
+
+### Prerequisites
+
+- Node.js LTS (developed with Node 22.19.0, npm 10.9.3)
+- An Android emulator, iOS simulator (macOS), or a physical device with **Expo Go**
+- Optional: a free NASA API key from <https://api.nasa.gov/>
+
+### Install
+
+```bash
+git clone <this-repo-url>
+cd ORBITLY
+npm install
+```
+
+### Environment configuration (planned, task T18)
+
+The NASA key will be read from `EXPO_PUBLIC_NASA_API_KEY`. If it isn't set, the app falls back to NASA's rate-limited `DEMO_KEY`.
+
+```bash
+# .env.local (gitignored)
+EXPO_PUBLIC_NASA_API_KEY=your_key_here
+```
+
+> `EXPO_PUBLIC_*` variables are bundled into the app and are **not secret**. That is acceptable for a free NASA key. Real secrets belong on a backend.
+
+### Run
+
+These are the scripts currently in `package.json`:
+
+```bash
+npm start          # expo start (dev server, then scan the QR code with Expo Go)
+npm run android    # expo start --android
+npm run ios        # expo start --ios
+npm run web        # expo start --web (web is not a target platform)
+npm run lint       # expo lint (ESLint is configured in task T01)
+```
+
+`npm run reset-project` comes from the Expo template and will be removed in task T03. **Don't run it**, because it moves the source into `example/`.
+
+Type check:
+
+```bash
+npx tsc --noEmit
+```
+
+### Demo account
+
+DummyJSON test user: **`emilys` / `emilyspass`**.
+
+## Testing
+
+*Planned (task T02 onward).* Jest (`jest-expo` preset) and React Native Testing Library. The planned suites cover:
+
+- Auth form validation
+- API response normalisation (news and APOD → `DiscoveryItem`)
+- Favourites reducer and persistence
+- Feed cache: written only on a successful, valid response, and never overwritten when a request fails
+- Offline banner and key UI components
+
+Once configured, run the tests with `npm test`. An optional Maestro E2E flow is planned in T38.
+
+## Screenshots
+
+*Screenshots will be added once the screens are implemented (task T43).*
+
+| Login | Home | Details | Favourites | Offline |
+|---|---|---|---|---|
+| _coming soon_ | _coming soon_ | _coming soon_ | _coming soon_ | _coming soon_ |
+
+## Key decisions
+
+1. **Expo Router instead of adding React Navigation directly.** The project already uses Expo Router, which is built on React Navigation and provides typed routes, file-based stacks and tabs, and `Stack.Protected` auth guards. Adding a second navigation setup would duplicate it.
+2. **RTK Query for server data, slices for client data.** RTK Query provides caching, loading and error states and refetch-on-reconnect. Favourites, session and connectivity stay in small, testable slices.
+3. **Custom write-on-success feed cache instead of `redux-persist`.** This makes it explicit that only valid, successful responses update the offline cache, which is what the offline requirement asks for.
+4. **Split storage by sensitivity.** Tokens go in SecureStore (Keychain/Keystore). Non-sensitive favourites and the feed cache go in AsyncStorage.
+5. **News-first Home with an independent APOD section.** The Spaceflight News API was reliable during development checks, while NASA APOD returned errors. Keeping them independent means one API outage doesn't break the Home screen.
+6. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
+
+*(Decisions are tracked in `CLAUDE.md` §10 and may be refined during development.)*
+
+## Future Node.js backend
+
+This assignment does **not** include a custom backend. Later, a Node.js/Express backend (PostgreSQL or MongoDB) could add:
+
+- Server-side authentication and real user accounts (replacing the simulated registration)
+- API aggregation and caching of NASA and news data (hiding API keys server-side)
+- Favourites synced across devices
+
+API base URLs and endpoint definitions are kept in dedicated modules so the app can switch to that backend later without changing the screens.
+
+## Academic information
+
+- **Module:** IN3210 – Mobile Applications Development
+- **Assignment:** Assignment 2 – Build Your Own Discovery App
+- **Domain:** Space & Science (index last digit 7)
+- **Mandatory twist:** Offline-first (index second-last digit 0)
+- **AI assistance:** see [`AI_USAGE.md`](./AI_USAGE.md)
+
+## License
+
+See [`LICENSE`](./LICENSE).
