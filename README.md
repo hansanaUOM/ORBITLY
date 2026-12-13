@@ -79,7 +79,7 @@ Orbitly is designed to work **offline-first**:
 | Navigation | Expo Router (file-based, built on React Navigation), typed routes | Installed (root Stack; full structure in T09) |
 | Images | `expo-image` | Installed |
 | Animation | `react-native-reanimated` 4 | Installed |
-| State / data fetching | Redux Toolkit + RTK Query | Planned |
+| State / data fetching | Redux Toolkit 2 + RTK Query, React Redux 9 | Store foundation implemented; endpoints and slices planned |
 | Secure storage | `expo-secure-store` | Planned |
 | Local storage | `@react-native-async-storage/async-storage` | Planned |
 | Connectivity | `@react-native-community/netinfo` | Planned |
@@ -126,6 +126,8 @@ src/
     ui/           icon, button, icon-button, text-field, screen, card, state-views (+ __tests__/)
   constants/      theme.ts (Orbitly design tokens)
   hooks/          use-theme.ts, use-color-scheme(.web).ts
+  services/api/   base-api.ts (shared RTK Query API)
+  store/          index.ts (store, setupStore, types), hooks.ts (typed hooks)
   utils/          format-date.ts (+ __tests__/)
   global.css      web font variables (from template)
 assets/           app icon, splash and Android adaptive-icon images (Expo defaults until T41)
@@ -161,9 +163,16 @@ src/
 - **Registration is simulated:** DummyJSON's `POST /users/add` returns a new user but does not save it (we checked that a newly added user can't log in). After registering, the user is sent back to Login with an explanation and the demo account details (`emilys` / `emilyspass`).
 - Access/refresh tokens and a minimal profile are stored **only** in `expo-secure-store` (iOS Keychain / Android Keystore). Tokens are never stored in AsyncStorage. Logout deletes the stored session.
 
-### State management (planned)
+### State management
 
-**Redux Toolkit** with **RTK Query**:
+**Implemented foundation (T08):**
+
+- `src/store/index.ts` creates the Redux store with a `setupStore()` factory, so tests get a fresh store. `RootState` and `AppDispatch` are derived from it, and `useAppSelector`/`useAppDispatch` in `src/store/hooks.ts` are pre-typed.
+- The store is provided to the whole app in `src/app/_layout.tsx`.
+- `src/services/api/base-api.ts` is the single RTK Query API. Features add their endpoints to it with `injectEndpoints`.
+- The base query has no fixed base URL. Orbitly calls three different hosts (DummyJSON, Spaceflight News, NASA), so each endpoint uses a full URL from one config module. Pointing a feature at a future Orbitly backend only means changing those URLs.
+
+**Design (feature slices and endpoints are added in later tasks):** **Redux Toolkit** with **RTK Query**:
 
 - **RTK Query** handles API requests, caching, loading and error state, de-duplication, and refetching (including on reconnect), with much less boilerplate than hand-written thunks.
 - **Slices** hold client state that isn't server data: auth session, favourites, connectivity, and the persisted feed cache.
@@ -253,6 +262,7 @@ npx jest src/utils            # run tests in one folder
 - `src/components/ui/__tests__/icon-test.tsx`: the `Icon` component (glyph, default and custom size/colour, accessibility), plus a compile-time check that rejects invalid icon names
 - `src/components/ui/__tests__/button-test.tsx`, `icon-button-test.tsx`, `text-field-test.tsx`: press handling, disabled/loading states, 48 dp touch targets, variant colours, focus/error outlines, password visibility toggle and screen-reader labels
 - `src/components/ui/__tests__/screen-test.tsx`, `card-test.tsx`, `state-views-test.tsx`: safe-area edges, tablet max width and centring, scrollable layout, card surface styling, loading/error/empty states, Retry and empty-state actions
+- `src/store/__tests__/store-test.ts`, `hooks-test.tsx`: store initialisation, isolated stores, RTK Query middleware and caching (with a stubbed `fetch`), error handling, and typed hooks inside the Redux `Provider`
 
 CSS imports are mapped to an empty stub (`test/style-mock.js`) so components that import the theme can be tested.
 

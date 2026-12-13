@@ -40,7 +40,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | Phase | Tasks | Status |
 |---|---|---|
 | 0 – Preparation | T00 | COMPLETED |
-| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T07 done) |
+| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T08 done) |
 | 2 – Authentication | T10–T17 | NOT STARTED |
 | 3 – API layer | T18–T22 | NOT STARTED |
 | 4 – Main application | T23–T29 | NOT STARTED |
@@ -440,7 +440,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T08 (Redux store foundation). Its prerequisite (T03) is COMPLETED.
 
 ## T08 — Redux Toolkit store foundation
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Install Redux Toolkit + React Redux, create the store and typed hooks, wrap the app in `Provider`.
 - **Why:** Required state-management approach; needed by auth and API layers.
 - **Prerequisites:** T03
@@ -455,6 +455,43 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** App still launches normally.
 - **Expected outcome:** State layer ready.
+- **Outcome:**
+  - **Installed** (`npx expo install`, both in `dependencies`): `@reduxjs/toolkit` ^2.16.0 → 2.16.0, `react-redux` ^9.3.1 → 9.3.1.
+    - Lockfile vs HEAD: 10 added (`@reduxjs/toolkit`, `react-redux`, `redux` 5.0.1, `redux-thunk`, `reselect`, `immer` 11.2.14, `use-sync-external-store`, `@standard-schema/*`, `@types/use-sync-external-store`), 0 removed, 0 versions changed.
+    - The packages ship their own types; no `@types` needed.
+    - Docs checked: Redux TS Quick Start, "Writing Tests" (`setupStore` factory), RTK Query code-splitting, `fetchBaseQuery` and `setupListeners` (redux.js.org, which the old RTK/React-Redux hosts now redirect to).
+  - **`src/services/api/base-api.ts`:** `baseApi = createApi({ reducerPath: 'api', baseQuery: fetchBaseQuery(), endpoints: () => ({}) })`. Features add endpoints with `baseApi.injectEndpoints` (T12, T21, T22). No endpoints, tag types or timeout yet (timeout + error mapping in T19).
+  - **Base-URL decision (the plan's open question):** use a single `baseApi` whose base query has **no `baseUrl`**; every endpoint passes an **absolute https URL** from the central config (T18).
+    - Verified in the installed source: `joinUrls` returns the URL unchanged when the base is empty or the URL is absolute.
+    - A custom multi-host base query was rejected as unnecessary.
+    - The docs' "always specify `baseUrl`" advice assumes a web page origin; React Native has none, so relative URLs can't work.
+    - Recorded as D11 in `CLAUDE.md`.
+  - **`src/store/index.ts`:** `rootReducer = combineReducers({ [baseApi.reducerPath]: baseApi.reducer })`, `setupStore(preloadedState?)` (`configureStore` + `getDefaultMiddleware().concat(baseApi.middleware)`), types `RootState`, `PreloadedState`, `AppStore`, `AppDispatch`, and the app singleton `store = setupStore()`.
+  - **`src/store/hooks.ts`:** `useAppDispatch = useDispatch.withTypes<AppDispatch>()`, `useAppSelector = useSelector.withTypes<RootState>()` (current React-Redux recommendation; separate file avoids circular imports).
+  - **`src/app/_layout.tsx`:** wrapped in `<Provider store={store}>` (outermost; ThemeProvider/StatusBar/Stack unchanged).
+  - **Not added (later tasks):** slices, `setupListeners`/refetch-on-reconnect (T35, needs NetInfo), persistence.
+  - **Jest config change (required):**
+    - `jest-expo` resolves packages with the `react-native` export condition, under which `immer`, `@reduxjs/toolkit` and `react-redux` ship ESM builds. Jest failed with "Must use import to load ES Module: …immer.legacy-esm.js".
+    - Fix: `transformIgnorePatterns` in `package.json` = jest-expo's three default patterns copied **verbatim**, with `immer|@reduxjs/toolkit|react-redux` appended to the allow-list. A custom value replaces (not merges) the preset's list, so future additions must keep the copied defaults.
+  - **Tests (6 new):**
+    - `src/store/__tests__/store-test.ts` (5): initial state = only the `api` slice with empty queries/mutations; independent stores per `setupStore()`; an injected test-only endpoint runs through the middleware, uses the absolute URL unchanged (`Request.url`), caches the result, and a second subscriber is served from cache (1 fetch); a 503 is stored as an error without throwing; preloaded state.
+    - `src/store/__tests__/hooks-test.tsx` (1): `useAppSelector`/`useAppDispatch` inside `<Provider>` read state and dispatch.
+    - `fetch` is stubbed with `jest.spyOn(globalThis, 'fetch')`; there is no real network access.
+  - **Test hygiene findings:**
+    - (a) RTK's default `autoBatchEnhancer` notifies via `requestAnimationFrame`, which React Native's Jest setup implements as `setTimeout(0)`. The last dispatch otherwise produced "accessing the Jest environment after it has been torn down" (stack: `@react-native/jest-preset/jest/setup.js:61`). Fixed in the test by awaiting one macrotask in `afterEach`.
+    - (b) Stores created in tests are reset with `baseApi.util.resetApiState()` in `afterEach`.
+    - Both patterns are documented in `CLAUDE.md` §3.15.
+  - **Mutation check:** removing `baseApi.middleware` from the store made 3 store tests fail. The file was restored byte-identical (`cmp`).
+  - **Files created:** `src/services/api/base-api.ts`, `src/store/index.ts`, `src/store/hooks.ts`, `src/store/__tests__/store-test.ts`, `src/store/__tests__/hooks-test.tsx`. **Modified:** `src/app/_layout.tsx`, `package.json` (deps + `transformIgnorePatterns`), `package-lock.json`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 11 suites, **75/75 passed** (69 previous + 6 new). Three consecutive runs passed, plus one run after `npx jest --clearCache` (cold).
+      - **One earlier full run (immediately after the middleware mutation check was reverted) reported `1 failed, 74 passed`.** The failing test wasn't captured by my filtered output and couldn't be reproduced in 7 later runs (warm and cold). Recorded as an unexplained one-off; watch for recurrence.
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo export --platform android` → exit 0. The bundle grew 2.9 MB → 3.2 MB because the root layout now imports the store, so Redux **is** bundled.
+    - `npx expo-doctor` → 20/20
+  - **Manual verification (Expo Go):** run `npx expo start --clear`. Expect the Home screen **unchanged** (star, Orbitly, tagline) with **no red error screen**. The Provider has no visible output, so the only meaningful manual check is that the app still starts with Redux in the root layout. Store behaviour is covered by the tests.
+  - **Next task:** T09 (navigation skeleton). Prerequisites T05, T07, T08 are all COMPLETED. T09 adds the first slice (`features/auth/auth-slice.ts`) to `rootReducer`.
 
 ## T09 — Navigation skeleton (auth group, tabs, details route, typed params)
 - **Status:** NOT STARTED

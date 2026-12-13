@@ -1,7 +1,9 @@
 import { DarkTheme, Stack, ThemeProvider, type Theme } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { Provider } from 'react-redux';
 
 import { Colors, DefaultColorScheme } from '@/constants/theme';
+import { store } from '@/store';
 
 const palette = Colors[DefaultColorScheme];
 
@@ -22,9 +24,11 @@ const navigationTheme: Theme = {
 
 export default function RootLayout() {
   return (
-    <ThemeProvider value={navigationTheme}>
-      <StatusBar style="light" />
-      <Stack screenOptions={{ headerShown: false }} />
-    </ThemeProvider>
+    <Provider store={store}>
+      <ThemeProvider value={navigationTheme}>
+        <StatusBar style="light" />
+        <Stack screenOptions={{ headerShown: false }} />
+      </ThemeProvider>
+    </Provider>
   );
 }
