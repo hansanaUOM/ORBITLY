@@ -150,7 +150,7 @@ src/
 ### 3.6 Navigation & icons
 - **Expo Router** is the navigation library (built on React Navigation; it satisfies the "React Navigation or Expo-compatible alternative" requirement). Do not add `@react-navigation/*` navigators directly.
 - Auth gating uses **`Stack.Protected` with a `guard` prop** (current Expo Router pattern), not manual redirects.
-- Tabs use the JavaScript **`Tabs` from `expo-router`** (bundled since SDK 56) so `tabBarIcon` can render Feather icons. The template's `NativeTabs` (requires image/SF-symbol sources) is replaced in T09.
+- Tabs use the JavaScript **`Tabs` from `expo-router`** (bundled since SDK 56) so `tabBarIcon` can render Feather icons. The template's `NativeTabs` and `app-tabs*` components were removed in T03. Until T09, the root layout is a plain `Stack` (`headerShown: false`) with a single `index` route.
 - Details route param: `id` is a string `"<source>-<sourceId>"` (e.g. `news-41418`, `apod-2026-12-01`). Read with `useLocalSearchParams<{ id: string }>()` and parse with a typed helper. Navigate with typed hrefs (`typedRoutes` is enabled).
 - Feather icons: Expo's icon guide (SDK 58) says `@expo/vector-icons` "will be deprecated and is not recommended" in favour of `@react-native-vector-icons/*`. `@react-native-vector-icons/feather` (v14 on npm) is the preferred package; **T05 must confirm it works in Expo Go/dev build before committing to it**, falling back to `@expo/vector-icons/Feather` if not, and record the outcome here.
 - All icon usage goes through one `Icon` component so the package can be swapped in one place.
@@ -186,6 +186,12 @@ src/
 - RNTL v14: `render`, `fireEvent.*`, `act` and `renderHook` are **async**, so always `await` them. Matchers like `toBeOnTheScreen()` work without a setup file. Docs are bundled at `node_modules/@testing-library/react-native/docs/`.
 - Write tests in TypeScript (`*-test.ts` / `*-test.tsx`). ESLint relies on the TypeScript compiler for undefined-name checks, so Jest globals need no imports. A `.js` test would need ESLint Jest globals.
 - Jest can't parse `.css` imports. The template's `theme.ts` imports `global.css`; T04 must resolve this (see plan).
+
+### 3.12 Current app state notes (keep updated)
+- **Splash screen:** since T03 the root layout no longer calls `SplashScreen.preventAutoHideAsync()` (the template's animated overlay that hid it was removed), so the native splash auto-hides. T15 (session restore) must reintroduce `preventAutoHideAsync()` + `hideAsync()` deliberately.
+- **Brand background colour:** `#0B0D17` (deep space) is used for the splash and Android adaptive-icon backgrounds in `app.json`. T04 should use it as the dark `background` token, or update `app.json` to match whatever token it chooses.
+- **Unused dependencies:** these template dependencies are installed but not imported by app code: `expo-device`, `expo-symbols`, `expo-glass-effect`, `@expo/ui`. They were kept on purpose (no removals without a reason); review them in T40.
+- Remaining template assets: `icon.png`, `splash-icon.png`, `favicon.png`, `android-icon-*`, `assets/expo.icon/` (iOS icon). They still show Expo branding until T41 replaces them.
 - Priority test targets: form validation, normalisers/type guards, favourites reducer, feed-cache "never overwrite on failure" logic, offline banner rendering.
 - Mock native modules (SecureStore, AsyncStorage, NetInfo) using their official jest mocks where provided.
 - Maestro E2E flows are optional (T38).
@@ -269,4 +275,4 @@ Never claim something works unless it was verified. Clearly separate checks Clau
 | D7 | JS `Tabs` (expo-router) replace template `NativeTabs` to render Feather icons. | Proposed |
 | D8 | Dark, space-themed palette is the default; light tokens kept for a possible dark-mode-toggle bonus. | Proposed |
 | D9 | Favourites stored per user ID and kept on logout (only the session is cleared). | Proposed |
-| D10 | `app.json` display name → "Orbitly"; slug `ORBITLY` → `orbitly` (harmless before any EAS project is linked). | Proposed — **needs user approval** |
+| D10 | App identity. **Display name `"Orbitly"` — APPROVED and applied (T03).** Slug change `ORBITLY` → `orbitly` — **NOT approved; slug stays `ORBITLY`** pending a separate decision. Scheme stays `orbitly`. No bundle/package identifiers are set in `app.json`; don't add or change them without approval. | Partially approved (name only) |

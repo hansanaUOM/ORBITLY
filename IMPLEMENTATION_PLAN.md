@@ -40,7 +40,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | Phase | Tasks | Status |
 |---|---|---|
 | 0 – Preparation | T00 | COMPLETED |
-| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T02 done) |
+| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T03 done) |
 | 2 – Authentication | T10–T17 | NOT STARTED |
 | 3 – API layer | T18–T22 | NOT STARTED |
 | 4 – Main application | T23–T29 | NOT STARTED |
@@ -174,7 +174,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T03 (remove starter template, app identity). Its prerequisite (T01) is COMPLETED. T03 changes `app.json` name/slug, which depends on pending decision **D10**.
 
 ## T03 — Remove starter template content and set app identity
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Remove Expo demo content and rename the app to Orbitly, leaving a minimal running app.
 - **Why:** The template's Explore screen, demo components and assets are not part of Orbitly.
 - **Prerequisites:** T01
@@ -188,6 +188,36 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks; `npx expo-doctor`.
 - **Manual verification:** `npx expo start`, open in Expo Go → see the Orbitly placeholder home, no Explore tab.
 - **Expected outcome:** Clean base to build on.
+- **Outcome:**
+  - **D10 (limited approval):** `app.json` `name` changed from `"ORBITLY"` to `"Orbitly"`. Slug `"ORBITLY"` was **kept** (slug change not approved). Scheme `"orbitly"` unchanged. There are no bundle/package identifiers in `app.json`, and none were added.
+  - `app.json`: splash `backgroundColor` changed from `#208AEF` to `#0B0D17`, and Android `adaptiveIcon.backgroundColor` from `#E6F4FE` to `#0B0D17` (deep-space background; T04 should adopt it as the dark background token). Icon images were not changed. `userInterfaceStyle` was left as `automatic` for T04 to decide.
+  - **Navigation:** `src/app/_layout.tsx` now renders `ThemeProvider` (unchanged logic) around a plain Expo Router `<Stack screenOptions={{ headerShown: false }} />`, replacing the template's `NativeTabs`-based `AppTabs`. The template's `app-tabs.tsx`/`app-tabs.web.tsx` hard-coded the deleted Explore route and `tabIcons/` images, so they were deleted (T09 had already planned to replace them).
+  - **Splash:** removed `SplashScreen.preventAutoHideAsync()` from the root layout, because the only code that hid the splash (`AnimatedSplashOverlay` in `animated-icon.tsx`) was template demo code. Keeping the call would have left the splash screen up forever. The native splash now auto-hides; T15 must reintroduce controlled hiding.
+  - **Home:** `src/app/index.tsx` is now a minimal centred screen with "Orbitly" (`ThemedText type="title"`) and "Explore Beyond the Ordinary." (`themeColor="textSecondary"`), using the existing `Spacing`/`MaxContentWidth` tokens and `SafeAreaView`.
+  - **Deleted, after confirming each was only referenced by other deleted files:**
+    - Route: `src/app/explore.tsx`.
+    - Components: `src/components/hint-row.tsx`, `web-badge.tsx`, `external-link.tsx`, `animated-icon.tsx`, `animated-icon.web.tsx`, `animated-icon.module.css`, `ui/collapsible.tsx`, `app-tabs.tsx`, `app-tabs.web.tsx`.
+    - Images: `assets/images/react-logo.png`, `react-logo@2x.png`, `react-logo@3x.png`, `expo-badge.png`, `expo-badge-white.png`, `expo-logo.png`, `logo-glow.png`, `tutorial-web.png`, `tabIcons/` (6 files).
+    - Script: `scripts/reset-project.js` (+ the `reset-project` npm script). It was not run.
+    - The empty `src/components/ui/` and `scripts/` folders were removed. Files were deleted with `rm`, not `git rm`.
+  - **Preserved:** `src/constants/theme.ts`, `src/global.css`, `use-theme.ts`, `use-color-scheme(.web).ts`, `themed-text.tsx`, `themed-view.tsx`, ESLint/Jest/TS config, and `src/utils/format-date.ts` + test. `theme.ts` still imports `global.css`; that is left for T04.
+  - **Files modified:** `app.json`, `package.json`, `src/app/_layout.tsx`, `src/app/index.tsx`, `CLAUDE.md` (D10, §3.6, §3.12), `README.md` (folder structure, scripts), `IMPLEMENTATION_PLAN.md`. **Files created:** none. **Dependencies:** none added or removed. `expo-device`, `expo-symbols`, `expo-glass-effect` and `@expo/ui` are now unused by app code but were kept (noted in `CLAUDE.md` §3.12 for T40).
+  - **Checks (actual results):**
+    - `npm test` → exit 0, 18/18 passed
+    - `npm run lint` → exit 0
+    - `npx eslint .` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo-doctor` (expo-doctor 1.21.9, fetched by npx) → "20/20 checks passed. No issues detected!"
+    - `npx expo export --platform android --output-dir <scratchpad>` → exit 0: the Android Hermes bundle (2.9 MB) built successfully. The output was written outside the repo.
+    - A grep for references to the deleted names in `.ts/.tsx/.js/.json` (excluding the lockfile) → none.
+  - **Not verified by Claude:** launching on a device or in Expo Go. The user must check this.
+  - **Manual verification:**
+    1. `npx expo start` (use `npx expo start --clear` if Metro shows stale routes), then open in Expo Go.
+    2. The native splash (deep-space colour, still the template splash image) should hide automatically.
+    3. You should then see a single screen with "Orbitly" and "Explore Beyond the Ordinary." centred, with no tab bar and no Explore screen.
+    4. The text follows the device's light/dark mode (the T04 design system isn't applied yet).
+    5. The Expo Go app list / dev menu shows the name "Orbitly".
+  - **Next task:** T04 (design tokens). Its prerequisite (T03) is COMPLETED.
 
 ## T04 — Design tokens (colours, spacing, typography, radii)
 - **Status:** NOT STARTED
@@ -269,7 +299,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Scope:**
   - `features/auth/auth-slice.ts` minimal: `{ status: 'restoring' | 'signedOut' | 'signedIn', user: AuthUser | null }` (no API yet).
   - Routes: `src/app/_layout.tsx` (Stack with `Stack.Protected guard={signedIn}` for `(app)` and `guard={!signedIn}` for `(auth)`), `(auth)/_layout.tsx`, `(auth)/login.tsx`, `(auth)/register.tsx` (simple screens with headings), `(app)/_layout.tsx` (Stack), `(app)/(tabs)/_layout.tsx` (expo-router `Tabs` with Feather icons: Home `home`, Favourites `heart`, Profile `user`), `(app)/(tabs)/index.tsx`, `favourites.tsx`, `profile.tsx`, `(app)/discovery/[id].tsx` reading `useLocalSearchParams<{ id: string }>()`.
-  - Delete `src/components/app-tabs.tsx` / `.web.tsx` (replaced).
+  - Replace the temporary root `Stack` + `src/app/index.tsx` placeholder from T03 (`app-tabs*` were already deleted in T03). Move the Home content into `(app)/(tabs)/index.tsx`.
   - A temporary dev-only way to flip `signedIn` is **not** allowed in production code — instead verify the guard via a unit test of the slice and by temporarily setting initial state during manual check (revert before finishing).
 - **Expected files:** routes listed above, `src/features/auth/auth-slice.ts`, `src/features/auth/types.ts`.
 - **Technical considerations:** Verify `Stack.Protected` + `Tabs` APIs in SDK 58 router docs. Tab bar uses theme tokens; tab items ≥48dp.
@@ -343,7 +373,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Status:** NOT STARTED
 - **Objective:** Keep users signed in across restarts (including offline).
 - **Prerequisites:** T13
-- **Scope:** On root mount: `loadSession()` → `signedIn` or `signedOut`; keep splash visible while `status === 'restoring'` (`SplashScreen.preventAutoHideAsync`/`hideAsync`). No network needed to restore.
+- **Scope:** On root mount: `loadSession()` → `signedIn` or `signedOut`; keep splash visible while `status === 'restoring'` (`SplashScreen.preventAutoHideAsync`/`hideAsync`; T03 removed the template's call, so this must be added back deliberately). No network needed to restore.
 - **Acceptance criteria:** Kill + reopen app → still on Home with user's name available; with no stored session → Login; standard checks pass.
 - **Checks:** standard checks; unit test of the restore thunk/listener with mocked storage.
 - **Manual verification:** Log in, fully close app, reopen (also try in airplane mode) → still signed in.

@@ -4,7 +4,7 @@
 
 Orbitly is a cross-platform mobile app (Android & iOS) built with **Expo** and **React Native** for exploring astronomy pictures, spaceflight news and scientific discoveries. You can save the discoveries you like and keep browsing them **offline**.
 
-> **Project status:** 🚧 *Early development.* The repository currently contains the Expo SDK 58 starter template plus project documentation. Each feature below is marked **Planned** or **Implemented**, and this README is updated as tasks in [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) are completed.
+> **Project status:** 🚧 *Early development.* The project foundation is in place (Expo SDK 58, ESLint, Jest, and a minimal Orbitly home screen). App features have not been built yet. Each feature below is marked **Planned** or **Implemented**, and this README is updated as tasks in [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) are completed.
 
 ---
 
@@ -73,7 +73,7 @@ Orbitly is designed to work **offline-first**:
 | Area | Technology | Status |
 |---|---|---|
 | Framework | Expo SDK 58, React Native 0.88, React 19, TypeScript (strict) | Installed |
-| Navigation | Expo Router (file-based, built on React Navigation), typed routes | Installed (template) |
+| Navigation | Expo Router (file-based, built on React Navigation), typed routes | Installed (root Stack; full structure in T09) |
 | Images | `expo-image` | Installed |
 | Animation | `react-native-reanimated` 4 | Installed |
 | State / data fetching | Redux Toolkit + RTK Query | Planned |
@@ -114,15 +114,17 @@ Public APIs (DummyJSON, Spaceflight News, NASA APOD)   → future: Orbitly Node.
 
 ### Folder structure
 
-Current (Expo template):
+Current:
 
 ```
 src/
-  app/            _layout.tsx, index.tsx, explore.tsx   (template screens, to be replaced)
-  components/     themed-text, themed-view, app-tabs, …  (template components)
-  constants/      theme.ts
-  hooks/          use-theme, use-color-scheme
-assets/           template icons and images
+  app/            _layout.tsx (root Stack), index.tsx (minimal Orbitly home screen)
+  components/     themed-text.tsx, themed-view.tsx
+  constants/      theme.ts (template tokens; Orbitly design system in T04)
+  hooks/          use-theme.ts, use-color-scheme(.web).ts
+  utils/          format-date.ts (+ __tests__/)
+  global.css      web font variables (from template)
+assets/           app icon, splash and Android adaptive-icon images (Expo defaults until T41)
 ```
 
 Planned:
@@ -213,8 +215,6 @@ npm run lint       # expo lint (ESLint flat config, eslint-config-expo)
 npm run typecheck  # tsc --noEmit
 npm test           # jest (jest-expo preset), runs once
 ```
-
-`npm run reset-project` comes from the Expo template and will be removed in task T03. **Don't run it**, because it moves the source into `example/`.
 
 ### Demo account
 
