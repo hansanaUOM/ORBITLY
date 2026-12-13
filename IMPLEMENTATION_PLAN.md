@@ -40,7 +40,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | Phase | Tasks | Status |
 |---|---|---|
 | 0 – Preparation | T00 | COMPLETED |
-| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T05 done) |
+| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T06 done) |
 | 2 – Authentication | T10–T17 | NOT STARTED |
 | 3 – API layer | T18–T22 | NOT STARTED |
 | 4 – Main application | T23–T29 | NOT STARTED |
@@ -345,7 +345,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T06 (Button, IconButton, TextField). Its prerequisite (T05) is COMPLETED.
 
 ## T06 — Core interactive UI components
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Build `Button` (primary/secondary/ghost, loading, disabled), `IconButton`, and `TextField` (label, error text, secure entry toggle).
 - **Why:** Reused by auth forms, details and favourites; enforce ≥48dp touch targets once.
 - **Prerequisites:** T05
@@ -354,6 +354,47 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Temporarily visible on the placeholder Home (remove before finishing) **or** verified via test only — state which.
 - **Expected outcome:** Consistent controls for the rest of the app.
+- **Outcome:**
+  - **Verification mode: tests only.** No screen uses the components yet, so the Home screen is unchanged. They become visible in T13 (Login).
+  - **`src/components/ui/button.tsx`:** `Button({ label, onPress, variant?: 'primary' | 'secondary' | 'ghost' = 'primary', disabled?, loading?, accessibilityHint?, style?, testID? })`.
+    - Variants:
+      - primary = `primary` background + `onPrimary` text (5.94:1)
+      - secondary = transparent + `primary` outline/text
+      - ghost = transparent + `primary` text
+    - `Pressable` with `minHeight`/`minWidth` = `TouchTarget`, `Radius.md`, `Typography.label`, `role="button"`, `accessibilityLabel={label}`, `accessibilityState={{ disabled, busy }}`.
+    - **loading**: `ActivityIndicator` (testID `${testID}-spinner`) overlays an invisible label so the width doesn't jump. Presses are blocked (`disabled={disabled || loading}`).
+    - Pressed: primary → `Opacity.pressed`; others → `surfaceElevated` background. Disabled → `Opacity.disabled`.
+    - No size variants (not in the T06 spec).
+  - **`src/components/ui/icon-button.tsx`:** `IconButton({ icon: IconName, accessibilityLabel (required), onPress, color?: ThemeColor = 'text', size?, disabled?, accessibilityHint?, style?, testID? })`.
+    - A ≥ 48×48 `Pressable` (`Radius.full`, `surfaceElevated` when pressed) wrapping the shared decorative `Icon`. The label lives only on the Pressable.
+    - It does not import the icon package.
+  - **`src/components/ui/text-field.tsx`:** `TextField({ label, error?, secure?, containerStyle?, ...TextInputProps })`.
+    - Controlled (`value` + `onChangeText`) or uncontrolled (`defaultValue`); other `TextInput` props pass through. `style`, `secureTextEntry`, `placeholderTextColor` and `accessibilityLabel` are owned by the component.
+    - Outline:
+      - at rest: `textMuted`, 1 dp (6.70:1)
+      - focused: `primary`, 2 dp (5.94:1)
+      - error: `danger`, 2 dp (7.00:1)
+      - The left padding compensates for the thicker outline so the text doesn't shift. The `border` token is **not** used.
+    - `surface` background, `textMuted` placeholder, `primary` cursor/selection.
+    - The visible label is hidden from screen readers. The `TextInput` gets `accessibilityLabel={label}`; the error is exposed via `accessibilityHint` and an `accessibilityLiveRegion="polite"` error `Text`; `accessibilityState.disabled` follows `editable`.
+    - `secure` → `secureTextEntry` plus an `IconButton` (`eye`/`eye-off`, labels "Show {label}"/"Hide {label}").
+  - **New tokens in `theme.ts`:** `Opacity = { pressed: 0.85, disabled: 0.4 }`, `BorderWidth = { default: 1, focused: 2 }`, shared by the three components. No new colours.
+  - **Tests (20 new, real `Icon`, no mocks):**
+    - `button-test.tsx` (7): label/role + press; 48 dp; disabled blocks press + announced; loading = spinner + busy + blocked + invisible label; no spinner when idle; primary colours; secondary/ghost colours.
+    - `icon-button-test.tsx` (5): label on the button + real glyph; inner icon decorative (no `image` role, hidden, coloured); 48 dp with a 16 dp icon; press; disabled blocks press.
+    - `text-field-test.tsx` (8): label + placeholder + 48 dp; controlled value + `onChangeText`; outline at rest/focus/blur; error text + red outline + hint; hint without error; secure toggle hides/shows via accessible buttons; no toggle when not secure; `editable={false}` → disabled.
+  - **Mutation check:** temporarily removing `disabled` from both Pressables made 3 tests fail (Button disabled, Button loading, IconButton disabled). The files were restored byte-identical (`cmp`).
+  - **Files created:** `src/components/ui/button.tsx`, `icon-button.tsx`, `text-field.tsx`, `__tests__/button-test.tsx`, `__tests__/icon-button-test.tsx`, `__tests__/text-field-test.tsx`. **Modified:** `src/constants/theme.ts` (Opacity, BorderWidth), `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** none. **Dependencies:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 6 suites, **51/51 passed** (31 previous + 20 new)
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo export --platform android` → exit 0 (2.9 MB). The new components aren't imported by any route yet, so they aren't in the bundle. The export only proves the app still builds.
+    - `npx expo-doctor` → 20/20
+    - No hex/rgb literals in `src/components/ui` (excluding tests)
+  - **Not verified:** on-device appearance and behaviour (keyboard, focus ring, spinner animation, password toggle on real hardware). This will first be possible in T13.
+  - **Manual verification (Expo Go):** run `npx expo start --clear`. Expect the Home screen **unchanged** from T05 (cyan star, Orbitly, tagline) and no crash. There is nothing new to see on screen in this task.
+  - **Next task:** T07 (Screen container + state views). Its prerequisite (T06) is COMPLETED. `ErrorState` should reuse `Button` (e.g. `variant="secondary"`, label "Retry"), and `EmptyState`'s optional action can use `Button`. Use `Icon` for state illustrations.
 
 ## T07 — Screen container and state-view components
 - **Status:** NOT STARTED

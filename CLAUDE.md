@@ -212,10 +212,34 @@ src/
   - `warning` is for the offline banner.
   - `border` is **decorative only** (< 3:1). Interactive boundaries need ≥ 3:1 (e.g. `textMuted`).
 - **`useTheme()`** returns the active palette, which is always dark (`DefaultColorScheme`, D8). Don't read `useColorScheme()` for styling.
-- **`Spacing`** (`half 2, one 4, two 8, three 16, four 24, five 32, six 64`), **`Radius`** (`sm 8` controls/badges, `md 12` cards, `lg 20` large cards/sheets, `full 9999` pills & circles), **`Typography`** (`display, title, heading, body, caption, label`; spread into styles), **`TouchTarget = 48`**, **`MaxContentWidth = 800`**, **`Fonts`** (system families).
+- **`Spacing`** (`half 2, one 4, two 8, three 16, four 24, five 32, six 64`), **`Radius`** (`sm 8` badges/chips, `md 12` buttons, inputs and cards, `lg 20` large cards/sheets, `full 9999` pills & circles, e.g. IconButton), **`Opacity`** (`pressed 0.85`, `disabled 0.4`), **`BorderWidth`** (`default 1`, `focused 2`), **`Typography`** (`display, title, heading, body, caption, label`; spread into styles), **`TouchTarget = 48`**, **`MaxContentWidth = 800`**, **`Fonts`** (system families).
 - **`ThemedText`:** props `type: TypographyVariant` (default `body`) and `themeColor: ThemeColor` (default `text`).
 - **`ThemedView`:** prop `type: 'background' | 'surface' | 'surfaceElevated' | 'overlay'` (default `background`).
 - **Adding a colour:** add it to **both** palettes with a contrast check (≥ 4.5:1 for text, ≥ 3:1 for large text/UI boundaries). The `Palette` type enforces key parity at compile time.
+
+### 3.14 Shared UI controls (T06) — `src/components/ui/`
+Use these instead of raw `Pressable`/`TextInput` in screens.
+- **`Button`**
+  - `{ label, onPress, variant?: 'primary'|'secondary'|'ghost', disabled?, loading?, accessibilityHint?, style?, testID? }`
+  - `loading` shows a spinner (`${testID}-spinner`) and blocks presses; use it while a request is pending.
+  - `style` is for layout only.
+- **`IconButton`**
+  - `{ icon: IconName, accessibilityLabel (required), onPress, color?: ThemeColor, size?, disabled?, accessibilityHint?, style?, testID? }`
+  - Always ≥ 48×48. The label is on the Pressable; the inner `Icon` stays decorative.
+- **`TextField`**
+  - `{ label, error?, secure?, containerStyle?, ...TextInputProps }`
+  - Controlled via `value`/`onChangeText`, or uncontrolled via `defaultValue`.
+  - `error` gives a red outline and error text, which is read by screen readers via `accessibilityHint`.
+  - `secure` gives a password field with a "Show/Hide {label}" toggle.
+  - Pass `autoComplete`, `textContentType`, `keyboardType` and `autoCapitalize` through for auth forms.
+- **Accessibility pattern:**
+  - Interactive elements get `accessibilityRole` + `accessibilityLabel` + `accessibilityState` (`disabled`, `busy`, and later `selected`).
+  - Visible labels that duplicate an input's `accessibilityLabel` are hidden from screen readers.
+  - Disabled controls use `Opacity.disabled` (WCAG exempts inactive controls from contrast).
+- **Testing pattern:**
+  - Query by role/label (`getByRole('button', { name })`, `getByLabelText`).
+  - Assert behaviour with `toBeDisabled`, `toBeBusy`, `toHaveDisplayValue` and `toHaveProp`.
+  - The outline of a `TextField` is the input's `.parent` host view.
 - Priority test targets: form validation, normalisers/type guards, favourites reducer, feed-cache "never overwrite on failure" logic, offline banner rendering.
 - Mock native modules (SecureStore, AsyncStorage, NetInfo) using their official jest mocks where provided.
 - Maestro E2E flows are optional (T38).

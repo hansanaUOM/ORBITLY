@@ -139,5 +139,17 @@ export const Fonts = Platform.select({
 /** Minimum touch target size (dp / pt) for every interactive element. */
 export const TouchTarget = 48;
 
+/** Shared opacity values for interactive states. Disabled controls are exempt from WCAG contrast. */
+export const Opacity = {
+  pressed: 0.85,
+  disabled: 0.4,
+} as const;
+
+/** Border widths for outlined controls. `focused` gives a visibly thicker focus/error outline. */
+export const BorderWidth = {
+  default: 1,
+  focused: 2,
+} as const;
+
 /** Maximum width of main content on large screens (tablets, web). */
 export const MaxContentWidth = 800;
