@@ -327,6 +327,12 @@ src/
   - The root layout renders `null` while `restoring`, before the splash hides.
   - Actions `signedIn(AuthUser)` and `signedOut()`. Selectors `selectAuthStatus`, `selectIsSignedIn`, `selectCurrentUser`.
   - `AuthUser` (in `types.ts`) is profile-only: `id, username, firstName, lastName, email, image`.
+- **Logout (T16; `src/features/auth/logout.ts`, `use-logout.ts`):**
+  - `logOut()` thunk: `clearSession()` **first**; only after it succeeds, `signedOut()` then `baseApi.util.resetApiState()`. The route guard shows Login (no manual navigation, never `restoreSession`).
+  - A deletion failure rejects with `'sessionNotCleared'` only: the user stays signed in and the cache is kept. **Never sign out while the saved session still exists.**
+  - It runs only while `signedIn` and never twice at once (`condition`). UI uses `useLogout()` → `{ logout, isLoggingOut, error }` (friendly `LOGOUT_ERROR_MESSAGE`).
+  - Later features that keep user data outside RTK Query (favourites slice, T26+) must decide what logout does to it (D9: favourites are kept per user; only in-memory state is reset).
+- **Profile (T16; `src/features/profile/components/`):** `ProfileDetails` is presentational (user + logout props); `ProfileAvatar` uses `expo-image`, loads HTTPS URLs only and falls back to a Feather `user` icon on an empty URL or `onError`. In RNTL, fire an expo-image error as `fireEvent(el, 'error', { nativeEvent: { error } })` (its native wrapper reads `event.nativeEvent`).
 - **Testing**
   - Create a fresh store per test with `setupStore()`, and wrap components in `<Provider store={store}>`.
   - Stub the network with `jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))`.

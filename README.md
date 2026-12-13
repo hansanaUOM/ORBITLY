@@ -39,13 +39,13 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Registration screen: validation, simulated DummyJSON registration, return to Login with the username pre-filled and an honest notice | Implemented |
 | Secure session storage service (Keychain / Keystore via `expo-secure-store`; not yet used by login) | Implemented |
 | Session restore on launch (offline, splash kept until checked, retry on storage errors) | Implemented |
-| Logout | Planned |
+| Logout: deletes the saved session from SecureStore first, then signs out and clears the API cache; stays signed in with a retry if deletion fails | Implemented |
 | Home: spaceflight news cards + NASA Astronomy Picture of the Day | Planned |
 | Loading, error (with retry) and empty states | Planned |
 | Details screen (loaded by ID) with external "read more" link | Planned |
 | Favourites: add/remove, dedicated tab, persisted per user | Planned |
 | Offline banner, cached feed, offline favourites, auto-refresh on reconnect | Planned |
-| Profile tab with user details | Planned |
+| Profile tab: name, username, email, avatar with fallback icon | Implemented |
 | Space-themed design tokens (colours, spacing, radii, typography), dark by default | Implemented |
 | Feather icons via a shared `Icon` component | Implemented |
 | Reusable accessible controls: `Button`, `IconButton`, `TextField` (not yet used by a screen) | Implemented |
@@ -129,7 +129,9 @@ src/
   app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
   features/auth/  auth-slice.ts, types.ts (auth status, user profile, Session), validation.ts (form rules),
                   session-storage.ts (save/load/clear session in SecureStore),
+                  session-restore.ts (launch restore), logout.ts + use-logout.ts (logout),
                   auth-parsers.ts (runtime validation), api/auth-api.ts (DummyJSON endpoints)
+  features/profile/ components/profile-details.tsx, profile-avatar.tsx (Profile tab UI)
   services/storage/ secure-storage.ts (thin expo-secure-store wrapper)
   components/     themed-text.tsx, themed-view.tsx
     ui/           icon, button, icon-button, text-field, screen, card, state-views (+ __tests__/)
@@ -206,10 +208,18 @@ Demo account: `emilys` / `emilyspass`.
 3. Orbitly therefore returns to Login with the username pre-filled and a clear notice that the account wasn't saved, pointing to the demo account.
 4. Registration never signs the user in, never creates a session, and never puts passwords in navigation parameters or app state.
 
+**Profile and logout (implemented, T16):**
+
+1. The Profile tab shows the signed-in user's avatar, full name, username and email, read from app state. If the picture is missing or fails to load, a user icon is shown instead.
+2. **Log out** first deletes the saved session from SecureStore. Only after that succeeds is the user signed out and the API cache cleared, and the app returns to Login on its own.
+3. If the session can't be deleted, the user stays signed in (the session still exists) and sees a friendly error with the option to try again. Repeated taps while logging out are ignored.
+4. After logging out, reopening the app shows Login.
+
+Access/refresh tokens and a minimal profile are stored **only** in `expo-secure-store` (iOS Keychain / Android Keystore), never in AsyncStorage or app state.
+
 **Planned:**
 
-- The user's name is shown on Home and on the Profile tab.
-- Access/refresh tokens and a minimal profile are stored **only** in `expo-secure-store` (iOS Keychain / Android Keystore). Tokens are never stored in AsyncStorage. Logout deletes the stored session.
+- The user's name is also shown on Home (T25).
 
 ### State management
 
@@ -247,7 +257,7 @@ All styling comes from `src/constants/theme.ts`:
 | Access/refresh tokens, minimal profile | `expo-secure-store` | Encrypted Keychain/Keystore, as the assignment requires | Storage service implemented (T11); used by login from T13 |
 | Favourites (per user) | AsyncStorage | Non-sensitive; must survive restarts and work offline | Planned |
 | Last successful feed | AsyncStorage | Offline browsing | Planned |
-| Images | `expo-image` disk cache | Previously viewed images available offline | Planned |
+| Images | `expo-image` disk cache | Previously viewed images available offline | Used by the Profile avatar (T16); feed images planned |
 
 The session is stored as one validated JSON entry (`orbitly.session`). Corrupt data is deleted. A storage failure is reported as an error instead of being treated as "signed out", so a temporary Keychain or Keystore problem doesn't log the user out. The `expo-secure-store` config plugin in `app.json` excludes this data from Android Auto Backup, because restored entries could not be decrypted.
 
@@ -319,6 +329,7 @@ npx jest src/utils            # run tests in one folder
 - `src/__tests__/login-flow-test.tsx`: end-to-end sign-in through the real routes, ending on the Home tabs
 - `src/features/auth/__tests__/session-restore-test.ts`, `src/__tests__/session-restore-flow-test.tsx`: session restoration on launch. Covers a saved session leading to the tabs (offline, no tokens in Redux), no session leading to Login, no screen flashing while restoring, the splash hidden exactly once, storage failures leading to a retry screen (not Login) followed by a successful retry, and the safety timeout
 - `src/features/auth/components/__tests__/register-form-test.tsx`, `src/__tests__/registration-flow-test.tsx`, `src/features/auth/__tests__/registration-notice-test.ts`: registration validation, the exact request, the simulated-registration notice and pre-filled username on Login, no passwords in navigation state, no sign-in or session, friendly API errors, and no stale or forged notices
+- `src/features/auth/__tests__/logout-test.ts`, `src/features/profile/components/__tests__/profile-details-test.tsx`, `src/__tests__/logout-flow-test.tsx`: Profile details and avatar fallback (empty, invalid or failed image), logout order (session deleted before sign-out), API cache reset, Login after logout and on the next launch, storage failures keeping the user signed in with a retry, and a single deletion for repeated taps
 - `src/store/__tests__/devtools-test.ts`: the DevTools sanitizer redacts passwords and tokens from real login actions
 - `src/features/auth/api/__tests__/auth-api-test.ts`: DummyJSON login, registration and current-user endpoints with a stubbed `fetch`. Covers request URLs, bodies and headers, conversion to a safe profile, Redux state containing no tokens or passwords, invalid responses, and safe error messages
 - `src/features/auth/__tests__/session-storage-test.ts`: secure session storage. Covers the save/load round trip, corrupt or invalid data being deleted, missing or invalid tokens and user fields, no password stored, native storage failures reported rather than treated as "signed out", and no logging

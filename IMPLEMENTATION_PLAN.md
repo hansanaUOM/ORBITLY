@@ -1034,7 +1034,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T16 (Profile tab and logout). Its prerequisite (T15) is COMPLETED (pending the user's device check).
 
 ## T16 — Profile tab and logout
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13) — automated checks pass; real-device (Expo Go) verification pending
 - **Objective:** Profile screen with user's name, username, email, avatar (with fallback) and a Logout button.
 - **Prerequisites:** T15
 - **Scope:** `(app)/(tabs)/profile.tsx` + `features/profile/components/*`; logout → `clearSession()` + reset auth state + reset RTK Query auth cache → guard returns to Login. Confirmation dialog optional.
@@ -1042,6 +1042,41 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks; unit test that logout clears storage.
 - **Manual verification:** Profile shows "Emily Johnson"; tap Logout → Login; restart → still Login.
 - **Expected outcome:** Auth requirements complete.
+- **Outcome (T16):**
+  - **Profile tab** (`src/app/(app)/(tabs)/profile.tsx`, scrollable `Screen`, edges `left/right`):
+    - Reads the user with `selectCurrentUser` (renders `null` in the instant the user is cleared during logout) and passes it to the presentational `ProfileDetails` (`features/profile/components/profile-details.tsx`).
+    - Shows the avatar, full name (`getDisplayName`: "First Last", falling back to the username) as a header, `@username`, and a `Card` with Username and Email rows (each read as one item, e.g. "Email, …").
+    - `ProfileAvatar` (`profile-avatar.tsx`, `expo-image`, 96 pt circle) shows the image only for an HTTPS URL (`isUsableImageUrl`). An empty or non-HTTPS URL, or an image load error (`onError`), shows a Feather `user` fallback. The failed URL is remembered, so a different URL is tried again.
+    - Logout: a secondary `Button` "Log out" with a hint; `loading` while running (busy and disabled). A failure shows a `FormErrorBanner` (alert).
+  - **Logout sequence** (`logOut` thunk, `src/features/auth/logout.ts`):
+    1. `clearSession()` deletes `orbitly.session` from SecureStore.
+    2. Only after it succeeds: `signedOut()` (status `signedOut`, `user: null`), then `baseApi.util.resetApiState()`.
+    3. The root layout's `Stack.Protected` guard switches to Login; there is no manual navigation and no `restoreSession` call.
+    - **Deletion failure** (`SecureStorageError`): rejects with the safe value `'sessionNotCleared'` only; no `signedOut`, no cache reset, and the user stays signed in on Profile. `useLogout` (`features/auth/use-logout.ts`) shows `LOGOUT_ERROR_MESSAGE` (no storage details), and the button can be pressed again to retry.
+    - **No double logout:** the thunk's `condition` skips it unless `signedIn` and while another logout is running (module flag); the hook also ignores presses while running, and the button is disabled.
+    - No network call, no logging; no confirmation dialog (logout is easily undone by signing in again).
+  - **Tests (26 new, 272 total):**
+    - `src/features/auth/__tests__/logout-test.ts` (8): deletion then sign-out with no user left; still signed in while the deletion is pending; RTK Query cache reset; failure keeps the user signed in and the API state unchanged, with a safe payload; retry after failure; concurrent logout → one deletion; no-op when signed out; a fresh launch afterwards restores nothing.
+    - `src/features/profile/components/__tests__/profile-details-test.tsx` (13): name/username/email; Logout button press, busy/disabled state and alert; `getDisplayName`; avatar image for HTTPS, fallback for empty/blank/invalid/HTTP URLs, fallback after a load error, retry with a new URL.
+    - `src/__tests__/logout-flow-test.tsx` (5, real routes): Profile shows the restored user (not hard-coded); logout deletes the session, clears auth and the API cache and shows Login, with no fetch and no tokens in state; the next launch opens Login; a deletion failure keeps the user on Profile with a friendly error and the session, and a retry succeeds; a loading state, with repeated presses causing a single deletion and no sign-out before the deletion finishes.
+    - **Mutation checks** (each reverted; the file was verified byte-identical afterwards):
+      - no cache reset → 1 failed
+      - signing out on a deletion failure → 3 failed
+      - no in-progress guard → 1 failed
+      - signing out before deletion → 8 failed
+  - **Files created:** `src/features/auth/logout.ts`, `src/features/auth/use-logout.ts`, `src/features/profile/components/profile-avatar.tsx`, `src/features/profile/components/profile-details.tsx`, and the three test files above.
+  - **Modified:** `src/app/(app)/(tabs)/profile.tsx` (placeholder replaced), `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Dependencies:** none (`expo-image` was already installed). No existing test was changed.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **272/272 passed (28 suites) in 3 consecutive runs**, with no timeouts, teardown or console warnings
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.3 MB)
+    - `npx expo-doctor` → 20/20
+    - No `console.*` in app code
+  - **Limitations:**
+    - Only the SecureStore session is deleted. Favourites (T26+) will be kept per user (D9).
+    - The avatar fallback after a load error and the real SecureStore deletion still need the device check.
+  - **Next task:** T17 (session validation and token refresh). Its prerequisite (T16) is COMPLETED (pending the user's device check).
 
 ## T17 — Session validation and token refresh (online only)
 - **Status:** NOT STARTED
