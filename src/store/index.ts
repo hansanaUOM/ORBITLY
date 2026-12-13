@@ -1,10 +1,12 @@
 import { combineReducers, configureStore } from '@reduxjs/toolkit';
 
+import { authReducer } from '@/features/auth/auth-slice';
 import { baseApi } from '@/services/api/base-api';
 
-// Feature slices (auth, favourites, connectivity, feed cache) are added here in later tasks.
+// Feature slices (favourites, connectivity, feed cache) are added here in later tasks.
 const rootReducer = combineReducers({
   [baseApi.reducerPath]: baseApi.reducer,
+  auth: authReducer,
 });
 
 export type RootState = ReturnType<typeof rootReducer>;

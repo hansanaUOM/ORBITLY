@@ -41,11 +41,12 @@ describe('store', () => {
     fetchSpy.mockRestore();
   });
 
-  it('initialises with the RTK Query slice under the "api" key and an empty cache', () => {
+  it('initialises with the RTK Query slice under the "api" key, an empty cache and the auth slice', () => {
     const store = setupStore();
     const state = store.getState();
 
-    expect(Object.keys(state)).toEqual(['api']);
+    expect(Object.keys(state)).toEqual(['api', 'auth']);
+    expect(state.auth).toEqual({ status: 'signedOut', user: null });
     expect(baseApi.reducerPath).toBe('api');
     expect(state.api.queries).toEqual({});
     expect(state.api.mutations).toEqual({});

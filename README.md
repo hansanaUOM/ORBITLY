@@ -32,6 +32,7 @@ Space news and astronomy imagery are spread across many sources and usually need
 
 | Feature | Status |
 |---|---|
+| Navigation: separate auth flow, bottom tabs (Home, Favourites, Profile), Home → Details stack with typed route params | Implemented (screens are placeholders) |
 | Registration & login with validation (DummyJSON) | Planned |
 | Secure session storage (Keychain / Keystore via `expo-secure-store`) | Planned |
 | Session restore on launch, logout | Planned |
@@ -76,7 +77,7 @@ Orbitly is designed to work **offline-first**:
 | Area | Technology | Status |
 |---|---|---|
 | Framework | Expo SDK 58, React Native 0.88, React 19, TypeScript (strict) | Installed |
-| Navigation | Expo Router (file-based, built on React Navigation), typed routes | Installed (root Stack; full structure in T09) |
+| Navigation | Expo Router (file-based, built on React Navigation), protected routes, JS tabs, typed routes | Implemented |
 | Images | `expo-image` | Installed |
 | Animation | `react-native-reanimated` 4 | Installed |
 | State / data fetching | Redux Toolkit 2 + RTK Query, React Redux 9 | Store foundation implemented; endpoints and slices planned |
@@ -121,7 +122,8 @@ Current:
 
 ```
 src/
-  app/            _layout.tsx (root Stack), index.tsx (minimal Orbitly home screen)
+  app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
+  features/auth/  auth-slice.ts, types.ts (auth status + user profile, no tokens)
   components/     themed-text.tsx, themed-view.tsx
     ui/           icon, button, icon-button, text-field, screen, card, state-views (+ __tests__/)
   constants/      theme.ts (Orbitly design tokens)
@@ -151,11 +153,24 @@ src/
   utils/
 ```
 
-### Navigation (planned)
+### Navigation (implemented in T09; screens are placeholders until their feature tasks)
 
-- **Auth flow:** `(auth)` group with Login and Register, shown only when signed out (`Stack.Protected`).
+```
+src/app/_layout.tsx            Redux Provider + theme + auth guard (Stack.Protected)
+├── (auth)/                    shown only when signed out
+│   ├── login.tsx              /login
+│   └── register.tsx           /register
+└── (app)/                     shown only when signed in (Stack)
+    ├── (tabs)/                bottom tabs with Feather icons
+    │   ├── index.tsx          /            Home
+    │   ├── favourites.tsx     /favourites
+    │   └── profile.tsx        /profile
+    └── discovery/[id].tsx     /discovery/news-41418   Details, pushed above the tabs
+```
+
+- **Auth flow:** the `(auth)` group (Login and Register) is only available while signed out, and the `(app)` group only while signed in. The guards read `auth.status` from Redux, so signing in or out switches flows automatically, and deep links into the app redirect to Login when signed out.
 - **App flow:** bottom tabs **Home · Favourites · Profile** with Feather icons.
-- **Details:** `/discovery/[id]` is pushed on top of the tabs from Home or Favourites. It only receives an `id` such as `news-41418` or `apod-2026-12-01`, and the route parameter is typed.
+- **Details:** `/discovery/[id]` sits on top of the tabs and receives only an `id`, such as `news-41418`. The route and its `id` parameter are type-checked through Expo Router's typed routes.
 
 ### Authentication (planned)
 
@@ -263,6 +278,12 @@ npx jest src/utils            # run tests in one folder
 - `src/components/ui/__tests__/button-test.tsx`, `icon-button-test.tsx`, `text-field-test.tsx`: press handling, disabled/loading states, 48 dp touch targets, variant colours, focus/error outlines, password visibility toggle and screen-reader labels
 - `src/components/ui/__tests__/screen-test.tsx`, `card-test.tsx`, `state-views-test.tsx`: safe-area edges, tablet max width and centring, scrollable layout, card surface styling, loading/error/empty states, Retry and empty-state actions
 - `src/store/__tests__/store-test.ts`, `hooks-test.tsx`: store initialisation, isolated stores, RTK Query middleware and caching (with a stubbed `fetch`), error handling, and typed hooks inside the Redux `Provider`
+- `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
+- `src/__tests__/navigation-test.tsx`: renders the real routes with Expo Router's `renderRouter`. Covers the signed-out flow (Login/Register, deep links redirected to Login), the signed-in flow (tabs, tab switching, Details with its ID) and returning to Login on sign-out
+
+Test files live in `__tests__/` folders. jest-expo only picks up `*-test.ts(x)` files there.
+
+**Typed routes:** Expo generates the route types (`.expo/types/router.d.ts`, gitignored) when the dev server starts. Run `npx expo start` once after cloning or after changing routes, so that `npm run typecheck` checks routes strictly.
 
 CSS imports are mapped to an empty stub (`test/style-mock.js`) so components that import the theme can be tested.
 

@@ -3,7 +3,9 @@ import { StatusBar } from 'expo-status-bar';
 import { Provider } from 'react-redux';
 
 import { Colors, DefaultColorScheme } from '@/constants/theme';
+import { selectIsSignedIn } from '@/features/auth/auth-slice';
 import { store } from '@/store';
+import { useAppSelector } from '@/store/hooks';
 
 const palette = Colors[DefaultColorScheme];
 
@@ -22,12 +24,32 @@ const navigationTheme: Theme = {
   },
 };
 
+/**
+ * Auth gate: exactly one group is available at a time. When the auth status changes, Expo Router
+ * removes the now-protected screens and shows the first available group, so signing in/out needs
+ * no manual navigation.
+ */
+function RootNavigator() {
+  const isSignedIn = useAppSelector(selectIsSignedIn);
+
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={isSignedIn}>
+        <Stack.Screen name="(app)" />
+      </Stack.Protected>
+      <Stack.Protected guard={!isSignedIn}>
+        <Stack.Screen name="(auth)" />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
 export default function RootLayout() {
   return (
     <Provider store={store}>
       <ThemeProvider value={navigationTheme}>
         <StatusBar style="light" />
-        <Stack screenOptions={{ headerShown: false }} />
+        <RootNavigator />
       </ThemeProvider>
     </Provider>
   );
