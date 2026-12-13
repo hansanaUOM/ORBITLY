@@ -623,7 +623,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T11 (secure session storage service). Its prerequisite (T08) is COMPLETED.
 
 ## T11 — Secure session storage service
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Store/load/clear the session in Keychain/Keystore.
 - **Why:** Mandatory secure token storage.
 - **Prerequisites:** T08
@@ -633,6 +633,69 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Not yet user-visible — verified by tests.
 - **Expected outcome:** Secure persistence ready.
+- **Outcome:**
+  - **Dependency:** `npx expo install expo-secure-store` → `expo-secure-store` ~58.0.4 in `dependencies`. Lockfile vs HEAD: only `expo-secure-store@58.0.4` added; 0 removed/changed.
+  - **SDK 58 docs (securestore page):**
+    - API: `getItemAsync` (resolves `null` when missing, rejects on error), `setItemAsync` (rejects if the value can't be stored), `deleteItemAsync` (rejects if it can't be deleted).
+    - Keys: `[A-Za-z0-9._-]`. Size: "Expo does not enforce a limit" ("some iOS releases refused values above roughly 2048 bytes").
+    - Included in Expo Go; no web support.
+    - No official Jest mock is documented.
+  - **Config plugin kept (deliberately):** `npx expo install` added `"expo-secure-store"` to `app.json` `plugins`.
+    - Unlike the T05 icon plugin, this one is needed. The docs say Android Auto Backup "has to be configured to exclude `expo-secure-store` shared preferences entries, as it's impossible to decrypt them after restoring the backup", and the plugin does this by default (`configureAndroidBackup: true`).
+    - `npx expo config --type introspect` confirms `android:fullBackupContent=@xml/secure_store_backup_rules` and `android:dataExtractionRules=@xml/secure_store_data_extraction_rules`.
+    - It also sets the default iOS `NSFaceIDUsageDescription`, which is unused (no biometrics) and harmless.
+    - Native builds only; it has no effect in Expo Go.
+  - **`src/services/storage/secure-storage.ts`:** `getSecureItem(key): Promise<string | null>`, `setSecureItem(key, value)`, `deleteSecureItem(key)`, wrapping `expo-secure-store`'s async API.
+    - Native failures are re-thrown as `SecureStorageError` (`operation: 'get' | 'set' | 'delete'`, `key`, `cause`).
+    - Messages contain only the operation and key, never values.
+    - This is the only app file that imports `expo-secure-store`.
+  - **`src/features/auth/types.ts`:** added `Session = { accessToken: string; refreshToken: string; user: AuthUser }`, reusing `AuthUser`.
+  - **`src/features/auth/session-storage.ts`:** `SESSION_STORAGE_KEY = 'orbitly.session'`; `saveSession(session)`, `loadSession(): Promise<Session | null>`, `clearSession()`.
+    - `saveSession` writes only the known fields: an explicit `{ accessToken, refreshToken, user: { id, username, firstName, lastName, email, image } }`, so extra runtime properties such as a `password` are dropped.
+    - `loadSession` parses and runtime-validates the stored value:
+      - both tokens must be non-empty strings
+      - `user.id` must be an integer
+      - `username` must be a non-empty string
+      - `firstName`, `lastName`, `email` and `image` must be strings (DummyJSON's simulated registration returns `image: ""`)
+      - It returns a freshly built object with only the known fields.
+    - Error contract:
+      - nothing stored → `null`
+      - malformed JSON or invalid shape → entry deleted, then `null`
+      - **SecureStore read/write/delete failure → rejects with `SecureStorageError`**, never a silent `null` or false success, so T15 won't treat "storage unavailable" as "signed out"
+      - A failure while deleting a corrupt entry also rejects.
+    - Nothing is logged.
+    - Typical size is well under 2 KB (two JWTs of ~250–400 characters plus a small profile). T12 must still surface `setSecureItem` failures to the user.
+  - **Tests:** `src/features/auth/__tests__/session-storage-test.ts`, **27 tests**, using an explicit in-memory `jest.mock('expo-secure-store')` with `jest.fn` per operation to simulate failures:
+    - save writes the serialized session under `orbitly.session` (key matches the SecureStore rule)
+    - password/extra fields are not stored
+    - a set failure rejects and nothing is stored
+    - round-trip load
+    - missing → `null` without a delete
+    - malformed JSON deleted → `null`
+    - 4 invalid shapes deleted → `null`
+    - 4 token cases (missing/empty/non-string)
+    - 7 user-field cases
+    - extra stored fields stripped on load
+    - a get failure rejects with `SecureStorageError {operation:'get'}` and leaves the session intact
+    - a failing corrupt-entry delete rejects
+    - clear deletes the key; a clear failure rejects and the session remains
+    - error messages contain no token values
+    - `console.log/info/warn/error/debug` are spied in every test and asserted **never called**
+  - **Removed during the task:** a source-scanning test that used Node's `fs`/`path`. It broke `typecheck` (no `@types/node`; TS 6 `types: ["jest"]`). Adding `@types/node` just for it wasn't justified, so the "no AsyncStorage/MMKV/Redux/console" check was done as a verification grep instead: none found.
+  - **Mutation checks:**
+    - making `loadSession` swallow read errors as `null` → 1 test failed
+    - skipping deletion of corrupt data → 18 tests failed
+    - The file was restored byte-identical (`cmp`).
+  - **Files created:** `src/services/storage/secure-storage.ts`, `src/features/auth/session-storage.ts`, `src/features/auth/__tests__/session-storage-test.ts`. **Modified:** `src/features/auth/types.ts` (Session), `package.json`, `package-lock.json`, `app.json` (secure-store plugin), `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** none.
+  - **Not changed (by design):** auth slice, root layout/splash, navigation, Redux. There is no login/restore/refresh/logout yet.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 15 suites, **148/148 passed** (121 previous + 27 new)
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo-doctor` → 20/20
+    - Android export was not run: no route imports the new modules yet, so the bundle is unaffected.
+  - **Manual verification:** not applicable. Nothing calls these functions yet, and real Keychain/Keystore behaviour can only be observed once login (T13) saves a session and restoration (T15) reads it back after an app restart.
+  - **Next task:** T12 (DummyJSON auth API endpoints). Prerequisites T08 and T10 are COMPLETED.
 
 ## T12 — DummyJSON auth API endpoints
 - **Status:** NOT STARTED

@@ -38,7 +38,7 @@ Planned additions (each added in the task that first needs it, via `npx expo ins
 | `jest` 30, `jest-expo` 58, `@types/jest` 30, `@testing-library/react-native` 14, `test-renderer` 1 | Unit/component tests — **installed** | T02 |
 | `@react-native-vector-icons/feather` 14 (see §3.6) | Feather icons — **installed** | T05 |
 | `@reduxjs/toolkit` 2.16, `react-redux` 9.3 | State management + RTK Query — **installed** | T08 |
-| `expo-secure-store` | Keychain/Keystore token storage | T11 |
+| `expo-secure-store` ~58.0.4 | Keychain/Keystore token storage — **installed** (config plugin kept for Android backup rules) | T11 |
 | `@react-native-async-storage/async-storage` | Non-secret local persistence (favourites, feed cache) | T27 |
 | `@react-native-community/netinfo` | Connectivity monitoring | T30 |
 
@@ -205,6 +205,16 @@ src/
 
 ### 3.8 Secure token storage
 - `accessToken` and `refreshToken` stored only via `expo-secure-store` (`setItemAsync/getItemAsync/deleteItemAsync`). Keys use only `[A-Za-z0-9._-]` (e.g. `orbitly.session`).
+- **Implemented (T11):**
+  - `src/services/storage/secure-storage.ts` (`getSecureItem`, `setSecureItem`, `deleteSecureItem`) is the only file allowed to import `expo-secure-store`. It throws `SecureStorageError { operation, key }` on native failure.
+  - `src/features/auth/session-storage.ts` provides `saveSession(Session)`, `loadSession(): Promise<Session | null>` and `clearSession()`, under key `orbitly.session`. `Session` is defined in `features/auth/types.ts`.
+- **Error contract (T15/T16/T17 must respect it):**
+  - `null` means no valid session. Corrupt data is deleted automatically.
+  - A **rejection** means storage failed. Don't treat it as signed out, and show or retry instead.
+  - Save and clear also reject on failure.
+- Session storage never logs, and only writes and returns known fields.
+- The `expo-secure-store` config plugin in `app.json` is **intentional**: it excludes SecureStore data from Android Auto Backup, because restored entries can't be decrypted. Don't remove it.
+- Tests mock `expo-secure-store` explicitly (no official mock); see `src/features/auth/__tests__/session-storage-test.ts`.
 - A minimal non-secret user profile (`id, username, firstName, lastName, email, image`) is stored with the session in SecureStore so the user's name is available on offline restarts.
 - Logout deletes every SecureStore key and resets Redux state.
 
@@ -227,6 +237,7 @@ src/
 ### 3.11 Testing
 - Jest 30 with the `jest-expo` preset (`npm test` runs once). React Native Testing Library **v14** with its `test-renderer` peer for components (`react-test-renderer` is deprecated with React 19 — do not use it).
 - RNTL v14: `render`, `fireEvent.*`, `act` and `renderHook` are **async**, so always `await` them. Matchers like `toBeOnTheScreen()` work without a setup file. Docs are bundled at `node_modules/@testing-library/react-native/docs/`.
+- **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
 - **Test files must be inside a `__tests__/` folder.** jest-expo only collects `*-test.ts(x)` files there; a `*-test.tsx` file elsewhere is silently ignored (found in T09).
 - Write tests in TypeScript (`*-test.ts` / `*-test.tsx`). ESLint relies on the TypeScript compiler for undefined-name checks, so Jest globals need no imports. A `.js` test would need ESLint Jest globals.
 - **`transformIgnorePatterns` (T08):**

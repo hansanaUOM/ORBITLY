@@ -16,3 +16,13 @@ export type AuthUser = {
   email: string;
   image: string;
 };
+
+/**
+ * The persisted authentication session. Stored **only** in SecureStore (Keychain / Keystore) by
+ * `session-storage.ts`; Redux receives just `user`. Never contains a password.
+ */
+export type Session = {
+  accessToken: string;
+  refreshToken: string;
+  user: AuthUser;
+};

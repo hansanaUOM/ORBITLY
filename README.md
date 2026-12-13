@@ -35,7 +35,7 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Navigation: separate auth flow, bottom tabs (Home, Favourites, Profile), Home → Details stack with typed route params | Implemented (screens are placeholders) |
 | Login/registration form validation rules (pure, tested; forms not built yet) | Implemented |
 | Registration & login screens (DummyJSON) | Planned |
-| Secure session storage (Keychain / Keystore via `expo-secure-store`) | Planned |
+| Secure session storage service (Keychain / Keystore via `expo-secure-store`; not yet used by login) | Implemented |
 | Session restore on launch, logout | Planned |
 | Home: spaceflight news cards + NASA Astronomy Picture of the Day | Planned |
 | Loading, error (with retry) and empty states | Planned |
@@ -82,7 +82,7 @@ Orbitly is designed to work **offline-first**:
 | Images | `expo-image` | Installed |
 | Animation | `react-native-reanimated` 4 | Installed |
 | State / data fetching | Redux Toolkit 2 + RTK Query, React Redux 9 | Store foundation implemented; endpoints and slices planned |
-| Secure storage | `expo-secure-store` | Planned |
+| Secure storage | `expo-secure-store` | Implemented (session storage service) |
 | Local storage | `@react-native-async-storage/async-storage` | Planned |
 | Connectivity | `@react-native-community/netinfo` | Planned |
 | Icons | Feather (`@react-native-vector-icons/feather`, works in Expo Go) | Implemented |
@@ -124,7 +124,9 @@ Current:
 ```
 src/
   app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
-  features/auth/  auth-slice.ts, types.ts (auth status + user profile, no tokens), validation.ts (form rules)
+  features/auth/  auth-slice.ts, types.ts (auth status, user profile, Session), validation.ts (form rules),
+                  session-storage.ts (save/load/clear session in SecureStore)
+  services/storage/ secure-storage.ts (thin expo-secure-store wrapper)
   components/     themed-text.tsx, themed-view.tsx
     ui/           icon, button, icon-button, text-field, screen, card, state-views (+ __tests__/)
   constants/      theme.ts (Orbitly design tokens)
@@ -207,14 +209,16 @@ All styling comes from `src/constants/theme.ts`:
 - **Layout and states:** `Screen` handles safe areas and keeps content at a readable width on tablets. `Card` is the shared surface. `LoadingState`, `ErrorState` (with Retry) and `EmptyState` give every screen consistent loading, error and empty UI.
 - **Icons:** all icons are rendered by one component, `src/components/ui/icon.tsx` (`<Icon name="star" color="accent" />`). Feather glyph names are type-checked and colours come from the palette. Using `@react-native-vector-icons/feather` (Expo's recommended replacement for the deprecated `@expo/vector-icons`) through a single component means the icon package can be swapped in one place.
 
-### Local persistence (planned)
+### Local persistence
 
-| Data | Storage | Why |
-|---|---|---|
-| Access/refresh tokens, minimal profile | `expo-secure-store` | Encrypted Keychain/Keystore, as the assignment requires |
-| Favourites (per user) | AsyncStorage | Non-sensitive; must survive restarts and work offline |
-| Last successful feed | AsyncStorage | Offline browsing |
-| Images | `expo-image` disk cache | Previously viewed images available offline |
+| Data | Storage | Why | Status |
+|---|---|---|---|
+| Access/refresh tokens, minimal profile | `expo-secure-store` | Encrypted Keychain/Keystore, as the assignment requires | Storage service implemented (T11); used by login from T13 |
+| Favourites (per user) | AsyncStorage | Non-sensitive; must survive restarts and work offline | Planned |
+| Last successful feed | AsyncStorage | Offline browsing | Planned |
+| Images | `expo-image` disk cache | Previously viewed images available offline | Planned |
+
+The session is stored as one validated JSON entry (`orbitly.session`). Corrupt data is deleted. A storage failure is reported as an error instead of being treated as "signed out", so a temporary Keychain or Keystore problem doesn't log the user out. The `expo-secure-store` config plugin in `app.json` excludes this data from Android Auto Backup, because restored entries could not be decrypted.
 
 ## Getting started
 
@@ -280,6 +284,7 @@ npx jest src/utils            # run tests in one folder
 - `src/components/ui/__tests__/screen-test.tsx`, `card-test.tsx`, `state-views-test.tsx`: safe-area edges, tablet max width and centring, scrollable layout, card surface styling, loading/error/empty states, Retry and empty-state actions
 - `src/store/__tests__/store-test.ts`, `hooks-test.tsx`: store initialisation, isolated stores, RTK Query middleware and caching (with a stubbed `fetch`), error handling, and typed hooks inside the Redux `Provider`
 - `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
+- `src/features/auth/__tests__/session-storage-test.ts`: secure session storage. Covers the save/load round trip, corrupt or invalid data being deleted, missing or invalid tokens and user fields, no password stored, native storage failures reported rather than treated as "signed out", and no logging
 - `src/features/auth/__tests__/validation-test.ts`: Login and Registration form validation. Covers required fields, whitespace-only input, username length 3–30, email format, password minimum (registration only), confirmation match, no password trimming, and no input mutation
 - `src/__tests__/navigation-test.tsx`: renders the real routes with Expo Router's `renderRouter`. Covers the signed-out flow (Login/Register, deep links redirected to Login), the signed-in flow (tabs, tab switching, Details with its ID) and returning to Login on sign-out
 
