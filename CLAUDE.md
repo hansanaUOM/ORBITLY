@@ -146,6 +146,17 @@ src/
 ### 3.5 Forms & validation
 - Validation is **pure functions** in `features/auth/validation.ts`, unit-tested, no form library unless a task justifies it.
 - Validate on submit and show inline field errors; disable the submit button while a request is pending.
+- **API (T10):**
+  - `validateLogin(LoginValues): LoginErrors` and `validateRegistration(RegistrationValues): RegistrationErrors` return `Partial<Record<field, message>>`. `{}` means valid; check with `hasErrors(errors)`.
+  - Error keys equal the form field names, so pass `errors.username` to the matching `TextField`'s `error` prop.
+- **Rules:**
+  - Username: required, trimmed length 3–30 (every one of DummyJSON's 208 usernames is 4–12 characters).
+  - Login password: required only, with no minimum length.
+  - Registration: all fields required; whitespace-only counts as missing.
+  - Email: simple `x@y.z` check.
+  - Registration password: ≥ 8 characters, measured on the **untrimmed** value.
+  - Confirmation: exact match.
+- **Passwords are never trimmed or normalised,** and messages (`ValidationMessages`) never include field values. Submit the password exactly as typed. Trimming username and email before sending is fine.
 
 ### 3.6 Navigation & icons
 - **Expo Router** is the navigation library (built on React Navigation; it satisfies the "React Navigation or Expo-compatible alternative" requirement). Do not add `@react-navigation/*` navigators directly.

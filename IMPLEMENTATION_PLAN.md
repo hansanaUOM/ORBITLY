@@ -580,7 +580,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 2 — Authentication
 
 ## T10 — Auth form validation
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Pure validation functions for login and registration forms.
 - **Why:** Required input validation; easiest meaningful unit tests.
 - **Prerequisites:** T02
@@ -590,6 +590,37 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Not applicable (pure logic) — verified by tests.
 - **Expected outcome:** Meaningful test #1 (validation).
+- **Outcome:**
+  - **Data check (corrects the plan's assumption):** a live `GET https://dummyjson.com/users?limit=0&select=username,password` returned 208 users with usernames of 4–12 characters and passwords of **8–16** characters. No demo password is shorter than 8, contrary to the note above. The design is unchanged: Login checks only that the password is non-empty, so any existing account's password is accepted. The 3–30 username rule accepts every DummyJSON username.
+  - **`src/features/auth/validation.ts`** (pure: no React/Redux/network/storage/logging; inputs never mutated):
+    - Types: `LoginValues`, `RegistrationValues`, `FieldErrors<Values> = Partial<Record<keyof Values, string>>`, `LoginErrors`, `RegistrationErrors`.
+    - `validateLogin(values: LoginValues): LoginErrors` — `username` required + trimmed length 3–30; `password` required (non-blank) and **no minimum length**.
+    - `validateRegistration(values: RegistrationValues): RegistrationErrors`:
+      - `firstName` and `lastName` required (whitespace-only = missing)
+      - `username` as on Login
+      - `email` required, then trimmed and checked against the simple pattern `/^[^\s@]+@[^\s@]+\.[^\s@]+$/`
+      - `password` required, then ≥ 8 characters on the **exact (untrimmed) value**
+      - `confirmPassword` required, then exact equality with `password`
+    - `hasErrors(errors)` helper; constants `USERNAME_MIN_LENGTH = 3`, `USERNAME_MAX_LENGTH = 30`, `PASSWORD_MIN_LENGTH = 8`; shared `ValidationMessages` (identical wording for shared rules; never contain field values).
+    - At most one message per field: "required" is reported before format/length/match.
+    - A whitespace-only password counts as "not entered" (it is not trimmed for the length or match checks).
+  - **Tests:** `src/features/auth/__tests__/validation-test.ts`, **33 tests** (with `it.each` expansions):
+    - Login: valid; missing username; missing password; whitespace-only; all errors at once; < 3 / > 30 after trimming; boundaries 3 and 30 with spaces; short non-empty password accepted.
+    - Registration: valid; each of the 5 fields required (it.each); confirmation required; whitespace-only for all six fields; 6 invalid emails (it.each); valid email with spaces; password < 8; 8-character password accepted; password not trimmed before the length check; confirmation mismatch (including a whitespace difference); username < 3 / > 30 after trimming; shared messages match Login.
+    - Purity: frozen inputs are unchanged after validation; error messages never contain the password values.
+    - `hasErrors`.
+  - **Mutation checks:**
+    - trimming the password before its length check → 1 test failed
+    - checking the username length without trimming → 3 tests failed
+    - The file was restored byte-identical (`cmp`).
+  - **Files created:** `src/features/auth/validation.ts`, `src/features/auth/__tests__/validation-test.ts`. **Modified:** `IMPLEMENTATION_PLAN.md`, `CLAUDE.md`, `README.md`. **Deleted:** none. **Dependencies:** none (no form/validation library).
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 14 suites, **121/121 passed** (88 previous + 33 new)
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0
+    - A grep of `validation.ts` for `console.`, `fetch(`, storage, React and react-redux → none
+  - **Manual verification:** not applicable. These are pure functions not yet used by any screen (UI integration in T13/T14), so there is nothing to see in Expo Go.
+  - **Next task:** T11 (secure session storage service). Its prerequisite (T08) is COMPLETED.
 
 ## T11 — Secure session storage service
 - **Status:** NOT STARTED

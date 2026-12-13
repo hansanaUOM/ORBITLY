@@ -33,7 +33,8 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Feature | Status |
 |---|---|
 | Navigation: separate auth flow, bottom tabs (Home, Favourites, Profile), Home → Details stack with typed route params | Implemented (screens are placeholders) |
-| Registration & login with validation (DummyJSON) | Planned |
+| Login/registration form validation rules (pure, tested; forms not built yet) | Implemented |
+| Registration & login screens (DummyJSON) | Planned |
 | Secure session storage (Keychain / Keystore via `expo-secure-store`) | Planned |
 | Session restore on launch, logout | Planned |
 | Home: spaceflight news cards + NASA Astronomy Picture of the Day | Planned |
@@ -123,7 +124,7 @@ Current:
 ```
 src/
   app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
-  features/auth/  auth-slice.ts, types.ts (auth status + user profile, no tokens)
+  features/auth/  auth-slice.ts, types.ts (auth status + user profile, no tokens), validation.ts (form rules)
   components/     themed-text.tsx, themed-view.tsx
     ui/           icon, button, icon-button, text-field, screen, card, state-views (+ __tests__/)
   constants/      theme.ts (Orbitly design tokens)
@@ -279,6 +280,7 @@ npx jest src/utils            # run tests in one folder
 - `src/components/ui/__tests__/screen-test.tsx`, `card-test.tsx`, `state-views-test.tsx`: safe-area edges, tablet max width and centring, scrollable layout, card surface styling, loading/error/empty states, Retry and empty-state actions
 - `src/store/__tests__/store-test.ts`, `hooks-test.tsx`: store initialisation, isolated stores, RTK Query middleware and caching (with a stubbed `fetch`), error handling, and typed hooks inside the Redux `Provider`
 - `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
+- `src/features/auth/__tests__/validation-test.ts`: Login and Registration form validation. Covers required fields, whitespace-only input, username length 3–30, email format, password minimum (registration only), confirmation match, no password trimming, and no input mutation
 - `src/__tests__/navigation-test.tsx`: renders the real routes with Expo Router's `renderRouter`. Covers the signed-out flow (Login/Register, deep links redirected to Login), the signed-in flow (tabs, tab switching, Details with its ID) and returning to Login on sign-out
 
 Test files live in `__tests__/` folders. jest-expo only picks up `*-test.ts(x)` files there.
