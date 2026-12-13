@@ -1254,7 +1254,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T20 (discovery domain model and normalisers). Its prerequisite (T02) is COMPLETED.
 
 ## T20 — Discovery domain model and normalisers
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass
 - **Objective:** `DiscoveryItem` app model + DTO types + type guards + normalisers for news and APOD.
 - **Why:** Different APIs → one card/details model; safe handling of missing fields.
 - **Prerequisites:** T02
@@ -1263,6 +1263,58 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Not applicable (pure logic).
 - **Expected outcome:** Meaningful test #2 (normalisation).
+- **Outcome (T20):**
+  - **API shapes re-verified live (2026-12-14):**
+    - Spaceflight News `GET /v4/articles/` → 200, with exactly the fields in §1.2. The raw bytes are correct UTF-8; garbled text seen in a console was a Windows cp1252 display artefact, not API data.
+    - **APOD:** `api.nasa.gov/planetary/apod` still answers **503**.
+      - `nasa/apod-api` (README, home page, commits `db0ea9d`/`9f9e4f5`): since 2026-09-10 it only passes requests through to `science.nasa.gov/wp-json/wp/v2/apod-basic/`, which **"will be taken offline on December 1, 2026"**.
+      - The new feed answers **200** without a key and uses a **new format**:
+        - HTML in `explanation`/`credit`/`copyright`
+        - `hdurl` = image (for videos, a still frame); raw `url` = `permalink` (a page)
+        - new fields `post_id, permalink, alt, credit, basic_html, basic_html_url`
+        - `media_type` `image | video | iframe`
+      - The pass-through set `url = hdurl`. Legacy responses (the README before the change) used `url` = standard image or video embed, with plain text.
+  - **Files created:**
+    - `src/features/discovery/types.ts`: the DTOs (`NewsArticleDto`, `NewsArticlesPageDto`, `ApodDto` covering both formats), `DiscoveryItem`, `DiscoverySource`, `DiscoveryMediaType`.
+    - `src/features/discovery/discovery-id.ts`
+    - `src/features/discovery/normalizers.ts`
+    - `src/features/discovery/__fixtures__/api-responses.ts`: real responses. Spaceflight News page with 2 articles; current-format APOD image and video entries (only `basic_html` omitted); the legacy README `count=` example with 5 entries, including a real messy title ending in `\r\nCredit:`.
+    - Tests: `src/features/discovery/__tests__/normalizers-test.ts`, `discovery-id-test.ts`.
+  - **Model decisions** (the plan didn't fix these types):
+    - `mediaType` is `'article' | 'image' | 'video' | 'other'`; `iframe` and unknown types become `other`.
+    - `publishedAt` and `externalUrl` are `string | null` rather than invented values.
+    - `credit` holds APOD credit/copyright as plain text with its "Image Credit:" label removed, or the news authors.
+    - `sourceName` falls back to `Spaceflight News`, or is `NASA APOD`.
+  - **ID format** `<source>-<sourceId>` (kept from CLAUDE.md §3.6), with strict per-source validation: news is a positive safe integer with no leading zeros; APOD is a real calendar date ≥ 1995-06-16. Unknown or wrong-case prefixes, extra text and impossible dates are rejected.
+  - **Image rules:**
+    - News: any HTTPS `image_url`, since CDN paths often lack an extension.
+    - APOD image: `url` if it is an image file (legacy), otherwise an HTTPS `hdurl`.
+    - APOD video/other: only an image **file** from `thumbnail_url`, `hdurl` or `url`, so YouTube embeds and pages are never used. In the current format a video gets its still frame.
+  - **Tests (115 new, 493 total):** real-fixture mapping for news, current and pass-through APOD image/video, and legacy APOD; missing or invalid images → `null`; missing, blank, markup-only or non-string titles → dropped; invalid IDs and dates → dropped; fallbacks; HTML/entity decoding; deduplication; 12 malformed-input "never throws" cases; ID round-trips, cross-source distinctness and 26 malformed IDs.
+  - **Mutation checks** (reverted; files byte-identical afterwards):
+
+    | Breakage | Tests failed |
+    |---|---|
+    | HTTP news images accepted | 1 |
+    | video URL used as the image | 4 |
+    | empty title allowed | 7 |
+    | parse accepts unknown sources | **0 at first** → 3 after adding unknown-prefix + valid-date cases |
+    | no calendar check | 6 |
+    | raw HTML summary | 2 |
+    | page URL used as the image | 2 |
+  - **Fix during the task:** the first fixture file lived in `__tests__/`, and Jest ran it as an empty suite. It moved to `__fixtures__/`, and the incorrect CLAUDE.md note from T09 was corrected.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **493/493 (35 suites) in 3 consecutive runs**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.3 MB)
+    - `npx expo-doctor` → 20/20
+  - **Dependencies:** none. No app code outside `features/discovery` changed.
+  - **For T22 (not changed here):**
+    - `NASA_APOD_URL` (T18) points at a retired endpoint, and the T22 plan (`start_date`/`end_date`, `api_key`, 429) describes the old API.
+    - T22 must decide, with the user, whether to switch to `https://science.nasa.gov/wp-json/wp/v2/apod-basic/`, which needs no key and makes `EXPO_PUBLIC_NASA_API_KEY` unnecessary.
+    - The normalisers already accept that feed.
+  - **Next task:** T21 (Spaceflight News API endpoints). Its prerequisites (T19, T20) are COMPLETED.
 
 ## T21 — Spaceflight News API endpoints
 - **Status:** NOT STARTED

@@ -48,8 +48,14 @@ Planned additions (each added in the task that first needs it, via `npx expo ins
 |---|---|---|
 | **DummyJSON** `https://dummyjson.com` | Auth | `POST /auth/login` body `{username, password, expiresInMins?}` → `{id, username, email, firstName, lastName, gender, image, accessToken, refreshToken}` (no `token` field). `GET /auth/me` with `Authorization: Bearer <accessToken>`. `POST /auth/refresh` body `{refreshToken, expiresInMins?}` → `{accessToken, refreshToken}`. `POST /users/add` is **simulated**: returns a new user (id 209) but **does not persist** — logging in as that user returns `{"message":"Invalid credentials"}` (tested). The `/users/add` response **echoes the password** — never log or store it. Demo login: `emilys` / `emilyspass`. |
 | **Spaceflight News API v4** `https://api.spaceflightnewsapi.net/v4` | News | `GET /articles/?limit=&offset=` → `{count, next, previous, results[]}`; article fields: `id, title, authors[{name, socials}], url, image_url, news_site, summary, published_at, updated_at, featured, launches[], events[]`. `GET /articles/{id}/` → single article (HTTP 200 tested). The HTML docs page is JS-rendered and could not be read by tooling; field list above comes from a live response. |
-| **NASA APOD** `https://api.nasa.gov/planetary/apod` | Astronomy pictures | Params: `api_key` (`DEMO_KEY` or personal key), `date`, `start_date`, `end_date`, `count` (≤25, not combinable with dates). Fields: `date, title, explanation, url, hdurl?, media_type (image/video/other), copyright?`. **On 2026-12-13 the endpoint returned HTTP 503 (upstream connect error) on repeated calls.** The `nasa/apod-api` README says the backend moved and the repo was archived 2026-12-01. The app **must not depend on APOD being available** — see Key Decision D6. |
+| **NASA APOD** `https://api.nasa.gov/planetary/apod` | Astronomy pictures | Params: `api_key` (`DEMO_KEY` or personal key), `date`, `start_date`, `end_date`, `count` (≤25, not combinable with dates). Fields: `date, title, explanation, url, hdurl?, media_type (image/video/other), copyright?`. **Still HTTP 503 on 2026-12-13/14; retired (see the APOD note below the table).** The app **must not depend on APOD being available** (Key Decision D6). |
 | Le Système Solaire (optional) | Planet data | Out of scope unless explicitly approved later. |
+
+**APOD note (re-checked in T20, 2026-12-14):**
+- Since 2026-09-10, `api.nasa.gov/planetary/apod` only passes requests through to the new WordPress feed `https://science.nasa.gov/wp-json/wp/v2/apod-basic/`, and its home page says it is **"taken offline on December 1, 2026"**.
+- The new feed answers **200** (newest 25 entries; `…/apod-basic/YYMMDD` gives one date) and needs **no API key**.
+- **Current format:** adds `post_id, permalink, alt, credit, basic_html, basic_html_url`. `explanation`/`credit`/`copyright` are **HTML**. `hdurl` is the image (for videos, a still frame). Raw `url` equals `permalink` (a web page); the old pass-through rewrites `url = hdurl`. `media_type` is `image`, `video` or `iframe`.
+- The normalisers handle both formats (T20). **Which endpoint to call is a T22 decision** (see the T20 outcome in `IMPLEMENTATION_PLAN.md`).
 
 ---
 
@@ -161,6 +167,22 @@ src/
 - Broken/missing images render a themed fallback (expo-image `placeholder`/`onError`).
 - Never show raw error objects or stack traces to users.
 
+### 3.4a Discovery model (T20) — `src/features/discovery/`
+- **Types** (`types.ts`):
+  - DTOs: `NewsArticleDto`, `NewsArticlesPageDto`, `ApodDto` (both formats). The app model is `DiscoveryItem`.
+  - `DiscoveryItem` fields: `id, source: 'news'|'apod', sourceId, title, summary, imageUrl: string|null, mediaType: 'article'|'image'|'video'|'other', publishedAt: string|null, sourceName, externalUrl: string|null, credit?`.
+  - Screens, slices, favourites and the cache store `DiscoveryItem`, never DTOs.
+- **IDs** (`discovery-id.ts`):
+  - Format `<source>-<sourceId>`: `news-41423` (positive safe integer, no leading zeros) and `apod-2026-12-13` (a real date ≥ 1995-06-16).
+  - Use `buildDiscoveryId` (throws on an invalid source ID, a programming error) and `parseDiscoveryId(unknown) → { source, sourceId } | null`.
+- **Normalisers** (`normalizers.ts`): `normalizeNewsArticle`, `normalizeNewsArticles(results)`, `normalizeApod` and `normalizeApodResponse` (a single entry or an array).
+  - They accept `unknown`, never throw, and drop items without a valid ID or a non-empty title. Lists skip bad entries and duplicate IDs.
+  - Text goes through `toPlainText`: tags removed, entities decoded. The UI must render text, never HTML.
+  - `imageUrl` is HTTPS only. For APOD it is always an image **file** (`isImageFileUrl`) or the `hdurl` of an image entry, and never a video, embed or page URL.
+  - An APOD video's picture is its still frame (current format) or a legacy `thumbnail_url`, otherwise `null`.
+  - The APOD `externalUrl` is `permalink`, otherwise the classic `https://apod.nasa.gov/apod/apYYMMDD.html`.
+  - An empty or invalid normalised list is **not** a success for caching (§3.9).
+
 ### 3.5 Forms & validation
 - Validation is **pure functions** in `features/auth/validation.ts`, unit-tested, no form library unless a task justifies it.
 - Validate on submit and show inline field errors; disable the submit button while a request is pending.
@@ -197,7 +219,7 @@ src/
   - Stack screen with header (Details): `['left','right','bottom']`
   - Auth screens (no header or tabs): all edges
 - **Details route param:** `id` is a string `"<source>-<sourceId>"` (e.g. `news-41418`, `apod-2026-12-01`).
-  - Read it with `useLocalSearchParams<'/discovery/[id]'>()` (typed by route) and parse it with a typed helper (T20).
+  - Read it with `useLocalSearchParams<'/discovery/[id]'>()` (typed by route) and parse it with `parseDiscoveryId` (`features/discovery/discovery-id.ts`), which returns `null` for anything malformed. Build IDs with `buildDiscoveryId`.
   - Navigate with typed hrefs, e.g. `router.push({ pathname: '/discovery/[id]', params: { id } })`.
 - **Typed routes:**
   - The route types live in `.expo/types/router.d.ts`, which is generated by the **dev server** and gitignored. After adding, renaming or removing a route, regenerate it before `npm run typecheck`, or the route types are stale and too loose.
@@ -283,7 +305,8 @@ src/
 - **Router tests use fake timers:** `renderRouter` calls `jest.useFakeTimers()`. In those files, `afterEach` must not `await` a real `setTimeout`; use `jest.clearAllTimers()`.
 - **SecureStore in tests:** use the shared `src/test-utils/secure-store-mock.ts` with `jest.mock('expo-secure-store', () => jest.requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock').createSecureStoreMock())` and `resetSecureStoreMock` in `beforeEach`. Any test that exercises login needs it.
 - **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
-- **Test files must be inside a `__tests__/` folder.** jest-expo only collects `*-test.ts(x)` files there; a `*-test.tsx` file elsewhere is silently ignored (found in T09).
+- **Test files must be inside a `__tests__/` folder,** where Jest treats **every** `.ts(x)`/`.js` file as a test suite. A `*-test.tsx` elsewhere is silently ignored (found in T09). A non-test helper inside `__tests__/` fails with "must contain at least one test" (found in T20; the earlier note that only `*-test` files are collected was wrong).
+  - Put shared fixtures in a sibling `__fixtures__/` folder, e.g. `src/features/discovery/__fixtures__/api-responses.ts`, or in `src/test-utils/`.
 - Write tests in TypeScript (`*-test.ts` / `*-test.tsx`). ESLint relies on the TypeScript compiler for undefined-name checks, so Jest globals need no imports. A `.js` test would need ESLint Jest globals.
 - **`transformIgnorePatterns` (T08):**
   - `package.json` overrides jest-expo's list, and a custom value **replaces** the preset's list rather than merging with it.
