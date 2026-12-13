@@ -6,6 +6,14 @@ import { renderRouter, screen, within } from 'expo-router/testing-library';
 // every field lives inside a ScrollView whose content can grow beyond the screen, and that
 // ScrollView sits inside the KeyboardAvoidingView. Real-device behaviour must be checked in Expo Go.
 
+// Since T15 the root layout restores the saved session first; an empty in-memory SecureStore makes
+// it finish as signed out, so the auth screens are shown.
+jest.mock('expo-secure-store', () =>
+  jest
+    .requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock')
+    .createSecureStoreMock()
+);
+
 afterEach(() => {
   jest.clearAllTimers(); // renderRouter uses fake timers
 });

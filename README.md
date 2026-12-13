@@ -38,7 +38,8 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Login screen: validation, DummyJSON sign-in, session saved to SecureStore before entering the app, friendly errors, demo-account hint | Implemented |
 | Registration screen: validation, simulated DummyJSON registration, return to Login with the username pre-filled and an honest notice | Implemented |
 | Secure session storage service (Keychain / Keystore via `expo-secure-store`; not yet used by login) | Implemented |
-| Session restore on launch, logout | Planned |
+| Session restore on launch (offline, splash kept until checked, retry on storage errors) | Implemented |
+| Logout | Planned |
 | Home: spaceflight news cards + NASA Astronomy Picture of the Day | Planned |
 | Loading, error (with retry) and empty states | Planned |
 | Details screen (loaded by ID) with external "read more" link | Planned |
@@ -190,6 +191,14 @@ src/app/_layout.tsx            Redux Provider + theme + auth guard (Stack.Protec
 
 Demo account: `emilys` / `emilyspass`.
 
+**Staying signed in (implemented, T15):**
+
+1. On launch the splash screen stays up while Orbitly checks SecureStore for a saved session. This works offline and makes no network request.
+2. If a session is found, the app opens on the Home tabs. If none is found, it opens on Login. Neither screen flashes first.
+3. If the device's secure storage can't be read, Orbitly doesn't treat that as "signed out". It shows a "Try again" screen and keeps the saved session.
+4. A 10-second safety timeout means the splash can never hang.
+5. Only the user's profile is put into app state. Tokens stay in SecureStore. (Online token validation and refresh are planned for T17.)
+
 **Registration (implemented, T14): simulated by DummyJSON.**
 
 1. The Register form validates all six fields, then calls `POST /users/add`.
@@ -308,6 +317,7 @@ npx jest src/utils            # run tests in one folder
 - `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
 - `src/features/auth/components/__tests__/login-form-test.tsx`: Login form. Covers inline validation (empty submit), exact credentials sent, the session saved before sign-in, the loading state, friendly errors (wrong password, network, SecureStore failure), the password cleared after each attempt, and no logging
 - `src/__tests__/login-flow-test.tsx`: end-to-end sign-in through the real routes, ending on the Home tabs
+- `src/features/auth/__tests__/session-restore-test.ts`, `src/__tests__/session-restore-flow-test.tsx`: session restoration on launch. Covers a saved session leading to the tabs (offline, no tokens in Redux), no session leading to Login, no screen flashing while restoring, the splash hidden exactly once, storage failures leading to a retry screen (not Login) followed by a successful retry, and the safety timeout
 - `src/features/auth/components/__tests__/register-form-test.tsx`, `src/__tests__/registration-flow-test.tsx`, `src/features/auth/__tests__/registration-notice-test.ts`: registration validation, the exact request, the simulated-registration notice and pre-filled username on Login, no passwords in navigation state, no sign-in or session, friendly API errors, and no stale or forged notices
 - `src/store/__tests__/devtools-test.ts`: the DevTools sanitizer redacts passwords and tokens from real login actions
 - `src/features/auth/api/__tests__/auth-api-test.ts`: DummyJSON login, registration and current-user endpoints with a stubbed `fetch`. Covers request URLs, bodies and headers, conversion to a safe profile, Redux state containing no tokens or passwords, invalid responses, and safe error messages

@@ -246,6 +246,12 @@ src/
   - `jest.testTimeout` is 15000, because cold or parallel runs of router and ScrollView tests can exceed the default 5 s.
   - The store sets RTK's dev-only `serializableCheck` / `immutableCheck` `warnAfter: 128`. At the default 32 ms, a busy machine printed a `console.warn` that broke the "nothing may log" assertions.
   - If a test flakes, report it and find the cause. Never weaken assertions to make it pass.
+- **Auth state in tests (T15):**
+  - The store now starts in `restoring`.
+  - Component tests for screens that only appear after restoration use `setupStore({ auth: { status: 'signedOut', user: null } })`, or `signedIn` as needed.
+  - Router tests that render the real root layout must mock SecureStore (it's read on launch).
+  - To simulate a fresh launch on the shared `store`, dispatch `restoreSession.pending('test-launch', undefined)`.
+  - Mock `expo-splash-screen` (`preventAutoHideAsync`, `hide`, `hideAsync`) to assert splash behaviour. Example: `src/__tests__/session-restore-flow-test.tsx`.
 - **Router tests use fake timers:** `renderRouter` calls `jest.useFakeTimers()`. In those files, `afterEach` must not `await` a real `setTimeout`; use `jest.clearAllTimers()`.
 - **SecureStore in tests:** use the shared `src/test-utils/secure-store-mock.ts` with `jest.mock('expo-secure-store', () => jest.requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock').createSecureStoreMock())` and `resetSecureStoreMock` in `beforeEach`. Any test that exercises login needs it.
 - **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
@@ -259,7 +265,11 @@ src/
 - Component tests use `toHaveStyle` with token values (e.g. `Typography.body`, `Colors[DefaultColorScheme].text`) instead of hard-coded numbers. Example: `src/components/__tests__/themed-components-test.tsx`.
 
 ### 3.12 Current app state notes (keep updated)
-- **Splash screen:** since T03 the root layout no longer calls `SplashScreen.preventAutoHideAsync()` (the template's animated overlay that hid it was removed), so the native splash auto-hides. T15 (session restore) must reintroduce `preventAutoHideAsync()` + `hideAsync()` deliberately.
+- **Splash screen (T15):**
+  - `SplashScreen.preventAutoHideAsync()` runs at module scope in `src/app/_layout.tsx`.
+  - `useHideSplashScreen(ready)` (`src/hooks/`) calls `SplashScreen.hide()` once, when session restoration leaves `restoring`.
+  - Don't add other splash calls. Future launch-time work must feed into the same `ready` condition.
+  - Expo Go shows the app icon instead of the configured splash, so check the splash's appearance in a dev or release build.
 - **Brand background colour:** `#0B0D17` (deep space) is `Colors.dark.background` and is also hard-coded in `app.json` (splash + Android adaptive icon). If the token changes, update `app.json` too.
 - **Root layout (T04):** the navigation `ThemeProvider` uses `DarkTheme` overridden with palette tokens, and `<StatusBar style="light" />` is rendered. `src/hooks/use-color-scheme(.ts|.web.ts)` are currently unused (kept for the T42 bonus toggle).
 - **Unused dependencies:** these template dependencies are installed but not imported by app code: `expo-device`, `expo-symbols`, `expo-glass-effect`, `@expo/ui`. They were kept on purpose (no removals without a reason); review them in T40.
@@ -307,8 +317,14 @@ src/
   - Hooks `useLoginMutation`, `useRegisterUserMutation` and `useGetCurrentUserMutation`.
   - Errors are `FetchBaseQueryError`: `{ status: number, data: { message } }` or `{ status: 'FETCH_ERROR' | 'TIMEOUT_ERROR' | 'CUSTOM_ERROR', error }`. Show `data.message` or `error` to the user.
   - The local `DUMMYJSON_BASE_URL` moves to the central config in T18.
-- **Auth slice (T09, `src/features/auth/auth-slice.ts`):**
-  - State `{ status: 'restoring' | 'signedOut' | 'signedIn', user: AuthUser | null }`. The initial status is `signedOut` until T15 introduces `restoring`.
+- **Auth slice (T09, T15; `src/features/auth/auth-slice.ts`):**
+  - State `{ status: 'restoring' | 'signedOut' | 'signedIn' | 'restoreFailed', user: AuthUser | null }`. The **initial status is `restoring`**.
+  - `restoreSession()` (`features/auth/session-restore.ts`) is dispatched once by the root layout.
+    - It reads `loadSession()` offline, with a 10 s timeout, and resolves `user` only.
+    - It runs only from `restoring` or `restoreFailed`, and concurrent calls share one read.
+    - Results: no session → `signedOut`; storage failure or timeout → `restoreFailed` (retry screen, session kept).
+    - **Never map a storage failure to `signedOut`.**
+  - The root layout renders `null` while `restoring`, before the splash hides.
   - Actions `signedIn(AuthUser)` and `signedOut()`. Selectors `selectAuthStatus`, `selectIsSignedIn`, `selectCurrentUser`.
   - `AuthUser` (in `types.ts`) is profile-only: `id, username, firstName, lastName, email, image`.
 - **Testing**

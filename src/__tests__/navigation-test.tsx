@@ -9,6 +9,14 @@ import { store } from '@/store';
 // auth guards). Auth state is driven through the app's real store, exactly as T13/T15 will do.
 const APP_DIR = './src/app';
 
+// Since T15 the root layout restores the saved session on launch; with an empty in-memory
+// SecureStore the first launch finishes as signed out (later tests start signed in/out explicitly).
+jest.mock('expo-secure-store', () =>
+  jest
+    .requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock')
+    .createSecureStoreMock()
+);
+
 const user: AuthUser = {
   id: 1,
   username: 'emilys',

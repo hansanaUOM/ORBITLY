@@ -37,7 +37,8 @@ let onRegistered: jest.Mock;
 
 beforeEach(() => {
   resetSecureStoreMock(secureStore);
-  store = setupStore();
+  // These forms are only reachable once session restoration has finished as signed out (T15).
+  store = setupStore({ auth: { status: 'signedOut', user: null } });
   dispatchSpy = jest.spyOn(store, 'dispatch');
   fetchSpy = jest.spyOn(globalThis, 'fetch');
   onRegistered = jest.fn();

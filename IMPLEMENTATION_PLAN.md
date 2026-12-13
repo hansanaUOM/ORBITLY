@@ -962,7 +962,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **T15 prerequisites:** T13 is still COMPLETED. T14/T14a don't affect T15's scope.
 
 ## T15 — Session restoration on launch
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13) — automated checks pass; **real-device verification pending** (the user must test restart and airplane-mode restoration in Expo Go)
 - **Objective:** Keep users signed in across restarts (including offline).
 - **Prerequisites:** T13
 - **Scope:** Change the auth slice's initial status from `signedOut` (T09) to `restoring`, and make the root layout render nothing / keep the splash while restoring (both guards are false during `restoring`, so the auth group would otherwise flash). On root mount: `loadSession()` → `signedIn` or `signedOut`; keep splash visible while `status === 'restoring'` (`SplashScreen.preventAutoHideAsync`/`hideAsync`; T03 removed the template's call, so this must be added back deliberately). No network needed to restore.
@@ -970,6 +970,68 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks; unit test of the restore thunk/listener with mocked storage.
 - **Manual verification:** Log in, fully close app, reopen (also try in airplane mode) → still signed in.
 - **Expected outcome:** Persistent sessions.
+- **Outcome:**
+  - **Auth states (`features/auth/types.ts`):** `AuthStatus = 'restoring' | 'signedOut' | 'signedIn' | 'restoreFailed'`. **Initial status is now `restoring`** (was `signedOut` in T09).
+    - `restoreFailed` is new: SecureStore couldn't be read at launch. It is deliberately **not** `signedOut`, because the session may still exist.
+    - The `AuthState` shape is unchanged (`{ status, user }`); only the profile is in Redux.
+  - **`src/features/auth/session-restore.ts` (new):** `restoreSession` = `createAsyncThunk<AuthUser | null>('auth/restoreSession')`.
+    - Calls the existing `loadSession()` (parsing/validation unchanged; corrupt data is still deleted by it) and resolves **`session.user` only**. Tokens never enter Redux, not even in the action payload (tested).
+    - `null` → signed out. A rejection (`SecureStorageError` or timeout) → `restoreFailed`; the stored session is **not** deleted.
+    - **No network** (no `/auth/me`, no refresh; that's T17). It doesn't re-save the session.
+    - Safety: `RESTORE_TIMEOUT_MS = 10_000`. If SecureStore never answers, the thunk rejects → retry screen, so the splash can never stay up forever. The timer is cleared when the read settles.
+    - Dedup: `condition` lets it run only from `restoring` or `restoreFailed`, so a late call can't overwrite a login or logout. Concurrent dispatches share **one** in-flight SecureStore read (`inFlight` promise; SecureStore is a device-wide resource).
+  - **`auth-slice.ts`:** initial `restoring`; `extraReducers`: `pending` → `restoring`; `fulfilled` → `signedIn` + user, or `signedOut`; `rejected` → `restoreFailed`. `signedIn`/`signedOut`/selectors are unchanged.
+  - **Splash (`expo-splash-screen` ~58.0.15, already installed; SDK 58 docs):**
+    - `SplashScreen.preventAutoHideAsync()` at **module scope** of `src/app/_layout.tsx` (docs: "call this in global scope without awaiting"), with errors caught.
+    - New `src/hooks/use-hide-splash-screen.ts`: `useHideSplashScreen(ready)` calls `SplashScreen.hide()` **exactly once** (ref-guarded, try/catch) the first time the status leaves `restoring`, then returns `true`.
+    - Docs note: from SDK 52, Expo Go shows the **app icon instead of the configured splash**, so the splash's *appearance* can only be judged in a development/release build. The no-flash behaviour can be checked in Expo Go.
+  - **Root layout (`src/app/_layout.tsx`) `RootNavigator`:**
+    - Dispatches `restoreSession()` once on mount (ref guard).
+    - `restoring` → renders **`null`** (no routes, so neither guard decides and nothing flashes) while the splash is up; during a later retry (splash already hidden) → `LoadingState` "Opening your session…".
+    - `restoreFailed` → new `SessionRestoreError` (`features/auth/components/session-restore-error.tsx`: `ErrorState` "Couldn't open your session", no storage details, "Nothing has been deleted"; "Try again" → `dispatch(restoreSession())`).
+    - `signedIn` / `signedOut` → the unchanged guarded `Stack`. The guards never treat `restoring` as either.
+    - Unmounting during restoration is safe: the thunk dispatches to the global store, and no component state is updated by it.
+  - **Tests (17 new; 246 total):**
+    - `src/features/auth/__tests__/session-restore-test.ts` (11):
+      - initial `restoring`
+      - saved session → `signedIn` + user, no `fetch`, **no token in state or in the action**
+      - no re-save/delete
+      - none → `signedOut`; corrupt → `signedOut` + deleted
+      - **read failure → `restoreFailed`, session kept, no internal text in state**
+      - **retry → `restoring` → `signedIn`**
+      - timeout at `RESTORE_TIMEOUT_MS` (fake timers) → `restoreFailed`
+      - skipped (no storage read) when already signed in or out (2)
+      - concurrent dispatches → 1 storage read
+    - `src/__tests__/session-restore-flow-test.tsx` (6; real routes + root layout; `expo-splash-screen` mocked):
+      - `preventAutoHideAsync` called
+      - **while the read is held: no Login, no tabs, splash not hidden; on release → `/` tabs, Login never shown, `hide` once**
+      - saved session → tabs with no network and no token in state
+      - no session → `/login`, `hide` once
+      - protected deep link → `/login`
+      - **SecureStore failure → retry screen (not Login), no internal text, session kept, splash hidden once; "Try again" → loading indicator → tabs, `hide` still once**
+  - **Existing tests updated (intent preserved):**
+    - `auth-slice-test` and `store-test` now expect the new **initial** state `restoring` (2 assertions + 1).
+    - `login-form-test` and `register-form-test` create their store with `{ auth: { status: 'signedOut', user: null } }`, because these forms are only reachable after restoration has finished signed out. The "stays signed out / no sign-in" assertions are unchanged.
+    - `navigation-test` and `auth-screen-layout-test` now explicitly mock SecureStore with the shared in-memory helper (the root layout reads it on launch).
+  - **Mutation checks** (all files restored byte-identical with `cmp`):
+    - storage failure mapped to `signedOut` → 4 failed
+    - routes rendered while restoring → 4 failed
+    - splash never hidden → 3 failed
+    - no timeout → 2 failed
+  - **Files created:** `src/features/auth/session-restore.ts`, `src/features/auth/components/session-restore-error.tsx`, `src/hooks/use-hide-splash-screen.ts`, `src/features/auth/__tests__/session-restore-test.ts`, `src/__tests__/session-restore-flow-test.tsx`.
+  - **Modified:** `src/features/auth/types.ts`, `src/features/auth/auth-slice.ts`, `src/app/_layout.tsx`, and tests `auth-slice-test.ts`, `store-test.ts`, `login-form-test.tsx`, `register-form-test.tsx`, `navigation-test.tsx`, `auth-screen-layout-test.tsx`. Also `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Dependencies:** none.
+  - **Preserved (verified by the unchanged passing suites):** T13 login saves the session and enters the tabs; T14 registration returns to Login without sign-in; T14a layout tests; route guards; tokens only in SecureStore; DevTools sanitizer.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **246/246 passed in 5 consecutive runs**, with 0 timeouts and 0 teardown warnings
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.2 MB)
+    - `npx expo-doctor` → 20/20
+    - No `console.*` in app code
+  - **Limitations:**
+    - If secure storage is permanently broken, the user can only retry. There's no "continue to sign-in" escape: adding one would treat an unreadable session as absent, which this task forbids.
+    - The token isn't validated or refreshed (T17), so an expired DummyJSON token is still restored as signed in until T17.
+  - **Next task:** T16 (Profile tab and logout). Its prerequisite (T15) is COMPLETED (pending the user's device check).
 
 ## T16 — Profile tab and logout
 - **Status:** NOT STARTED
