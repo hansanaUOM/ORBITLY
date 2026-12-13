@@ -10,7 +10,7 @@ import {
   validateSession,
 } from '@/features/auth/session-validation';
 import type { AuthUser, Session } from '@/features/auth/types';
-import { baseApi } from '@/services/api/base-api';
+import { baseApi, REQUEST_TIMEOUT_MS } from '@/services/api/base-api';
 import { setupStore, type AppStore } from '@/store';
 import { resetSecureStoreMock, type SecureStoreMock } from '@/test-utils/secure-store-mock';
 
@@ -279,6 +279,61 @@ describe('validateSession — network and temporary failures keep the session', 
     expect(result.payload).toBe('kept');
     expect(requests).toEqual([]);
     expect(store.getState().auth).toEqual({ status: 'signedIn', user });
+  });
+});
+
+describe('validateSession — request timeouts (shared 15 s timeout, T19)', () => {
+  /** /auth/me answers 401 and /auth/refresh succeeds, except `hang`, which never answers. */
+  function serveWithHang(hang: 'me' | 'refresh') {
+    const urls: string[] = [];
+    fetchSpy.mockImplementation((input) => {
+      const request = input as Request;
+      urls.push(request.url);
+      if (request.url === (hang === 'me' ? ME_URL : REFRESH_URL)) {
+        return new Promise<Response>((_resolve, reject) => {
+          // Like React Native's fetch: an aborted request rejects with a generic AbortError.
+          request.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      }
+      return Promise.resolve(request.url === ME_URL ? meExpired() : refreshOk());
+    });
+    return urls;
+  }
+
+  async function validateWithFakeTimers() {
+    jest.useFakeTimers();
+    try {
+      const pending = store.dispatch(validateSession());
+      await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      return await pending;
+    } finally {
+      await jest.runOnlyPendingTimersAsync();
+      jest.useRealTimers();
+    }
+  }
+
+  it('keeps the session when /auth/me times out (no refresh, no logout)', async () => {
+    const urls = serveWithHang('me');
+
+    const result = await validateWithFakeTimers();
+
+    expect(result.payload).toBe('kept');
+    expect(urls).toEqual([ME_URL]);
+    expect(store.getState().auth).toEqual({ status: 'signedIn', user });
+    expect(storedSession()).toEqual(session);
+    expect(secureStore.deleteItemAsync).not.toHaveBeenCalled();
+  });
+
+  it('keeps the old session when /auth/refresh times out (no logout)', async () => {
+    const urls = serveWithHang('refresh');
+
+    const result = await validateWithFakeTimers();
+
+    expect(result.payload).toBe('kept');
+    expect(urls).toEqual([ME_URL, REFRESH_URL]);
+    expect(store.getState().auth).toEqual({ status: 'signedIn', user });
+    expect(storedSession()).toEqual(session);
+    expect(secureStore.deleteItemAsync).not.toHaveBeenCalled();
   });
 });
 

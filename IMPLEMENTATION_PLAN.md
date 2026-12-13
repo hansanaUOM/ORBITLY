@@ -1159,7 +1159,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 3 — State management & API layer
 
 ## T18 — Environment configuration and NASA API key
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass
 - **Objective:** Central config for API base URLs and the NASA key.
 - **Prerequisites:** T08
 - **Scope:** `src/services/config.ts` (`DUMMYJSON_BASE_URL`, `SPACEFLIGHT_NEWS_BASE_URL`, `NASA_APOD_URL`, `NASA_API_KEY = process.env.EXPO_PUBLIC_NASA_API_KEY ?? 'DEMO_KEY'`); `.env.example` with `EXPO_PUBLIC_NASA_API_KEY=`; verify Expo SDK 58 env-variable docs. Update README environment section.
@@ -1167,9 +1167,34 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Create `.env.local` with a personal key, restart Metro, confirm (later in T22) requests use it.
 - **Expected outcome:** Base URLs swappable for the future backend.
+- **Outcome (T18):**
+  - **`src/services/config.ts`** (no imports):
+    - `DUMMYJSON_BASE_URL = 'https://dummyjson.com'`
+    - `SPACEFLIGHT_NEWS_BASE_URL = 'https://api.spaceflightnewsapi.net/v4'` (live `GET /articles/?limit=1` → 200 on 2026-12-14)
+    - `NASA_APOD_URL = 'https://api.nasa.gov/planetary/apod'` (still **503** with `DEMO_KEY` on 2026-12-14, so D6 stands)
+    - `NASA_DEMO_KEY`
+    - `NASA_API_KEY = resolveNasaApiKey(process.env.EXPO_PUBLIC_NASA_API_KEY)`
+  - **Deviation from the plan's `?? 'DEMO_KEY'`:** a blank value also falls back, because a copied `.env.example` gives `""`, and `??` would keep it and break every APOD request. A configured key is trimmed.
+  - **Expo SDK 58 docs checked:**
+    - Variables must be read with static dot notation to be inlined. The value is inlined into the bundle, so it isn't secret.
+    - The docs say a changed value needs a **full reload** (not necessarily a restart); the README recommends `npx expo start --clear` as the reliable option.
+  - **`auth-api.ts`** imports `DUMMYJSON_BASE_URL` from config; the local constant is removed. Endpoints and behaviour are unchanged: the existing tests assert the literal URLs for `/auth/login`, `/users/add`, `/auth/me` and `/auth/refresh`.
+  - **`.env.example`** was created with an empty `EXPO_PUBLIC_NASA_API_KEY=` and comments. `.env*.local` was already gitignored (`git check-ignore` confirms `.env.local`), and `.env.example` is not ignored. No `.env.local` was created.
+  - **Tests:** `src/services/__tests__/config-test.ts` (10): URLs, HTTPS and no trailing slash; the env key is used; fallback when undefined, empty or blank; trimming; a `resolveNasaApiKey` table. Each env test uses `jest.isolateModules` and restores the variable in `afterEach`.
+    - **Mutation checks:** plain `??` → 4 failed; env ignored → 2 failed (reverted, file byte-identical).
+  - **Bundle check:** `EXPO_PUBLIC_NASA_API_KEY=orbitly-temp-bundle-check npx expo export --platform android` (a dummy value, set for that one command only). The value was found inlined in the Hermes bundle, with no `EXPO_PUBLIC_NASA_API_KEY` reference left, and the export was deleted afterwards. Without the variable, the bundle contains `DEMO_KEY`.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **330/330 (31 suites) in 2 consecutive runs**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.3 MB)
+    - `npx expo-doctor` → 20/20
+    - `NASA_API_KEY` isn't used anywhere outside `config.ts`; no `console.*` in app code.
+  - **Files:** created `src/services/config.ts`, `src/services/__tests__/config-test.ts`, `.env.example`; modified `src/features/auth/api/auth-api.ts`, `README.md`, `CLAUDE.md`, `IMPLEMENTATION_PLAN.md`. **Dependencies:** none.
+  - **Next task:** T19 (API base query: timeouts and error mapping). Its prerequisite (T18) is COMPLETED.
 
 ## T19 — API base query: timeouts and error mapping
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass
 - **Objective:** Shared base query with timeout and a typed `AppError` mapper.
 - **Prerequisites:** T18
 - **Scope:** `services/api/app-error.ts` (`toAppError(FetchBaseQueryError | SerializedError)` → `{ kind, message }`), timeout via `fetchBaseQuery({ timeout })`, used by `baseApi`. Unit tests for mapping (FETCH_ERROR, TIMEOUT_ERROR, PARSING_ERROR, 401, 5xx).
@@ -1177,6 +1202,56 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Not applicable (pure logic).
 - **Expected outcome:** Consistent error UX.
+- **Outcome (T19):**
+  - **Timeout:** `baseApi` uses `fetchBaseQuery({ timeout: REQUEST_TIMEOUT_MS, fetchFn: fetchPreservingTimeouts })`. The RTK 2.16 `timeout` option (checked in the installed source and the docs) aborts the request through a signal with a `TimeoutError` reason.
+    - **15 s:** slow mobile networks and occasionally slow DummyJSON/NASA responses, while still failing fast enough for the offline-first fallback to cached content.
+    - There's one value for all endpoints, and no `baseUrl`, so absolute URLs to all three hosts work (tested).
+  - **Finding: timeouts on React Native.** RN 0.88's `fetch` is whatwg-fetch, which rejects every aborted request with `DOMException('Aborted', 'AbortError')`. RTK only reports `TIMEOUT_ERROR` for errors named `TimeoutError`, so **on a device every timeout would have been reported as `FETCH_ERROR`**.
+    - `fetchPreservingTimeouts` rethrows a `TimeoutError` when the request's signal was aborted with a timeout reason. RN 0.88's own `AbortSignal` supports `reason`.
+    - Other aborts and network errors pass through unchanged.
+  - **`src/services/api/app-error.ts`:**
+    - `toAppError(FetchBaseQueryError | SerializedError)` → `{ kind, message }`, with fixed `AppErrorMessages`.
+    - **Mapping:**
+      - `FETCH_ERROR` → network; `TIMEOUT_ERROR` and HTTP 408 → timeout; `PARSING_ERROR` → invalid-response.
+      - 401 → unauthorized; 403 → forbidden; 404/410 → not-found; 429 → rate-limited; 5xx → server; other 4xx → client.
+      - `CUSTOM_ERROR` → unknown (its text isn't trusted).
+      - `SerializedError` → unknown, or timeout when `name === 'TimeoutError'`. Its message and stack are never used.
+      - Malformed or unknown values → unknown.
+    - The `switch` is exhaustive at compile time (`never`). The mapper is pure, with no imports beyond types.
+  - **Auth (T13–T17) unchanged:**
+    - `toSafeError` already maps `TIMEOUT_ERROR` to `AuthErrorMessages.timeout`.
+    - T17 classifies by numeric status only, so timeouts on `/auth/me` and `/auth/refresh` keep the session (now tested with the real 15 s timeout).
+    - 401/403 refresh rejections still go through `logOut()` (existing tests).
+    - No request bodies, paths, SecureStore ordering or compare-and-replace logic changed.
+  - **Tests (48 new, 378 total):**
+    - `app-error-test.ts` (34): every variant; HTTP 401/403/404/410/408/429/400/409/422/5xx/302/0/600; serialized errors with and without fields; unexpected values; messages never contain the body, tokens, URLs or stack.
+    - `base-api-test.ts` (11): timeout fires at exactly 15 s for both RN-style and standard fetch; a real network failure stays `FETCH_ERROR`; success; HTTP and parsing errors go through `toAppError`; three hosts unchanged; 4 wrapper unit tests.
+    - `session-validation-test.ts` (+2): `/auth/me` timeout → kept; `/auth/refresh` timeout → kept with the old session.
+    - `auth-api-test.ts` (+1): login timeout → friendly timeout error, nothing saved.
+  - **Mutation checks** (reverted; files byte-identical afterwards):
+
+    | Breakage | Tests failed |
+    |---|---|
+    | no fetch wrapper | 2 |
+    | no timeout | 5 |
+    | 401 → server | 1 |
+    | parsing error exposes the body | 2 |
+    | serialized message exposed | 2 |
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **378/378 (33 suites) in 3 consecutive runs**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.3 MB)
+    - `npx expo-doctor` → 20/20
+    - No `console.*` in app code; the only `signedOut()` dispatch is in `logOut()`.
+  - **Files:**
+    - Created: `src/services/api/app-error.ts`, `src/services/api/__tests__/app-error-test.ts`, `src/services/api/__tests__/base-api-test.ts`.
+    - Modified: `src/services/api/base-api.ts`, `src/features/auth/__tests__/session-validation-test.ts`, `src/features/auth/api/__tests__/auth-api-test.ts`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`.
+    - **Dependencies:** none.
+  - **Limitations:**
+    - The RN timeout fix is verified against the installed RN and whatwg-fetch source plus simulated tests, not on a device. A real request needs a slow network to observe.
+    - No UI uses `toAppError` yet (from T22).
+  - **Next task:** T20 (discovery domain model and normalisers). Its prerequisite (T02) is COMPLETED.
 
 ## T20 — Discovery domain model and normalisers
 - **Status:** NOT STARTED

@@ -5,9 +5,7 @@ import { replaceSession, saveSession } from '@/features/auth/session-storage';
 import type { AuthUser, Session } from '@/features/auth/types';
 import type { RegistrationValues } from '@/features/auth/validation';
 import { baseApi } from '@/services/api/base-api';
-
-/** Temporary local base URL; T18 moves it to the central API config. Always absolute (D11). */
-const DUMMYJSON_BASE_URL = 'https://dummyjson.com';
+import { DUMMYJSON_BASE_URL } from '@/services/config';
 
 /** Token lifetime requested at login (DummyJSON default is also 60). */
 export const SESSION_EXPIRES_IN_MINS = 60;

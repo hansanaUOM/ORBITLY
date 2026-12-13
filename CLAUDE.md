@@ -136,9 +136,27 @@ src/
 - **State** → Redux slices (auth session, favourites, connectivity, feed cache) + RTK Query cache.
 - **Persistence** → small service modules in `services/storage/` (`secure-storage.ts` for tokens, `local-storage.ts` for AsyncStorage JSON). Slices/listeners call them; components never do.
 - Base URLs live in one config module so they can later point at the Orbitly Node.js backend (§6).
+- **API configuration (T18): `src/services/config.ts`**
+  - It exports `DUMMYJSON_BASE_URL`, `SPACEFLIGHT_NEWS_BASE_URL` (`…/v4`), `NASA_APOD_URL` (the full APOD endpoint), `NASA_API_KEY`, `NASA_DEMO_KEY` and `resolveNasaApiKey`.
+  - Base URLs are absolute HTTPS URLs without a trailing slash; build URLs as `${BASE}/path`.
+  - **Every endpoint must import its URL from here, never hard-code a host.**
+  - The module has no imports, so it can't create import cycles.
+- **Environment variables:**
+  - Expo only inlines `EXPO_PUBLIC_*` values referenced **statically with dot notation** (`process.env.EXPO_PUBLIC_X`). `process.env['…']` and destructuring are not inlined.
+  - `NASA_API_KEY = resolveNasaApiKey(process.env.EXPO_PUBLIC_NASA_API_KEY)`. A missing **or empty/blank** value falls back to `DEMO_KEY`. The plan's plain `??` would have kept the `""` from a copied `.env.example`.
+  - `.env.example` is committed with an empty value; real keys go in the gitignored `.env.local`.
+  - Never log the key or put it in Redux, route params, UI, snapshots or error messages.
+  - To test env-dependent config, set `process.env` and load a fresh module copy with `jest.isolateModules` + `jest.requireActual`, then restore the variable in `afterEach`. Jest reads `process.env` at runtime, so this works. Example: `src/services/__tests__/config-test.ts`.
 
 ### 3.4 Error handling
-- Every API call has a timeout and maps failures to a typed `AppError` (`network`, `timeout`, `server`, `invalid-response`, `unauthorized`, `unknown`) with a user-friendly message.
+- **Implemented (T19):**
+  - **Timeout:** every request through `baseApi` uses `fetchBaseQuery({ timeout: REQUEST_TIMEOUT_MS /* 15 s */, fetchFn: fetchPreservingTimeouts })` (`src/services/api/base-api.ts`). An expired request fails with `{ status: 'TIMEOUT_ERROR' }`.
+    - Don't set per-endpoint timeouts without a documented reason.
+    - **Don't remove `fetchPreservingTimeouts`:** React Native's `fetch` (whatwg-fetch) rejects every aborted request with `AbortError`, which RTK would report as `FETCH_ERROR`. The wrapper restores `TimeoutError` from `signal.reason`.
+  - **UI errors:** convert any `FetchBaseQueryError | SerializedError` with `toAppError(error)` (`src/services/api/app-error.ts`). It returns `{ kind, message }`, where `kind` is one of `network | timeout | unauthorized | forbidden | not-found | rate-limited | server | client | invalid-response | unknown` and `message` comes from the fixed `AppErrorMessages`.
+    - Response bodies, `CUSTOM_ERROR` text and serialized `message`/`stack` are never used.
+    - The mapper is pure: no logging, dispatching or I/O.
+  - Auth keeps its own `toSafeError`/`getAuthErrorMessage` messages (T12–T17), which are already safe. T19 deliberately didn't change them. **Session validation classifies by numeric HTTP status only**, so timeouts and network errors never sign the user out.
 - Missing/invalid fields: normalisers drop items missing required fields (`id`, `title`) and substitute safe fallbacks for optional ones (image → placeholder, summary → empty string).
 - Broken/missing images render a themed fallback (expo-image `placeholder`/`onError`).
 - Never show raw error objects or stack traces to users.
@@ -257,6 +275,11 @@ src/
   - **If they launch with a saved session, they must also stub `fetch`,** because the background `/auth/me` check (T17) runs after the restore. Otherwise the test calls the real DummyJSON. Stub it offline (`mockRejectedValue(new TypeError('Network request failed'))`) or answer by URL. Example: `src/__tests__/session-validation-flow-test.tsx`.
   - To simulate a fresh launch on the shared `store`, dispatch `restoreSession.pending('test-launch', undefined)`.
   - Mock `expo-splash-screen` (`preventAutoHideAsync`, `hide`, `hideAsync`) to assert splash behaviour. Example: `src/__tests__/session-restore-flow-test.tsx`.
+- **Timeout tests (T19):**
+  - Use `jest.useFakeTimers()` and a `fetch` mock that rejects with `new DOMException('Aborted', 'AbortError')` when `request.signal` aborts, like React Native. Then `await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)`.
+  - Restore with `runOnlyPendingTimersAsync()` + `useRealTimers()` **before** any `afterEach` that awaits a real `setTimeout`, or it hangs.
+  - `jest.isMockFunction(setTimeout)` is **false** under modern fake timers, so track fake-timer use with your own flag.
+  - Examples: `src/services/api/__tests__/base-api-test.ts`, and the timeout tests in `session-validation-test.ts`.
 - **Router tests use fake timers:** `renderRouter` calls `jest.useFakeTimers()`. In those files, `afterEach` must not `await` a real `setTimeout`; use `jest.clearAllTimers()`.
 - **SecureStore in tests:** use the shared `src/test-utils/secure-store-mock.ts` with `jest.mock('expo-secure-store', () => jest.requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock').createSecureStoreMock())` and `resetSecureStoreMock` in `beforeEach`. Any test that exercises login needs it.
 - **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
@@ -290,6 +313,7 @@ src/
 - **RTK Query**
   - Add endpoints with `baseApi.injectEndpoints({ endpoints: (build) => ({...}) })` in `features/<feature>/api/*.ts`, and export the generated hooks from there.
   - Use absolute URLs from config (D11). Validate and normalise responses in `transformResponse` (§3.7).
+  - The shared 15 s timeout and `toAppError` apply to every endpoint (§3.4).
   - Don't create a second `createApi`.
 - **Not in the store:** tokens and passwords (§5). Slices may hold the non-secret user profile.
 - **Secrets and RTK Query (T12):**
@@ -321,7 +345,7 @@ src/
 - **Auth API (T12, `src/features/auth/api/auth-api.ts`):**
   - Hooks `useLoginMutation`, `useRegisterUserMutation` and `useGetCurrentUserMutation`.
   - Errors are `FetchBaseQueryError`: `{ status: number, data: { message } }` or `{ status: 'FETCH_ERROR' | 'TIMEOUT_ERROR' | 'CUSTOM_ERROR', error }`. Show `data.message` or `error` to the user.
-  - The local `DUMMYJSON_BASE_URL` moves to the central config in T18.
+  - URLs come from `DUMMYJSON_BASE_URL` in `@/services/config` (T18).
 - **Auth slice (T09, T15; `src/features/auth/auth-slice.ts`):**
   - State `{ status: 'restoring' | 'signedOut' | 'signedIn' | 'restoreFailed', user: AuthUser | null }`. The **initial status is `restoring`**.
   - `restoreSession()` (`features/auth/session-restore.ts`) is dispatched once by the root layout.

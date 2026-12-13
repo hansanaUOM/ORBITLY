@@ -84,7 +84,7 @@ Orbitly is designed to work **offline-first**:
 | Navigation | Expo Router (file-based, built on React Navigation), protected routes, JS tabs, typed routes | Implemented |
 | Images | `expo-image` | Installed |
 | Animation | `react-native-reanimated` 4 | Installed |
-| State / data fetching | Redux Toolkit 2 + RTK Query, React Redux 9 | Store foundation implemented; endpoints and slices planned |
+| State / data fetching | Redux Toolkit 2 + RTK Query, React Redux 9 | Store, auth endpoints, shared 15 s request timeout and `AppError` mapping implemented; discovery endpoints planned |
 | Secure storage | `expo-secure-store` | Implemented (session storage service) |
 | Local storage | `@react-native-async-storage/async-storage` | Planned |
 | Connectivity | `@react-native-community/netinfo` | Planned |
@@ -133,6 +133,8 @@ src/
                   logout.ts + use-logout.ts (logout),
                   auth-parsers.ts (runtime validation), api/auth-api.ts (DummyJSON endpoints)
   features/profile/ components/profile-details.tsx, profile-avatar.tsx (Profile tab UI)
+  services/config.ts  API base URLs + NASA key (EXPO_PUBLIC_NASA_API_KEY, DEMO_KEY fallback)
+  services/api/     base-api.ts (single RTK Query API, 15 s timeout), app-error.ts (toAppError → { kind, message })
   services/storage/ secure-storage.ts (thin expo-secure-store wrapper)
   components/     themed-text.tsx, themed-view.tsx
     ui/           icon, button, icon-button, text-field, screen, card, state-views (+ __tests__/)
@@ -286,16 +288,25 @@ cd ORBITLY
 npm install
 ```
 
-### Environment configuration (planned, task T18)
+### Environment configuration (implemented, T18)
 
-The NASA key will be read from `EXPO_PUBLIC_NASA_API_KEY`. If it isn't set, the app falls back to NASA's rate-limited `DEMO_KEY`.
+All API base URLs and the NASA key live in one module, `src/services/config.ts`. No setup is required: without a personal key, the app uses NASA's shared, rate-limited `DEMO_KEY`.
 
-```bash
-# .env.local (gitignored)
-EXPO_PUBLIC_NASA_API_KEY=your_key_here
-```
+To use your own NASA key (optional):
 
-> `EXPO_PUBLIC_*` variables are bundled into the app and are **not secret**. That is acceptable for a free NASA key. Real secrets belong on a backend.
+1. Copy the template: `cp .env.example .env.local`. `.env.local` is gitignored, so never commit a key.
+2. Get a free key at [api.nasa.gov](https://api.nasa.gov) (fill in the "Generate API Key" form).
+3. Set it in `.env.local`:
+
+   ```bash
+   EXPO_PUBLIC_NASA_API_KEY=your_key_here
+   ```
+
+4. Restart the dev server with `npx expo start --clear`. Expo's docs say a full reload of the app is enough, but restarting is the most reliable.
+
+If the variable is missing, empty or blank, the app uses `DEMO_KEY`.
+
+> **Not a secret.** Expo inlines `EXPO_PUBLIC_*` values into the app's JavaScript bundle, so anyone can read them from the app. That is acceptable for a free NASA key. Never put real secrets in `EXPO_PUBLIC_*` variables; they belong on a backend.
 
 ### Run
 
@@ -336,6 +347,8 @@ npx jest src/utils            # run tests in one folder
 - `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
 - `src/features/auth/components/__tests__/login-form-test.tsx`: Login form. Covers inline validation (empty submit), exact credentials sent, the session saved before sign-in, the loading state, friendly errors (wrong password, network, SecureStore failure), the password cleared after each attempt, and no logging
 - `src/__tests__/login-flow-test.tsx`: end-to-end sign-in through the real routes, ending on the Home tabs
+- `src/services/api/__tests__/app-error-test.ts`, `base-api-test.ts`: error mapping (network, timeout, parsing, HTTP 401/403/404/429/4xx/5xx, serialized and unexpected errors, never exposing bodies or stack traces), the shared timeout including React Native's abort behaviour, and requests to all three API hosts
+- `src/services/__tests__/config-test.ts`: central API URLs, and the NASA key read from `EXPO_PUBLIC_NASA_API_KEY` with a `DEMO_KEY` fallback when it's missing or empty
 - `src/features/auth/__tests__/session-validation-test.ts`, `src/__tests__/session-validation-flow-test.tsx`: online session check (valid token, refresh after 401, logout after a rejected refresh token, offline / timeout / 5xx / save failures keeping the session, logout and login races, no requests without a session or after a normal login) and the `refreshSession` endpoint. `session-storage-test.ts` covers write ordering and `replaceSession`
 - `src/features/auth/__tests__/session-restore-test.ts`, `src/__tests__/session-restore-flow-test.tsx`: session restoration on launch. Covers a saved session leading to the tabs (offline, no tokens in Redux), no session leading to Login, no screen flashing while restoring, the splash hidden exactly once, storage failures leading to a retry screen (not Login) followed by a successful retry, and the safety timeout
 - `src/features/auth/components/__tests__/register-form-test.tsx`, `src/__tests__/registration-flow-test.tsx`, `src/features/auth/__tests__/registration-notice-test.ts`: registration validation, the exact request, the simulated-registration notice and pre-filled username on Login, no passwords in navigation state, no sign-in or session, friendly API errors, and no stale or forged notices
