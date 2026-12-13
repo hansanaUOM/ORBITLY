@@ -241,6 +241,7 @@ src/
   - RNTL 14's `fireEvent.press` awaits the handler's returned promise. A press handler that awaits a network call therefore blocks the test, and overlapping `act()` scopes produce "not wrapped in act" warnings.
   - Wrap async submit handlers as `onPress={() => void onSubmit()}`, which changes nothing at runtime.
   - In tests, fire the press, then `waitFor(...)` / `findBy*` the outcome.
+- **Router-test helpers are typed on the `renderRouter` result:** `const router = await renderRouter(...)`, then `router.getRouterState()` / `router.getPathnameWithParams()`. These exist on `screen` at runtime, but `screen` is typed as RNTL's plain `Screen`, so `tsc` fails (found in T14). Matchers such as `expect(screen).toHavePathname(...)` are fine.
 - **Router tests use fake timers:** `renderRouter` calls `jest.useFakeTimers()`. In those files, `afterEach` must not `await` a real `setTimeout`; use `jest.clearAllTimers()`.
 - **SecureStore in tests:** use the shared `src/test-utils/secure-store-mock.ts` with `jest.mock('expo-secure-store', () => jest.requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock').createSecureStoreMock())` and `resetSecureStoreMock` in `beforeEach`. Any test that exercises login needs it.
 - **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
@@ -286,6 +287,18 @@ src/
   3. The component dispatches `signedIn(user)`, and the route guard switches to the app.
   - Never sign in without a saved session.
   - Show errors with `getAuthErrorMessage(error, fallback)` in `FormErrorBanner`.
+- **Registration (T14, D5):**
+  - `RegisterForm` calls `registerUser` and reports `onRegistered(username)` only. It never navigates, signs in or saves anything.
+  - The screen returns to Login with `router.dismissTo({ pathname: '/login', params: { notice: 'registered', username } })`.
+  - Login validates the params with `parseRegistrationNotice` (`features/auth/registration-notice.ts`) before showing `FormInfoBanner` and pre-filling the username.
+  - **Never put passwords or tokens in route params.** Route params are part of the URL and navigation state.
+- **Navigation patterns:**
+  - To return to a screen already lower in the stack **with new params**, use `router.dismissTo(href)`. `router.navigate` pushes a new instance.
+  - Clear one-off params with `router.setParams({ key: undefined })` before leaving the screen.
+  - Validate params from `useLocalSearchParams()` before use, because they may come from deep links.
+- **Banners:**
+  - `FormErrorBanner({ message })` is red, with `role="alert"`, for failures.
+  - `FormInfoBanner({ title, message })` is cyan, with no alert role, for neutral notices.
 - **Auth API (T12, `src/features/auth/api/auth-api.ts`):**
   - Hooks `useLoginMutation`, `useRegisterUserMutation` and `useGetCurrentUserMutation`.
   - Errors are `FetchBaseQueryError`: `{ status: number, data: { message } }` or `{ status: 'FETCH_ERROR' | 'TIMEOUT_ERROR' | 'CUSTOM_ERROR', error }`. Show `data.message` or `error` to the user.
@@ -434,7 +447,7 @@ Never claim something works unless it was verified. Clearly separate checks Clau
 | D2 | **RTK Query** for all remote data; plain slices for session, favourites, connectivity, feed cache. | Proposed |
 | D3 | Custom feed-cache persistence (AsyncStorage, write-on-success only) instead of `redux-persist`, so a failed request can never overwrite the cache. | Proposed |
 | D4 | Tokens + minimal profile in `expo-secure-store`; favourites and feed cache in AsyncStorage. | Proposed |
-| D5 | Registration: call `POST /users/add` (simulated), show success, then return to Login with the username pre-filled and a notice that DummyJSON does not persist new accounts (verified: new users cannot log in). Demo credentials shown on the Login screen. | Proposed — **needs user approval** |
+| D5 | Registration: call `POST /users/add` (simulated), then return to Login (`router.dismissTo`) with **only** `{ notice: 'registered', username }` as params, the username pre-filled and an informational (non-error) notice that DummyJSON does not persist accounts (verified: new users cannot log in). Demo credentials shown on Login. No automatic sign-in, no session, no stored credentials. | **Approved** by the user; implemented in T14 |
 | D6 | Home is built on **Spaceflight News** (reliable, verified); NASA APOD is a separate "Astronomy Picture" section with its own loading/error/cached state, because APOD returned 503 on 2026-12-13. | Proposed — **needs user approval** |
 | D7 | JS `Tabs` (expo-router) replace template `NativeTabs` to render Feather icons. | Applied (T09) |
 | D8 | Dark, space-themed palette is the default (`#0B0D17` background); light palette with identical keys kept for a possible dark-mode-toggle bonus. `userInterfaceStyle: "dark"`; `useTheme()` always returns the dark palette. | **Approved** (applied in T04) |

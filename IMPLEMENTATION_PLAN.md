@@ -848,7 +848,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T14 (Registration screen). Its prerequisite (T13) is COMPLETED. T14 can reuse `FormErrorBanner`, `getAuthErrorMessage`, `<Screen scrollable avoidKeyboard>` and the `() => void onSubmit()` + `waitFor` test pattern.
 
 ## T14 — Registration screen (simulated DummyJSON registration)
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13) — automated checks pass; manual Expo Go verification by the user pending
 - **Objective:** Registration form → `POST /users/add` → success notice → Login pre-filled (Decision D5).
 - **Prerequisites:** T13
 - **Scope:** `(auth)/register.tsx` + `register-form.tsx`; validation; on success navigate to Login with `username` param and an info message explaining DummyJSON doesn't persist accounts; error handling.
@@ -857,6 +857,70 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Register a new user → see success → land on Login with username filled and notice shown.
 - **Expected outcome:** Registration requirement met honestly.
+- **Outcome:**
+  - **D5 approved by the user** (2026-12-13) and implemented as specified: validate → `registerUser` (`POST /users/add`, simulated) → return to Login with the username pre-filled and a notice that DummyJSON doesn't save accounts → no automatic sign-in, no session, no stored credentials.
+  - **`src/features/auth/components/register-form.tsx` (new):**
+    - Fields (all via `TextField`): First name, Last name, Username, Email (`keyboardType="email-address"`), Password and Confirm password (`secure`, hidden by default with the show/hide toggle).
+    - Autofill hints: `given-name`, `family-name`, `username-new`, `email`, `new-password`.
+    - `validateRegistration` (T10) gives inline errors; editing a field clears its error and the API banner.
+    - Valid → `useRegisterUserMutation` (T12; arg `RegisterUserRequest` = `{ firstName, lastName, username, email, password }`, result safe `AuthUser`) with trimmed names/username/email and the **untrimmed password**.
+    - Success → `onRegistered(username)` (username only). Error → `FormErrorBanner` with `getAuthErrorMessage(error, registrationRejected)`.
+    - `finally` clears `password` and `confirmPassword` after every attempt.
+    - Loading: `Button` busy/disabled, fields read-only, early return when `isLoading`; the handler is `() => void onSubmit()` (T13 pattern).
+    - The form never navigates, dispatches `signedIn` or calls `saveSession`.
+  - **`src/app/(auth)/register.tsx`:**
+    - Header "Create account" with an upfront honesty note ("Registration is simulated… DummyJSON doesn't save new accounts").
+    - `<Screen scrollable avoidKeyboard>`, `RegisterForm` and "Already have an account? / Back to sign in" (`router.back()`, or `replace('/login')` if there's no history).
+    - `onRegistered` → `router.dismissTo({ pathname: '/login', params: { notice: 'registered', username } })`.
+    - **Why `dismissTo`:** Expo Router docs say `navigate` pushes a new page and "does not go back to a page that is lower in the stack", whereas `dismissTo` pops back to the existing Login. The docs don't say whether the existing screen receives the new params, so this was verified by a router test (params received, `canGoBack()` false, so no duplicate Login).
+  - **`src/features/auth/registration-notice.ts` (new):** `REGISTERED_NOTICE`, `RegistrationNoticeParams`, and `parseRegistrationNotice(params)`. Untrusted params (also possible via deep link) are accepted only if `notice === 'registered'` and `username` is a single string of trimmed length 3–30 (the T10 constants). Arrays, other values, and missing or oversized usernames → `null`.
+  - **`src/app/(auth)/login.tsx`:**
+    - Reads `useLocalSearchParams()` → `parseRegistrationNotice`.
+    - If valid, shows `FormInfoBanner` ("Registration request sent" — "DummyJSON only simulates registration, so the account "<username>" was not saved and can't be used to sign in. Please sign in with the demo account below.") and passes `initialUsername` to `LoginForm`, which is keyed by username so a new registration resets the form.
+    - "Create an account" now calls `router.setParams({ notice: undefined, username: undefined })` before `push('/register')`, so a stale notice can't reappear (verified by test).
+  - **`src/features/auth/components/login-form.tsx`:** new optional `initialUsername` prop (username only). The sign-in logic is unchanged.
+  - **`src/features/auth/components/form-error-banner.tsx`:** refactored to a shared internal banner. It now exports `FormErrorBanner` (unchanged API, `role="alert"`, danger) **and** `FormInfoBanner({ title, message })` (cyan `info` icon/outline, normal text colours, **no** alert role, so it doesn't look like an error).
+  - **Security:**
+    - Passwords never enter navigation params: the router test serialises the whole `getRouterState()` (contains the username, not the password) and `getPathnameWithParams()`.
+    - The `/users/add` response (echoes the password) is reduced to `AuthUser` by T12, and the state is checked to contain no password.
+    - SecureStore is never called and `signedIn` is never dispatched.
+    - The DevTools sanitizer already covered `registerUser` (T13). A new test records **real** `registerUser` actions: the raw actions contain the password; the sanitized ones and the state don't.
+  - **Tests (23 new; 225 total):**
+    - `register-form-test.tsx` (8, with `console.*` never called):
+      - renders all six fields (passwords hidden, email keyboard)
+      - empty submit → all six required errors, no API call, no banner
+      - invalid email + short password + mismatch errors
+      - editing clears an error
+      - exact request (trimmed fields, password `' analytical1 '` untouched)
+      - success → `onRegistered('ada.lovelace')` only, no password in the callback, no `signedIn`, signed out, no SecureStore write, no password in state, passwords cleared
+      - API 400 → friendly banner, no `onRegistered`, passwords cleared, username kept
+      - loading: busy/disabled/read-only, second press ignored, 1 request
+    - `src/__tests__/registration-flow-test.tsx` (5, real routes/store/API):
+      - Login → Register → submit → back on `/login` with search params exactly `{ notice, username }`, no password anywhere in the navigation state, notice text, no alert, username pre-filled, password empty, `canGoBack()` false
+      - no sign-in/session/password in state; correct request
+      - API 503 → stays on `/register` with the friendly message and passwords cleared
+      - leaving and returning to Login without registering → no stale notice, search params `{}`
+      - deep link `/login?notice=hacked&username=…` → no notice, nothing pre-filled
+    - `registration-notice-test.ts` (9): valid + 8 rejection cases.
+    - `devtools-test.ts` +1: real `registerUser` actions redacted.
+  - **Mutation checks** (all 4 files restored byte-identical with `cmp`):
+    - leaking the password through `onRegistered` → 1 failed
+    - not clearing the notice params → 2 failed
+    - accepting any `notice` value → 3 failed
+    - `router.push` instead of `dismissTo` → 1 failed (the `canGoBack` check)
+  - **Typecheck finding:** `screen` from `expo-router/testing-library` is typed as RNTL's plain `Screen`. The router helpers (`getRouterState`, `getPathnameWithParams`, …) are typed on the **`renderRouter` result** (`RenderRouterResult`), so use that object. Calling them on `screen` works at runtime but fails `tsc`.
+  - **Files created:** `src/features/auth/components/register-form.tsx`, `src/features/auth/registration-notice.ts`, `src/features/auth/components/__tests__/register-form-test.tsx`, `src/features/auth/__tests__/registration-notice-test.ts`, `src/__tests__/registration-flow-test.tsx`.
+  - **Modified:** `src/app/(auth)/register.tsx`, `src/app/(auth)/login.tsx`, `src/features/auth/components/login-form.tsx`, `src/features/auth/components/form-error-banner.tsx`, `src/store/__tests__/devtools-test.ts`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** none. **Dependencies:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 22 suites, **225/225 passed**, in two consecutive runs
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0 (it first failed with TS2339 on `screen.getRouterState`; fixed as above)
+    - `npx expo export --platform android` → exit 0 (3.2 MB)
+    - `npx expo-doctor` → 20/20
+    - Greps: no `console.*` in app code; no AsyncStorage/MMKV
+  - **Not verified by Claude:** the real `/users/add` call from Expo Go and the on-device layout/keyboard behaviour of the 6-field form. The user must run the manual steps.
+  - **Limitation (by design):** a username registered here can't sign in; DummyJSON doesn't persist it, and the notice says so.
+  - **Next task:** T15 (session restoration on launch). Its prerequisite (T13) is COMPLETED.
 
 ## T15 — Session restoration on launch
 - **Status:** NOT STARTED

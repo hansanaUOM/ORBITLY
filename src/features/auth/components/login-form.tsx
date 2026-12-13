@@ -24,11 +24,16 @@ export const DEMO_PASSWORD = 'emilyspass';
  * Flow: validateLogin → login mutation (the API saves the session to SecureStore before it resolves)
  * → dispatch(signedIn(user)) → the root layout's auth guard switches to the app tabs.
  */
-export function LoginForm() {
+export type LoginFormProps = {
+  /** Pre-fills the username (e.g. after registration). Never used for the password. */
+  initialUsername?: string;
+};
+
+export function LoginForm({ initialUsername = '' }: LoginFormProps) {
   const dispatch = useAppDispatch();
   const [login, { isLoading }] = useLoginMutation();
 
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(initialUsername);
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<LoginErrors>({});
   const [apiError, setApiError] = useState<string | null>(null);

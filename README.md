@@ -36,7 +36,7 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Login/registration form validation rules (pure, tested; forms not built yet) | Implemented |
 | DummyJSON auth API layer: login, simulated registration, current user (RTK Query; tokens kept out of Redux) | Implemented (not yet used by a screen) |
 | Login screen: validation, DummyJSON sign-in, session saved to SecureStore before entering the app, friendly errors, demo-account hint | Implemented |
-| Registration screen (simulated DummyJSON registration) | Planned |
+| Registration screen: validation, simulated DummyJSON registration, return to Login with the username pre-filled and an honest notice | Implemented |
 | Secure session storage service (Keychain / Keystore via `expo-secure-store`; not yet used by login) | Implemented |
 | Session restore on launch, logout | Planned |
 | Home: spaceflight news cards + NASA Astronomy Picture of the Day | Planned |
@@ -190,10 +190,16 @@ src/app/_layout.tsx            Redux Provider + theme + auth guard (Stack.Protec
 
 Demo account: `emilys` / `emilyspass`.
 
+**Registration (implemented, T14): simulated by DummyJSON.**
+
+1. The Register form validates all six fields, then calls `POST /users/add`.
+2. DummyJSON returns a new user but **does not save it** (we checked that a newly added user can't log in).
+3. Orbitly therefore returns to Login with the username pre-filled and a clear notice that the account wasn't saved, pointing to the demo account.
+4. Registration never signs the user in, never creates a session, and never puts passwords in navigation parameters or app state.
+
 **Planned:**
 
 - The user's name is shown on Home and on the Profile tab.
-- **Registration is simulated:** DummyJSON's `POST /users/add` returns a new user but does not save it (we checked that a newly added user can't log in). After registering, the user is sent back to Login with an explanation and the demo account details (`emilys` / `emilyspass`).
 - Access/refresh tokens and a minimal profile are stored **only** in `expo-secure-store` (iOS Keychain / Android Keystore). Tokens are never stored in AsyncStorage. Logout deletes the stored session.
 
 ### State management
@@ -302,6 +308,7 @@ npx jest src/utils            # run tests in one folder
 - `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
 - `src/features/auth/components/__tests__/login-form-test.tsx`: Login form. Covers inline validation (empty submit), exact credentials sent, the session saved before sign-in, the loading state, friendly errors (wrong password, network, SecureStore failure), the password cleared after each attempt, and no logging
 - `src/__tests__/login-flow-test.tsx`: end-to-end sign-in through the real routes, ending on the Home tabs
+- `src/features/auth/components/__tests__/register-form-test.tsx`, `src/__tests__/registration-flow-test.tsx`, `src/features/auth/__tests__/registration-notice-test.ts`: registration validation, the exact request, the simulated-registration notice and pre-filled username on Login, no passwords in navigation state, no sign-in or session, friendly API errors, and no stale or forged notices
 - `src/store/__tests__/devtools-test.ts`: the DevTools sanitizer redacts passwords and tokens from real login actions
 - `src/features/auth/api/__tests__/auth-api-test.ts`: DummyJSON login, registration and current-user endpoints with a stubbed `fetch`. Covers request URLs, bodies and headers, conversion to a safe profile, Redux state containing no tokens or passwords, invalid responses, and safe error messages
 - `src/features/auth/__tests__/session-storage-test.ts`: secure session storage. Covers the save/load round trip, corrupt or invalid data being deleted, missing or invalid tokens and user fields, no password stored, native storage failures reported rather than treated as "signed out", and no logging
@@ -340,7 +347,8 @@ An optional Maestro E2E flow is planned in T38.
 4. **Split storage by sensitivity.** Tokens go in SecureStore (Keychain/Keystore). Non-sensitive favourites and the feed cache go in AsyncStorage.
 5. **News-first Home with an independent APOD section.** The Spaceflight News API was reliable during development checks, while NASA APOD returned errors. Keeping them independent means one API outage doesn't break the Home screen.
 6. **Dark-first design (approved).** A space app reads best on a deep-space background, so dark is the default and the only active theme. The palette is fixed in code, so it is dark even in Expo Go, where `userInterfaceStyle` isn't applied. A matching light palette exists for an optional theme toggle later.
-7. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
+7. **Honest simulated registration (approved).** DummyJSON can't create real accounts, so after registering, Orbitly returns to Login with the username filled in and an informational notice explaining the limitation. It doesn't pretend the account exists or sign the user in automatically. A future Orbitly backend would replace this with real accounts.
+8. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
 
 *(Decisions are tracked in `CLAUDE.md` §10 and may be refined during development.)*
 

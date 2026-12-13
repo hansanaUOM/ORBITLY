@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -6,9 +6,21 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { Spacing } from '@/constants/theme';
+import { FormInfoBanner } from '@/features/auth/components/form-error-banner';
 import { LoginForm } from '@/features/auth/components/login-form';
+import { parseRegistrationNotice } from '@/features/auth/registration-notice';
 
 export default function LoginScreen() {
+  // Untrusted params (may come from Register or a deep link): validated before use.
+  const params = useLocalSearchParams();
+  const registration = parseRegistrationNotice(params);
+
+  const openRegister = () => {
+    // Clear the notice first so it can't reappear when the user comes back without registering.
+    router.setParams({ notice: undefined, username: undefined });
+    router.push('/register');
+  };
+
   return (
     <Screen scrollable avoidKeyboard contentStyle={styles.content}>
       <View style={styles.brand}>
@@ -25,11 +37,20 @@ export default function LoginScreen() {
         Sign in
       </ThemedText>
 
-      <LoginForm />
+      {registration ? (
+        <FormInfoBanner
+          testID="registration-notice"
+          title="Registration request sent"
+          message={`DummyJSON only simulates registration, so the account "${registration.username}" was not saved and can't be used to sign in. Please sign in with the demo account below.`}
+        />
+      ) : null}
+
+      {/* Re-keyed per registration so a new pre-filled username resets the form state. */}
+      <LoginForm key={registration?.username ?? 'login'} initialUsername={registration?.username} />
 
       <View style={styles.register}>
         <ThemedText themeColor="textSecondary">New to Orbitly?</ThemedText>
-        <Button label="Create an account" variant="ghost" onPress={() => router.push('/register')} />
+        <Button label="Create an account" variant="ghost" onPress={openRegister} />
       </View>
     </Screen>
   );

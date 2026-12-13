@@ -90,6 +90,46 @@ describe('Redux DevTools action sanitizer', () => {
     store.dispatch(baseApi.util.resetApiState());
   });
 
+  it('redacts the password from real registerUser actions (T14)', async () => {
+    const { store, actions } = storeRecordingActions();
+    fetchSpy.mockResolvedValue(
+      // /users/add echoes the password in its response.
+      new Response(
+        JSON.stringify({
+          id: 209,
+          firstName: 'Ada',
+          lastName: 'Lovelace',
+          username: 'ada.lovelace',
+          email: 'ada@example.com',
+          image: '',
+          password: 'analytical1',
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    await store.dispatch(
+      authApi.endpoints.registerUser.initiate({
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        username: 'ada.lovelace',
+        email: 'ada@example.com',
+        password: 'analytical1',
+      })
+    );
+
+    const registerActions = actions.filter((action) => JSON.stringify(action).includes('"endpointName":"registerUser"'));
+    expect(registerActions.length).toBeGreaterThanOrEqual(2);
+    // The raw actions carry the password (finding)...
+    expect(registerActions.some((action) => JSON.stringify(action).includes('analytical1'))).toBe(true);
+    // ...the sanitized versions shown to DevTools do not, and neither does the state.
+    registerActions.forEach((action) => {
+      expect(JSON.stringify(redactSensitiveActionArgs(action))).not.toContain('analytical1');
+    });
+    expect(JSON.stringify(store.getState())).not.toContain('analytical1');
+    store.dispatch(baseApi.util.resetApiState());
+  });
+
   it('does not mutate the original action that reducers receive', () => {
     const action = {
       type: 'api/executeMutation/pending',
