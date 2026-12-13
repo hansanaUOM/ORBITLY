@@ -242,6 +242,10 @@ src/
   - Wrap async submit handlers as `onPress={() => void onSubmit()}`, which changes nothing at runtime.
   - In tests, fire the press, then `waitFor(...)` / `findBy*` the outcome.
 - **Router-test helpers are typed on the `renderRouter` result:** `const router = await renderRouter(...)`, then `router.getRouterState()` / `router.getPathnameWithParams()`. These exist on `screen` at runtime, but `screen` is typed as RNTL's plain `Screen`, so `tsc` fails (found in T14). Matchers such as `expect(screen).toHavePathname(...)` are fine.
+- **Test reliability (T14a):**
+  - `jest.testTimeout` is 15000, because cold or parallel runs of router and ScrollView tests can exceed the default 5 s.
+  - The store sets RTK's dev-only `serializableCheck` / `immutableCheck` `warnAfter: 128`. At the default 32 ms, a busy machine printed a `console.warn` that broke the "nothing may log" assertions.
+  - If a test flakes, report it and find the cause. Never weaken assertions to make it pass.
 - **Router tests use fake timers:** `renderRouter` calls `jest.useFakeTimers()`. In those files, `afterEach` must not `await` a real `setTimeout`; use `jest.clearAllTimers()`.
 - **SecureStore in tests:** use the shared `src/test-utils/secure-store-mock.ts` with `jest.mock('expo-secure-store', () => jest.requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock').createSecureStoreMock())` and `resetSecureStoreMock` in `beforeEach`. Any test that exercises login needs it.
 - **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
@@ -352,6 +356,8 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
 - **`Screen`** (T07)
   - `{ children, scrollable?, edges?, padded?, contentStyle?, avoidKeyboard?, testID? }`
   - `avoidKeyboard` (T13) wraps the content in `KeyboardAvoidingView behavior="padding"`, per Expo SDK 58 guidance for edge-to-edge Android. Use `scrollable avoidKeyboard` for header-less forms; a screen with a header would also need a `keyboardVerticalOffset`.
+  - **Never put `flex: 1` in a ScrollView's `contentContainerStyle`** (T14a). It pins the content to the viewport height, so long forms can't scroll to their lower fields. Use `flexGrow: 1`. `Screen` handles this, but a `contentStyle` passed to a scrollable `Screen` must not add `flex: 1` either.
+  - Jest can't reproduce the real keyboard or scrolling. Form layouts must also be checked in Expo Go.
   - The root of every screen: themed background, safe area (`react-native-safe-area-context`), content max `MaxContentWidth` and centred, `Spacing.three` side padding.
   - Use `scrollable` for forms and details pages; keep it off for FlatList screens.
   - Pass `edges` without `'top'` under a header and without `'bottom'` on tab screens.

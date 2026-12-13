@@ -68,6 +68,32 @@ describe('Screen', () => {
     expect(scrollView).toHaveProp('keyboardShouldPersistTaps', 'handled');
   });
 
+  it('lets scrollable content grow taller than the screen (no flex: 1 on the content container, T14a)', async () => {
+    await render(
+      <Screen scrollable contentStyle={{ justifyContent: 'center' }}>
+        <Text>Content</Text>
+      </Screen>
+    );
+
+    const containerStyle = StyleSheet.flatten(contentArea()?.parent?.props.contentContainerStyle);
+    // `flex: 1` (shrink 1, basis 0) would pin the container to the viewport height and make the
+    // lower part of long forms unreachable; only `flexGrow: 1` may be used here.
+    expect(containerStyle.flex).toBeUndefined();
+    expect(containerStyle.flexShrink).toBeUndefined();
+    expect(containerStyle.flexBasis).toBeUndefined();
+    expect(containerStyle).toMatchObject({ flexGrow: 1, justifyContent: 'center' });
+  });
+
+  it('keeps flex: 1 for non-scrolling content so it fills the screen', async () => {
+    await render(
+      <Screen>
+        <Text>Content</Text>
+      </Screen>
+    );
+
+    expect(contentArea()).toHaveStyle({ flex: 1 });
+  });
+
   it('does not use a ScrollView by default (screens with lists render their own FlatList)', async () => {
     await render(
       <Screen>

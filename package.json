@@ -53,6 +53,7 @@
   },
   "jest": {
     "preset": "jest-expo",
+    "testTimeout": 15000,
     "moduleNameMapper": {
       "\\.css$": "<rootDir>/test/style-mock.js"
     },

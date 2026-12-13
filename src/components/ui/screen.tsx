@@ -55,17 +55,21 @@ export function Screen({
   testID,
 }: ScreenProps) {
   const theme = useTheme();
-  const contentStyles = [styles.content, padded && styles.padded, contentStyle];
+  const padding = padded && styles.padded;
 
+  // The scroll content container must NOT use `flex: 1` (= grow 1, shrink 1, basis 0): that pins it
+  // to the ScrollView's visible height, so taller content overflows and can't be scrolled to (the
+  // T14a Register bug). `flexGrow: 1` fills short content (centring still works) and lets long
+  // content extend the scrollable area.
   const content = scrollable ? (
     <ScrollView
       style={styles.root}
-      contentContainerStyle={[styles.scrollContent, contentStyles]}
+      contentContainerStyle={[styles.scrollContent, padding, contentStyle]}
       keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   ) : (
-    <View style={contentStyles}>{children}</View>
+    <View style={[styles.content, padding, contentStyle]}>{children}</View>
   );
 
   return (
@@ -85,14 +89,19 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  /** Non-scrolling content: fills the screen. */
   content: {
     flex: 1,
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
   },
+  /** Scrolling content: at least the screen's height, and free to grow taller. No `flex: 1`. */
   scrollContent: {
     flexGrow: 1,
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
   },
   padded: {
     paddingHorizontal: Spacing.three,

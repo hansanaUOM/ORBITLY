@@ -921,6 +921,45 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Not verified by Claude:** the real `/users/add` call from Expo Go and the on-device layout/keyboard behaviour of the 6-field form. The user must run the manual steps.
   - **Limitation (by design):** a username registered here can't sign in; DummyJSON doesn't persist it, and the notice says so.
   - **Next task:** T15 (session restoration on launch). Its prerequisite (T13) is COMPLETED.
+  - **Follow-up:** manual Expo Go testing found that the Register form's lower fields were unreachable. Fixed in **T14a** below.
+
+## T14a — Fix Register form keyboard handling and scrolling (T14 follow-up)
+- **Status:** COMPLETED (2026-12-13) — automated checks pass; **real-device keyboard verification pending** (the user must re-test in Expo Go)
+- **Objective:** Make all six Register fields and the Create account button reachable, with and without the keyboard, without regressing Login.
+- **Prerequisites:** T14
+- **Problem reported (Expo Go, Android):** Confirm password and Create account couldn't be seen or reached; focusing a lower field left it under the keyboard; the screen didn't scroll up, so registration couldn't be completed.
+- **Root cause (shared `Screen`, T07/T13):**
+  - In `scrollable` mode, `Screen` passed `styles.content`, which contains **`flex: 1`**, into the ScrollView's **`contentContainerStyle`**.
+  - In Yoga, `flex: 1` = `flexGrow: 1, flexShrink: 1, flexBasis: 0`, so the content container was sized to exactly the ScrollView's visible height. Taller content overflowed it, and the scrollable extent never exceeded the screen, so the lower fields were unreachable even without the keyboard.
+  - Login's content fits on one screen, so it never showed the bug; Register's six fields don't.
+  - With the keyboard open, `KeyboardAvoidingView` (`behavior="padding"`) shrinks the ScrollView. Android's native ScrollView normally keeps the focused input visible after such a resize, but a container that can't scroll leaves nowhere to go, so the focused field stayed under the keyboard.
+  - **Checked and found correct:** RN 0.88's `KeyboardAvoidingView` computes overlap as `frame.y + frame.height − keyboard.screenY` from its layout relative to the `SafeAreaView`. On header-less auth screens the `SafeAreaView` starts at the screen top, so no `keyboardVerticalOffset` is needed. No second keyboard wrapper was added.
+- **Fix:** `src/components/ui/screen.tsx`:
+  - The scroll content container now uses its own `scrollContent` style: `flexGrow: 1`, `width: '100%'`, `maxWidth: MaxContentWidth`, `alignSelf: 'center'`, and **no `flex: 1`**.
+  - The non-scrolling `View` keeps `content` (`flex: 1`).
+  - Short content (Login) still fills the screen and stays vertically centred (`justifyContent: 'center'` via `contentStyle`); long content (Register) extends the scrollable area.
+  - No new dependency (`react-native-keyboard-controller` needs a development build, and it isn't needed).
+- **Test-reliability fixes found while verifying** (the first full run had flaky failures; reported and fixed rather than ignored):
+  - (1) RTK's **development-only** `SerializableStateInvariantMiddleware` printed `console.warn("…took 37ms, which is more than the warning threshold of 32ms…")` under parallel-Jest CPU load, tripping the "nothing may log" assertions in auth tests.
+    - Fixed in `src/store/index.ts`: `getDefaultMiddleware({ serializableCheck: { warnAfter: 128 }, immutableCheck: { warnAfter: 128 } })` (`DEV_CHECK_WARN_AFTER_MS`). The checks still run, there's no production effect, and it also avoids spurious LogBox warnings on slower phones in Expo Go.
+    - This is the likely cause of T08's unidentified one-off failure.
+  - (2) Heavy tests (first `ScrollView` render, full-router flows) occasionally exceeded Jest's **5 s default test timeout** under load. `package.json` `jest.testTimeout: 15000`. No assertion was changed or weakened.
+- **Tests:**
+  - `src/components/ui/__tests__/screen-test.tsx` +2: the scrollable content container has `flexGrow: 1` and **no** `flex`/`flexShrink`/`flexBasis` (`justifyContent` passes through); non-scrolling content keeps `flex: 1`.
+  - `src/__tests__/auth-screen-layout-test.tsx` (new, 2; real routes via `renderRouter`):
+    - **Register:** all six fields, Create account and Back to sign in are inside one RCTScrollView whose content container can grow (`flexGrow: 1`, no `flex`), with `keyboardShouldPersistTaps="handled"`, directly inside the KeyboardAvoidingView (flex-1 view with `paddingBottom: 0` while the keyboard is closed).
+    - **Login:** same checks + `justifyContent: 'center'` retained (regression check).
+  - **Proof the tests catch the bug:** with the T14 `screen.tsx` from `HEAD` temporarily restored (`git show HEAD:… > file`, read-only), 3 of these tests failed. The fix was restored byte-identical.
+  - **Limitation (stated honestly):** Jest has no real keyboard, viewport resizing or touch scrolling. These tests verify the *configuration*, not the real-device behaviour.
+- **Files created:** `src/__tests__/auth-screen-layout-test.tsx`. **Modified:** `src/components/ui/screen.tsx`, `src/components/ui/__tests__/screen-test.tsx`, `src/store/index.ts`, `package.json` (`testTimeout`), `CLAUDE.md`, `AI_USAGE.md` (correction #2: AI-generated layout bug found by the developer's on-device test), `IMPLEMENTATION_PLAN.md`. **Dependencies:** none.
+- **Checks (actual results):**
+  - `npm test -- --watchAll=false` → **229/229 passed** (225 + 4 new) in **8 consecutive runs**, including one after `npx jest --clearCache` (cold, 81 s; warm runs about 10–11 s), with 0 threshold warnings and 0 timeouts. Before the reliability fixes, 2 of 6 runs had 1–3 flaky failures (see above).
+  - `npm run lint` → exit 0
+  - `npx tsc --noEmit` → exit 0
+  - `npx expo export --platform android` → exit 0 (3.2 MB)
+  - `npx expo-doctor` → 20/20
+- **Manual verification (pending, user, Expo Go Android):** Register → scroll to the bottom → focus Confirm password (it stays above the keyboard) → type → scroll with the keyboard open → reach and press Create account → dismiss the keyboard (layout returns to normal) → repeat the keyboard checks on Login.
+- **T15 prerequisites:** T13 is still COMPLETED. T14/T14a don't affect T15's scope.
 
 ## T15 — Session restoration on launch
 - **Status:** NOT STARTED
