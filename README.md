@@ -42,7 +42,8 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Offline banner, cached feed, offline favourites, auto-refresh on reconnect | Planned |
 | Profile tab with user details | Planned |
 | Space-themed design tokens (colours, spacing, radii, typography), dark by default | Implemented |
-| Feather icons and reusable UI components | Planned |
+| Feather icons via a shared `Icon` component | Implemented |
+| Reusable UI components (buttons, inputs, cards, state views) | Planned |
 | Bonus: Reanimated interaction (or dark-mode toggle) | Planned (optional) |
 
 ## Offline-first (mandatory feature)
@@ -81,7 +82,7 @@ Orbitly is designed to work **offline-first**:
 | Secure storage | `expo-secure-store` | Planned |
 | Local storage | `@react-native-async-storage/async-storage` | Planned |
 | Connectivity | `@react-native-community/netinfo` | Planned |
-| Icons | Feather (`@react-native-vector-icons/feather`, to be confirmed in T05) | Planned |
+| Icons | Feather (`@react-native-vector-icons/feather`, works in Expo Go) | Implemented |
 | Linting | ESLint 9 flat config (`eslint-config-expo`) | Configured |
 | Testing | Jest 30 (`jest-expo`) + React Native Testing Library 14 | Configured |
 
@@ -120,7 +121,7 @@ Current:
 ```
 src/
   app/            _layout.tsx (root Stack), index.tsx (minimal Orbitly home screen)
-  components/     themed-text.tsx, themed-view.tsx
+  components/     themed-text.tsx, themed-view.tsx, ui/icon.tsx
   constants/      theme.ts (Orbitly design tokens)
   hooks/          use-theme.ts, use-color-scheme(.web).ts
   utils/          format-date.ts (+ __tests__/)
@@ -175,6 +176,7 @@ All styling comes from `src/constants/theme.ts`:
 - **`Spacing`, `Radius`, `Typography`** (`display`, `title`, `heading`, `body`, `caption`, `label`) using system fonts.
 - **`TouchTarget = 48`** for minimum touch-target size.
 - `ThemedText` and `ThemedView` apply these tokens. The app is always dark, regardless of the phone's setting.
+- **Icons:** all icons are rendered by one component, `src/components/ui/icon.tsx` (`<Icon name="star" color="accent" />`). Feather glyph names are type-checked and colours come from the palette. Using `@react-native-vector-icons/feather` (Expo's recommended replacement for the deprecated `@expo/vector-icons`) through a single component means the icon package can be swapped in one place.
 
 ### Local persistence (planned)
 
@@ -244,6 +246,7 @@ npx jest src/utils            # run tests in one folder
 
 - `src/utils/__tests__/format-date-test.ts`: date formatting for API dates and timestamps (valid dates, leap days, impossible dates, time-zone-safe calendar dates, invalid input)
 - `src/components/__tests__/themed-components-test.tsx`: the theme palettes and the `ThemedText`/`ThemedView` components
+- `src/components/ui/__tests__/icon-test.tsx`: the `Icon` component (glyph, default and custom size/colour, accessibility), plus a compile-time check that rejects invalid icon names
 
 CSS imports are mapped to an empty stub (`test/style-mock.js`) so components that import the theme can be tested.
 

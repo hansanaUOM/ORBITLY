@@ -40,7 +40,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | Phase | Tasks | Status |
 |---|---|---|
 | 0 – Preparation | T00 | COMPLETED |
-| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T04 done) |
+| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T05 done) |
 | 2 – Authentication | T10–T17 | NOT STARTED |
 | 3 – API layer | T18–T22 | NOT STARTED |
 | 4 – Main application | T23–T29 | NOT STARTED |
@@ -291,7 +291,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T05 (Feather icons + `Icon` component). Its prerequisite (T04) is COMPLETED.
 
 ## T05 — Feather icon setup and `Icon` component
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Add Feather icons through one reusable `Icon` component.
 - **Why:** Assignment mandates Feather icons.
 - **Prerequisites:** T04
@@ -306,13 +306,50 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** See a Feather icon (e.g. `star`) on screen in Expo Go.
 - **Expected outcome:** Icons ready for tabs, buttons and cards.
+- **Outcome:**
+  - **Package: `@react-native-vector-icons/feather` 14.0.0** (in `dependencies`; pulls in `@react-native-vector-icons/common` 14.0.0). No fallback was needed and `@expo/vector-icons` was not installed.
+    - Sources: Expo icon guide ("`@expo/vector-icons` will be deprecated and is not recommended"); Expo blog "Moving away from @expo/vector-icons" (new packages "work in all important contexts—Expo Go, dev builds…", integrating with `expo-font`); the package's `SETUP-EXPO.md` (root entry: "Metro bundles it as a JS asset… `expo-font` registers it… No native configuration or config plugin needed — this is the only option that works with Expo Go"; `/static` "does not work with Expo Go").
+    - Peers: `expo-font` (installed ~58.0.12), `react`, `react-native`; the others are optional.
+  - **Config plugin removed:** `npx expo install` auto-added `"@react-native-vector-icons/feather"` to `app.json` `plugins`. Its `app.plugin.js` only adds `Feather.ttf` to iOS `UIAppFonts` for the `/static` entry, and the package README says to add it "if you use static imports". Orbitly uses the root entry, so the entry was removed and `app.json` is back to its T04 state. `npx expo-doctor` passed 20/20 afterwards.
+  - **`src/components/ui/icon.tsx`:** `Icon({ name, size = 24, color = 'text', accessibilityLabel?, testID? })`.
+    - `name: IconName` (= the package's exported `FeatherIconName`, 287 glyphs).
+    - `color: ThemeColor`, resolved through `useTheme()`. No hex values are allowed.
+    - Exports `Icon`, `IconName`, `IconProps`, `DefaultIconSize = 24`.
+    - Decorative by default (hidden from screen readers). Passing `accessibilityLabel` exposes it as `role="image"`.
+    - Renders the package's `Feather` (root import) and is the **only** file that imports the icon package.
+  - **Home:** `<Icon name="star" size={32} color="accent" />` above the "Orbitly" title.
+  - **Tests:** `src/components/ui/__tests__/icon-test.tsx`, 6 tests using the **real package (no mock)**:
+    - correct glyph character + `fontFamily: 'Feather'`
+    - a different name gives a different glyph
+    - default size 24 + `text` colour
+    - explicit size 32 + `primary`
+    - decorative icons are hidden from screen readers
+    - a labelled icon is queryable as `image` "Offline"
+    - plus a compile-time `@ts-expect-error` invalid-name check enforced by `npm run typecheck`
+  - **Jest:** the package resolves and renders under `jest-expo` with **no** `transformIgnorePatterns` change and no mock (the README's Jest steps were not needed). Decorative icons need `{ includeHiddenElements: true }` in RNTL queries.
+  - **Files created:** `src/components/ui/icon.tsx`, `src/components/ui/__tests__/icon-test.tsx`. **Files modified:** `package.json`, `package-lock.json`, `src/app/index.tsx`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. `app.json`: no net change (plugin added by the installer, then removed). **Deleted:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 3 suites, **31/31 passed** (25 previous + 6 new)
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0
+    - Temporary file with `<Icon name="rocket" />` and `color="#ff0000"` → `tsc` errors TS2820 / TS2322 as intended (file deleted; typecheck exit 0 afterwards)
+    - `npx expo export --platform android` → exit 0; the asset list includes `@react-native-vector-icons/feather/fonts/Feather.ttf (56KB)`
+    - `npx expo-doctor` → 20/20 passed
+  - **Not verified by Claude:** rendering in Expo Go. The successful bundle export does **not** prove the font loads at runtime in Expo Go. The user must check.
+  - **Warnings:** `npm audit` still reports 22 moderate issues (unchanged from T02; transitive tooling).
+  - **Manual verification:** run `npx expo start --clear` and open in Expo Go. Expect:
+    - a cyan (`#3DD6F5`) Feather star (32 dp) above "Orbitly"
+    - no "fontFamily 'Feather' is not a system font" / missing-font warning or red screen
+    - the same deep-space screen as T04
+    - If the star shows as an empty box or "?", the font didn't load. Report this; the planned fallback is `@expo/vector-icons/Feather`.
+  - **Next task:** T06 (Button, IconButton, TextField). Its prerequisite (T05) is COMPLETED.
 
 ## T06 — Core interactive UI components
 - **Status:** NOT STARTED
 - **Objective:** Build `Button` (primary/secondary/ghost, loading, disabled), `IconButton`, and `TextField` (label, error text, secure entry toggle).
 - **Why:** Reused by auth forms, details and favourites; enforce ≥48dp touch targets once.
 - **Prerequisites:** T05
-- **Scope:** `src/components/ui/button.tsx`, `icon-button.tsx`, `text-field.tsx`; accessibility props; pressed states; use tokens only. One RNTL test (e.g. Button disabled/loading does not fire `onPress`). RNTL v14: `await render(...)`, `await fireEvent.press(...)`. The CSS import is now handled by the Jest mapper (T04). Use `onPrimary` for text on `primary` buttons. Inputs need a visible boundary of ≥ 3:1: `border` is only 1.63:1, so use e.g. `textMuted` for the input outline or the focus state.
+- **Scope:** `src/components/ui/button.tsx`, `icon-button.tsx`, `text-field.tsx`; accessibility props; pressed states; use tokens only. One RNTL test (e.g. Button disabled/loading does not fire `onPress`). RNTL v14: `await render(...)`, `await fireEvent.press(...)`. The CSS import is now handled by the Jest mapper (T04). Use `onPrimary` for text on `primary` buttons. `IconButton` wraps the T05 `Icon` (`name: IconName`, `color: ThemeColor`) inside a ≥ 48 dp `Pressable`. Put `accessibilityLabel` on the Pressable and keep the inner `Icon` decorative (no label). Inputs need a visible boundary of ≥ 3:1: `border` is only 1.63:1, so use e.g. `textMuted` for the input outline or the focus state.
 - **Acceptance criteria:** Components have min height/width 48; RNTL test passes; standard checks pass.
 - **Checks:** standard checks.
 - **Manual verification:** Temporarily visible on the placeholder Home (remove before finishing) **or** verified via test only — state which.
