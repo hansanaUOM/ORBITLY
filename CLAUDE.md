@@ -266,6 +266,17 @@ src/
   - Use absolute URLs from config (D11). Validate and normalise responses in `transformResponse` (§3.7).
   - Don't create a second `createApi`.
 - **Not in the store:** tokens and passwords (§5). Slices may hold the non-secret user profile.
+- **Secrets and RTK Query (T12):**
+  - RTK Query stores endpoint **results** in state. For **queries** it also stores `originalArgs` and a serialized-args cache key; mutations don't store their args.
+  - Therefore any endpoint whose arguments contain a password or token **must be a mutation**: `login`, `registerUser`, `getCurrentUser(accessToken)`, and the future `refreshSession`.
+  - No endpoint may return tokens or passwords. Use a `queryFn` that calls the provided `baseQuery`, validates with `features/auth/auth-parsers.ts`, and returns only a rebuilt `AuthUser`.
+  - Responses that carry tokens (login, refresh) are handled **inside the `queryFn`**, which is where `saveSession` goes.
+  - Raw error bodies are replaced with safe messages (`toSafeError` in `auth-api.ts`), so echoed credentials never reach state.
+  - RTK still includes mutation args in the action's `meta.arg`, so never add a logging middleware.
+- **Auth API (T12, `src/features/auth/api/auth-api.ts`):**
+  - Hooks `useLoginMutation`, `useRegisterUserMutation` and `useGetCurrentUserMutation`.
+  - Errors are `FetchBaseQueryError`: `{ status: number, data: { message } }` or `{ status: 'FETCH_ERROR' | 'TIMEOUT_ERROR' | 'CUSTOM_ERROR', error }`. Show `data.message` or `error` to the user.
+  - The local `DUMMYJSON_BASE_URL` moves to the central config in T18.
 - **Auth slice (T09, `src/features/auth/auth-slice.ts`):**
   - State `{ status: 'restoring' | 'signedOut' | 'signedIn', user: AuthUser | null }`. The initial status is `signedOut` until T15 introduces `restoring`.
   - Actions `signedIn(AuthUser)` and `signedOut()`. Selectors `selectAuthStatus`, `selectIsSignedIn`, `selectCurrentUser`.

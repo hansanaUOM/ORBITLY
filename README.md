@@ -34,6 +34,7 @@ Space news and astronomy imagery are spread across many sources and usually need
 |---|---|
 | Navigation: separate auth flow, bottom tabs (Home, Favourites, Profile), Home → Details stack with typed route params | Implemented (screens are placeholders) |
 | Login/registration form validation rules (pure, tested; forms not built yet) | Implemented |
+| DummyJSON auth API layer: login, simulated registration, current user (RTK Query; tokens kept out of Redux) | Implemented (not yet used by a screen) |
 | Registration & login screens (DummyJSON) | Planned |
 | Secure session storage service (Keychain / Keystore via `expo-secure-store`; not yet used by login) | Implemented |
 | Session restore on launch, logout | Planned |
@@ -125,7 +126,8 @@ Current:
 src/
   app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
   features/auth/  auth-slice.ts, types.ts (auth status, user profile, Session), validation.ts (form rules),
-                  session-storage.ts (save/load/clear session in SecureStore)
+                  session-storage.ts (save/load/clear session in SecureStore),
+                  auth-parsers.ts (runtime validation), api/auth-api.ts (DummyJSON endpoints)
   services/storage/ secure-storage.ts (thin expo-secure-store wrapper)
   components/     themed-text.tsx, themed-view.tsx
     ui/           icon, button, icon-button, text-field, screen, card, state-views (+ __tests__/)
@@ -188,6 +190,7 @@ src/app/_layout.tsx            Redux Provider + theme + auth guard (Stack.Protec
 - `src/store/index.ts` creates the Redux store with a `setupStore()` factory, so tests get a fresh store. `RootState` and `AppDispatch` are derived from it, and `useAppSelector`/`useAppDispatch` in `src/store/hooks.ts` are pre-typed.
 - The store is provided to the whole app in `src/app/_layout.tsx`.
 - `src/services/api/base-api.ts` is the single RTK Query API. Features add their endpoints to it with `injectEndpoints`.
+- **Auth endpoints (`src/features/auth/api/auth-api.ts`):** `login`, `registerUser` and `getCurrentUser` are RTK Query **mutations**. RTK Query keeps a query's arguments in Redux state, and these endpoints take passwords or tokens. Each one validates the DummyJSON response and returns only the user's profile. Tokens from the login response stay inside the request handler (they go to SecureStore from T13), and server error bodies are replaced with safe messages.
 - The base query has no fixed base URL. Orbitly calls three different hosts (DummyJSON, Spaceflight News, NASA), so each endpoint uses a full URL from one config module. Pointing a feature at a future Orbitly backend only means changing those URLs.
 
 **Design (feature slices and endpoints are added in later tasks):** **Redux Toolkit** with **RTK Query**:
@@ -284,6 +287,7 @@ npx jest src/utils            # run tests in one folder
 - `src/components/ui/__tests__/screen-test.tsx`, `card-test.tsx`, `state-views-test.tsx`: safe-area edges, tablet max width and centring, scrollable layout, card surface styling, loading/error/empty states, Retry and empty-state actions
 - `src/store/__tests__/store-test.ts`, `hooks-test.tsx`: store initialisation, isolated stores, RTK Query middleware and caching (with a stubbed `fetch`), error handling, and typed hooks inside the Redux `Provider`
 - `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
+- `src/features/auth/api/__tests__/auth-api-test.ts`: DummyJSON login, registration and current-user endpoints with a stubbed `fetch`. Covers request URLs, bodies and headers, conversion to a safe profile, Redux state containing no tokens or passwords, invalid responses, and safe error messages
 - `src/features/auth/__tests__/session-storage-test.ts`: secure session storage. Covers the save/load round trip, corrupt or invalid data being deleted, missing or invalid tokens and user fields, no password stored, native storage failures reported rather than treated as "signed out", and no logging
 - `src/features/auth/__tests__/validation-test.ts`: Login and Registration form validation. Covers required fields, whitespace-only input, username length 3–30, email format, password minimum (registration only), confirmation match, no password trimming, and no input mutation
 - `src/__tests__/navigation-test.tsx`: renders the real routes with Expo Router's `renderRouter`. Covers the signed-out flow (Login/Register, deep links redirected to Login), the signed-in flow (tabs, tab switching, Details with its ID) and returning to Login on sign-out

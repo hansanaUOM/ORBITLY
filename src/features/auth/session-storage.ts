@@ -1,4 +1,5 @@
-import type { AuthUser, Session } from '@/features/auth/types';
+import { parseSession } from '@/features/auth/auth-parsers';
+import type { Session } from '@/features/auth/types';
 import { deleteSecureItem, getSecureItem, setSecureItem } from '@/services/storage/secure-storage';
 
 /** SecureStore key for the session (letters, digits and `.` only — valid SecureStore key). */
@@ -13,44 +14,6 @@ export const SESSION_STORAGE_KEY = 'orbitly.session';
  * `saveSession` / `clearSession` likewise reject when the native operation fails.
  * Nothing here logs tokens, the serialized session, or passwords.
  */
-
-const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** Rebuilds an `AuthUser` with only the known fields, or returns null if any field is invalid. */
-function toAuthUser(value: unknown): AuthUser | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-  const { id, username, firstName, lastName, email, image } = value;
-  if (
-    typeof id !== 'number' ||
-    !Number.isInteger(id) ||
-    !isNonEmptyString(username) ||
-    typeof firstName !== 'string' ||
-    typeof lastName !== 'string' ||
-    typeof email !== 'string' ||
-    typeof image !== 'string'
-  ) {
-    return null;
-  }
-  return { id, username, firstName, lastName, email, image };
-}
-
-/** Runtime check of a parsed value. Returns a fresh Session with only known fields, or null. */
-function toSession(value: unknown): Session | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-  const { accessToken, refreshToken } = value;
-  const user = toAuthUser(value.user);
-  if (!isNonEmptyString(accessToken) || !isNonEmptyString(refreshToken) || !user) {
-    return null;
-  }
-  return { accessToken, refreshToken, user };
-}
 
 /**
  * Saves the session to SecureStore. Only the known fields are written (extra properties such as a
@@ -90,7 +53,7 @@ export async function loadSession(): Promise<Session | null> {
     parsed = undefined;
   }
 
-  const session = toSession(parsed);
+  const session = parseSession(parsed);
   if (!session) {
     // Corrupt or outdated data: remove it so it can't affect the next launch.
     await deleteSecureItem(SESSION_STORAGE_KEY);

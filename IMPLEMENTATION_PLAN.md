@@ -698,7 +698,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T12 (DummyJSON auth API endpoints). Prerequisites T08 and T10 are COMPLETED.
 
 ## T12 — DummyJSON auth API endpoints
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** RTK Query endpoints `login`, `registerUser` (`POST /users/add`), `getCurrentUser` (`GET /auth/me`).
 - **Why:** Auth must use DummyJSON.
 - **Prerequisites:** T08, T10
@@ -708,12 +708,70 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks; optional live `curl` evidence in report.
 - **Manual verification:** Not yet user-visible.
 - **Expected outcome:** Auth API layer.
+- **Outcome:**
+  - **Live contract check (curl, 2026-12-13):**
+    - `POST /auth/login` → keys `accessToken, email, firstName, gender, id, image, lastName, refreshToken, username`; a wrong password → **HTTP 400** `{"message":"Invalid credentials"}`.
+    - `GET /auth/me` (Bearer) → the **full user record (28 fields) including `password`**; an invalid token → **HTTP 401**.
+    - `/users/add` was verified in T00/T10 (simulated, echoes the password, new user can't log in).
+  - **Discrepancies between the prompt and the plan, and how they were resolved:**
+    - (1) **Refresh is not part of T12 in the plan** (token refresh belongs to T17), so no refresh endpoint was added (no scope expansion). T17 should add `refreshSession` using the same private-`queryFn` pattern as login.
+    - (2) The plan names the registration endpoint `registerUser`, so its hook is `useRegisterUserMutation` (the prompt's example was `useRegisterMutation`).
+    - (3) **`getCurrentUser` is a mutation, not a query.** RTK Query source (`buildSlice.ts`) shows query substates store `originalArgs` and a serialized-args cache key, while mutation substates store only `requestId/status/endpointName/timestamps/data/error`. A query taking the access token would therefore put the token in Redux. `GET /auth/me` is still sent; the hook is `useGetCurrentUserMutation`.
+  - **`src/features/auth/api/auth-api.ts`** (`baseApi.injectEndpoints`; local `DUMMYJSON_BASE_URL = 'https://dummyjson.com'` until T18; absolute URLs per D11):
+    - `login` — mutation `<AuthUser, LoginRequest>`, `POST https://dummyjson.com/auth/login`, body `{ username, password, expiresInMins }`.
+      - `expiresInMins` defaults to `SESSION_EXPIRES_IN_MINS = 60`.
+      - The password is sent exactly as given.
+      - The private `requestLoginSession()` validates the flat response into a `Session` with `parseSession(..., { flat: true })`; the `queryFn` returns only `session.user`.
+      - **T13 extension point:** call `saveSession(result.session)` inside the `queryFn` before returning (commented), so the tokens go straight to SecureStore and never into Redux.
+    - `registerUser` — mutation `<AuthUser, RegisterUserRequest>` (`RegisterUserRequest = Omit<RegistrationValues, 'confirmPassword'>`), `POST https://dummyjson.com/users/add`, body `{ firstName, lastName, username, email, password }`.
+      - It returns a rebuilt `AuthUser` (echoed password and defaults dropped).
+      - No session is created; the simulation is documented in code.
+    - `getCurrentUser` — mutation `<AuthUser, string /* accessToken */>`, `GET https://dummyjson.com/auth/me` with `Authorization: Bearer <token>` (header only, never the URL). It returns a rebuilt `AuthUser`.
+    - **Errors:** every endpoint uses a `queryFn` and replaces the raw RTK error with a safe `FetchBaseQueryError`, so server bodies (which may echo credentials) never reach state:
+      - HTTP status → `{ status, data: { message } }`
+      - `FETCH_ERROR` / `TIMEOUT_ERROR` keep their status with a safe `error` message
+      - parse/other errors → `{ status: 'CUSTOM_ERROR', error: 'Unexpected response…' }`
+      - Messages (`AuthErrorMessages`): login 400/401 → "Incorrect username or password."; `/auth/me` 401/403 → "Your session has expired…"; registration 4xx/5xx → rejected/unavailable.
+    - Exported hooks: `useLoginMutation`, `useRegisterUserMutation`, `useGetCurrentUserMutation`. Nothing logs.
+  - **`src/features/auth/auth-parsers.ts` (new, shared):** `parseAuthUser(unknown)` and `parseSession(unknown, { flat? })`, plus `isRecord` and `isNonEmptyString`.
+    - They were extracted from T11's private helpers in `session-storage.ts` (now imported there) to avoid duplicating the runtime validation.
+    - T11's 27 tests still pass unchanged.
+  - **Tests:** `src/features/auth/api/__tests__/auth-api-test.ts`, **25 tests**, with `fetch` stubbed and fixtures mirroring the live responses. `console.*` is asserted never called; the store is reset and one tick awaited after each test.
+    - Login:
+      - POST URL/headers/body with the untrimmed password and `expiresInMins: 60`
+      - result is exactly the `AuthUser` keys
+      - **Redux state (`JSON.stringify(getState())`) contains neither token, the password nor `gender`**
+      - 400 → invalid-credentials message; 500 → generic message without the body
+      - 6 incomplete-response cases → invalid-response error
+      - a non-JSON body containing the token → invalid-response error with the raw text dropped
+      - network failure → `FETCH_ERROR` safe message
+    - Register: POST URL/body; safe `AuthUser` with `image: ""`; state has no password or extra fields; invalid response; 400/503 safe messages with the password-echoing body dropped.
+    - Current user:
+      - GET URL with the token only in the Bearer header
+      - full record → `AuthUser` (password dropped)
+      - **state contains neither the token argument nor the password, and `api.queries` is empty**
+      - 401/500 messages; missing fields → invalid response
+    - Design: all three endpoints exist as mutations.
+  - **Mutation checks:**
+    - returning the full session from `login` → 2 tests failed
+    - passing raw HTTP error bodies through → 6 tests failed
+    - The file was restored byte-identical (`cmp`).
+  - **Residual note:** RTK still puts mutation arguments in the dispatched action's `meta.arg` (not in state), so a logging middleware or Redux DevTools in development could display a password or token. Never add a logging middleware.
+  - **Files created:** `src/features/auth/api/auth-api.ts`, `src/features/auth/api/__tests__/auth-api-test.ts`, `src/features/auth/auth-parsers.ts`. **Modified:** `src/features/auth/session-storage.ts` (uses the shared parsers), `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** none. **Dependencies:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 16 suites, **173/173 passed** (148 previous + 25 new)
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo-doctor` → 20/20
+    - A grep for `console.`, AsyncStorage, MMKV and SecureStore in the new files → none (only the T13 extension-point comment mentions `saveSession`); no AsyncStorage/MMKV anywhere in `src` or `package.json`
+  - **Manual verification:** not applicable. No screen uses the hooks yet (T13/T14).
+  - **Next task:** T13 (Login screen and sign-in flow). Prerequisites T09, T11 and T12 are COMPLETED.
 
 ## T13 — Login screen and sign-in flow
 - **Status:** NOT STARTED
 - **Objective:** Working Login screen → validated → DummyJSON login → session saved → Home.
 - **Prerequisites:** T09, T11, T12
-- **Scope:** `(auth)/login.tsx` + `features/auth/components/login-form.tsx`; inline errors; loading state on button; API error banner; `signedIn` action stores user and calls `saveSession`; demo-credentials hint (`emilys` / `emilyspass`); link to Register; keyboard handling (`KeyboardAvoidingView`/scroll).
+- **Scope:** In the `auth-api.ts` `login` `queryFn`, call `saveSession(result.session)` at the marked extension point. If it throws `SecureStorageError`, return a safe error and don't sign in, so tokens never reach Redux. Then build `(auth)/login.tsx` + `features/auth/components/login-form.tsx`; inline errors; loading state on button; API error banner; `signedIn` action stores user and calls `saveSession`; demo-credentials hint (`emilys` / `emilyspass`); link to Register; keyboard handling (`KeyboardAvoidingView`/scroll).
 - **Acceptance criteria:** Valid demo login lands on Home tabs; wrong password shows a friendly error; empty fields show validation errors; password never stored; standard checks pass.
 - **Checks:** standard checks; RNTL test for "shows validation errors on empty submit" if feasible.
 - **Manual verification:** Log in with `emilys`/`emilyspass` → Home. Try a wrong password → error message. Submit empty → field errors.
@@ -755,7 +813,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Objective:** When online at startup, validate the token with `/auth/me`; on 401 try `/auth/refresh`; if that fails, sign out.
 - **Why:** DummyJSON tokens expire (default 60 min); keeps the session realistic without breaking offline use.
 - **Prerequisites:** T16 (and ideally T30 for connectivity; if T30 isn't done, attempt only and treat network errors as "keep session")
-- **Scope:** Validation logic in `features/auth`; refresh writes new tokens to SecureStore; network errors/timeouts never sign the user out.
+- **Scope:** Add a `refreshSession` endpoint (`POST /auth/refresh`, body `{ refreshToken, expiresInMins }`) to `auth-api.ts` as a **mutation** using the T12 private-`queryFn` pattern: validate with `parseSession`, save to SecureStore inside the `queryFn`, and return only `AuthUser`. Use `getCurrentUser` (already a mutation that takes the access token). Validation logic in `features/auth`; refresh writes new tokens to SecureStore; network errors/timeouts never sign the user out.
 - **Acceptance criteria:** Expired/invalid token → refresh or sign-out; offline launch keeps the session; tests cover the three branches; standard checks pass.
 - **Checks:** standard checks.
 - **Manual verification:** Hard to reproduce expiry manually — rely on tests; optionally log in with `expiresInMins: 1` in a temporary local run (revert after).
