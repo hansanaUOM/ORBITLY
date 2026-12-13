@@ -44,7 +44,7 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Space-themed design tokens (colours, spacing, radii, typography), dark by default | Implemented |
 | Feather icons via a shared `Icon` component | Implemented |
 | Reusable accessible controls: `Button`, `IconButton`, `TextField` (not yet used by a screen) | Implemented |
-| Reusable layout components: screen container, cards, loading/error/empty states | Planned |
+| Reusable layout components: `Screen` (safe area, tablet max width), `Card`, `LoadingState`/`ErrorState`/`EmptyState` (not yet used by a screen) | Implemented |
 | Bonus: Reanimated interaction (or dark-mode toggle) | Planned (optional) |
 
 ## Offline-first (mandatory feature)
@@ -123,7 +123,7 @@ Current:
 src/
   app/            _layout.tsx (root Stack), index.tsx (minimal Orbitly home screen)
   components/     themed-text.tsx, themed-view.tsx
-    ui/           icon.tsx, button.tsx, icon-button.tsx, text-field.tsx (+ __tests__/)
+    ui/           icon, button, icon-button, text-field, screen, card, state-views (+ __tests__/)
   constants/      theme.ts (Orbitly design tokens)
   hooks/          use-theme.ts, use-color-scheme(.web).ts
   utils/          format-date.ts (+ __tests__/)
@@ -179,6 +179,7 @@ All styling comes from `src/constants/theme.ts`:
 - **`TouchTarget = 48`** for minimum touch-target size.
 - `ThemedText` and `ThemedView` apply these tokens. The app is always dark, regardless of the phone's setting.
 - **Controls:** `Button` (primary, secondary and ghost; loading and disabled states), `IconButton` and `TextField` (label, error message, password toggle). They enforce 48 dp touch targets, screen-reader labels and input outlines of at least 3:1 contrast.
+- **Layout and states:** `Screen` handles safe areas and keeps content at a readable width on tablets. `Card` is the shared surface. `LoadingState`, `ErrorState` (with Retry) and `EmptyState` give every screen consistent loading, error and empty UI.
 - **Icons:** all icons are rendered by one component, `src/components/ui/icon.tsx` (`<Icon name="star" color="accent" />`). Feather glyph names are type-checked and colours come from the palette. Using `@react-native-vector-icons/feather` (Expo's recommended replacement for the deprecated `@expo/vector-icons`) through a single component means the icon package can be swapped in one place.
 
 ### Local persistence (planned)
@@ -251,6 +252,7 @@ npx jest src/utils            # run tests in one folder
 - `src/components/__tests__/themed-components-test.tsx`: the theme palettes and the `ThemedText`/`ThemedView` components
 - `src/components/ui/__tests__/icon-test.tsx`: the `Icon` component (glyph, default and custom size/colour, accessibility), plus a compile-time check that rejects invalid icon names
 - `src/components/ui/__tests__/button-test.tsx`, `icon-button-test.tsx`, `text-field-test.tsx`: press handling, disabled/loading states, 48 dp touch targets, variant colours, focus/error outlines, password visibility toggle and screen-reader labels
+- `src/components/ui/__tests__/screen-test.tsx`, `card-test.tsx`, `state-views-test.tsx`: safe-area edges, tablet max width and centring, scrollable layout, card surface styling, loading/error/empty states, Retry and empty-state actions
 
 CSS imports are mapped to an empty stub (`test/style-mock.js`) so components that import the theme can be tested.
 

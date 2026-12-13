@@ -217,8 +217,8 @@ src/
 - **`ThemedView`:** prop `type: 'background' | 'surface' | 'surfaceElevated' | 'overlay'` (default `background`).
 - **Adding a colour:** add it to **both** palettes with a contrast check (≥ 4.5:1 for text, ≥ 3:1 for large text/UI boundaries). The `Palette` type enforces key parity at compile time.
 
-### 3.14 Shared UI controls (T06) — `src/components/ui/`
-Use these instead of raw `Pressable`/`TextInput` in screens.
+### 3.14 Shared UI components (T06–T07) — `src/components/ui/`
+Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loading/error UI in screens.
 - **`Button`**
   - `{ label, onPress, variant?: 'primary'|'secondary'|'ghost', disabled?, loading?, accessibilityHint?, style?, testID? }`
   - `loading` shows a spinner (`${testID}-spinner`) and blocks presses; use it while a request is pending.
@@ -236,8 +236,23 @@ Use these instead of raw `Pressable`/`TextInput` in screens.
   - Interactive elements get `accessibilityRole` + `accessibilityLabel` + `accessibilityState` (`disabled`, `busy`, and later `selected`).
   - Visible labels that duplicate an input's `accessibilityLabel` are hidden from screen readers.
   - Disabled controls use `Opacity.disabled` (WCAG exempts inactive controls from contrast).
+- **`Screen`** (T07)
+  - `{ children, scrollable?, edges?, padded?, contentStyle?, testID? }`
+  - The root of every screen: themed background, safe area (`react-native-safe-area-context`), content max `MaxContentWidth` and centred, `Spacing.three` side padding.
+  - Use `scrollable` for forms and details pages; keep it off for FlatList screens.
+  - Pass `edges` without `'top'` under a header and without `'bottom'` on tab screens.
+- **`Card`** (T07)
+  - `{ children, padded?, style?, testID? }`
+  - Non-interactive surface (`surface` background, `Radius.md`, decorative `border`, `overflow: 'hidden'`). Wrap it in a Pressable for tappable cards.
+- **State views** (T07, `state-views.tsx`). Use these for every loading, error and empty UI, and keep them presentational:
+  - `LoadingState({ message? })`
+  - `ErrorState({ message, onRetry, title?, retryLabel? })`
+  - `EmptyState({ icon, title, message?, action?: { label, onPress } })`
+  - Show `ErrorState` only when there is no data at all (no live data and no cache). When cached data is displayed, use a non-blocking notice instead (T36).
 - **Testing pattern:**
   - Query by role/label (`getByRole('button', { name })`, `getByLabelText`).
+  - `SafeAreaView` renders in Jest without a mock. Its `edges` prop appears in object form (`{ top: 'additive', … }`).
+  - React Native's Jest `ScrollView` mock keeps `contentContainerStyle` as a prop on the `RCTScrollView` host, so assert `StyleSheet.flatten(host.props.contentContainerStyle)`.
   - Assert behaviour with `toBeDisabled`, `toBeBusy`, `toHaveDisplayValue` and `toHaveProp`.
   - The outline of a `TextField` is the input's `.parent` host view.
 - Priority test targets: form validation, normalisers/type guards, favourites reducer, feed-cache "never overwrite on failure" logic, offline banner rendering.

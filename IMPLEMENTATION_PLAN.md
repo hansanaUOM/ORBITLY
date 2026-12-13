@@ -40,7 +40,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | Phase | Tasks | Status |
 |---|---|---|
 | 0 – Preparation | T00 | COMPLETED |
-| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T06 done) |
+| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T07 done) |
 | 2 – Authentication | T10–T17 | NOT STARTED |
 | 3 – API layer | T18–T22 | NOT STARTED |
 | 4 – Main application | T23–T29 | NOT STARTED |
@@ -397,7 +397,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T07 (Screen container + state views). Its prerequisite (T06) is COMPLETED. `ErrorState` should reuse `Button` (e.g. `variant="secondary"`, label "Retry"), and `EmptyState`'s optional action can use `Button`. Use `Icon` for state illustrations.
 
 ## T07 — Screen container and state-view components
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Build `Screen` (safe area + background + max width), `Card` surface, `LoadingState`, `ErrorState` (message + Retry button), `EmptyState` (icon + message + optional action).
 - **Why:** Home, Details and Favourites all need loading/error/empty/retry states.
 - **Prerequisites:** T06
@@ -406,6 +406,38 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Via tests (no screen uses them yet) — say so in the report.
 - **Expected outcome:** Reusable state handling.
+- **Outcome:**
+  - **Verification: tests only**, as specified. No screen uses these components yet, and the Home screen is unchanged.
+  - **`src/components/ui/screen.tsx`:** `Screen({ children, scrollable? = false, edges? = ['top','right','bottom','left'], padded? = true, contentStyle?, testID? })`.
+    - Root: `SafeAreaView` from `react-native-safe-area-context` (~5.11.1, already installed; Expo Router provides the provider; in Expo Go), filled with the `background` token.
+    - Content: `width: '100%'`, `maxWidth: MaxContentWidth`, `alignSelf: 'center'` (centred on tablets), `paddingHorizontal: Spacing.three` when `padded`.
+    - `scrollable` wraps the content in a `ScrollView` (`flexGrow: 1`, `keyboardShouldPersistTaps="handled"` for forms). It defaults to `false` so FlatList screens don't nest lists in a ScrollView.
+    - `edges`: drop `'top'` under a header and `'bottom'` on tab screens.
+  - **`src/components/ui/card.tsx`:** `Card({ children, padded? = true, style?, testID? })`. A plain (non-pressable) `View` with `surface` background, decorative `border` outline (`BorderWidth.default`), `Radius.md`, `overflow: 'hidden'` (images stay inside the corners), and `Spacing.three` padding unless `padded={false}`. Interactive cards (T23) should wrap it in their own Pressable.
+  - **`src/components/ui/state-views.tsx`** (one file: the three views share a private `StateContainer` with centred column, `gap: Spacing.three`, `padding: Spacing.four`, 48 dp illustrative icon):
+    - `LoadingState({ message?, testID? })`: large `ActivityIndicator` in `primary` (testID `${testID}-spinner`) plus optional message (`textSecondary`). The container is a single accessible element with `role="progressbar"`, label = message or "Loading", `busy: true` and a polite live region.
+    - `ErrorState({ message, onRetry, title? = 'Something went wrong', retryLabel? = 'Retry', testID? })`: `alert-triangle` icon (`danger`), heading + message grouped as one `role="alert"` element (polite live region), and a primary `Button` that calls `onRetry`. No retry logic inside.
+    - `EmptyState({ icon: IconName, title, message?, action?: { label, onPress }, testID? })`: muted icon, heading, optional message, and an optional `secondary` `Button` (none rendered without `action`).
+  - **Tokens used:** `Colors` via `useTheme` (`background`, `surface`, `border`, `primary`, `danger`, `textMuted`, `textSecondary`, `text`), `Spacing`, `Radius.md`, `BorderWidth.default`, `MaxContentWidth`, `Typography` (via `ThemedText` `heading`/`body`). No new tokens, no colour literals.
+  - **Tests (18 new; real `Button`/`Icon`/`SafeAreaView`, no mocks):**
+    - `screen-test.tsx` (6): children + background; max width/centring/padding; `padded={false}` + `contentStyle`; scrollable = `RCTScrollView` with the same limits + `keyboardShouldPersistTaps`; not scrollable by default; default/custom safe-area edges.
+    - `card-test.tsx` (3): children + surface/outline/radius/padding; `padded={false}` + layout style; not interactive.
+    - `state-views-test.tsx` (9): Loading — progressbar/busy/label + spinner size/colour; message as visible text and accessible name. Error — title/message/Retry/danger icon; alert role; Retry calls `onRetry` exactly once; custom title/label. Empty — icon/title/message; no button without action; action rendered and called.
+  - **Jest discoveries:**
+    - (a) The real `SafeAreaView` renders without `react-native-safe-area-context/jest/mock` and reports `edges` in object form (`{ top: 'additive', right: 'off', … }`).
+    - (b) React Native's Jest `ScrollView` mock keeps `contentContainerStyle` as a prop on the `RCTScrollView` host instead of styling the inner view, so tests assert `StyleSheet.flatten(scrollView.props.contentContainerStyle)`.
+    - (c) The first cold run of a suite that renders `ScrollView` can exceed Jest's 5 s default timeout while Babel transforms it. It passed on warm runs and in the full suite; if it recurs in CI, raise `testTimeout`.
+  - **Mutation check:** replacing the Retry handler and the empty-state action with no-ops made 3 tests fail. The file was restored byte-identical (`cmp`).
+  - **Files created:** `src/components/ui/screen.tsx`, `card.tsx`, `state-views.tsx`, `__tests__/screen-test.tsx`, `__tests__/card-test.tsx`, `__tests__/state-views-test.tsx`. **Modified:** `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** none. **Dependencies:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 9 suites, **69/69 passed** (51 previous + 18 new)
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo export --platform android` → exit 0. The bundle hash is identical to T06 because no route imports the new components yet, so this only proves the app still builds.
+    - `npx expo-doctor` → 20/20
+  - **Not verified:** on-device rendering (safe-area insets on notched phones, tablet centring). This becomes checkable once screens use `Screen` (T09/T13).
+  - **Manual verification (Expo Go):** run `npx expo start --clear`. The Home screen should be **unchanged** (star, Orbitly, tagline). There is nothing new on screen in this task.
+  - **Next task:** T08 (Redux store foundation). Its prerequisite (T03) is COMPLETED.
 
 ## T08 — Redux Toolkit store foundation
 - **Status:** NOT STARTED
