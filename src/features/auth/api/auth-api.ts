@@ -1,6 +1,7 @@
 import type { FetchArgs, FetchBaseQueryError } from '@reduxjs/toolkit/query';
 
-import { parseAuthUser, parseSession } from '@/features/auth/auth-parsers';
+import { isNonEmptyString, isRecord, parseAuthUser, parseSession } from '@/features/auth/auth-parsers';
+import { saveSession } from '@/features/auth/session-storage';
 import type { AuthUser, Session } from '@/features/auth/types';
 import type { RegistrationValues } from '@/features/auth/validation';
 import { baseApi } from '@/services/api/base-api';
@@ -44,12 +45,35 @@ export const AuthErrorMessages = {
   network: 'Network request failed. Check your connection and try again.',
   timeout: 'The request timed out. Please try again.',
   invalidResponse: 'Unexpected response from the server. Please try again.',
+  sessionNotSaved: "Signed in, but your session couldn't be saved on this device. Please try again.",
 } as const;
 
 const INVALID_RESPONSE_ERROR: FetchBaseQueryError = {
   status: 'CUSTOM_ERROR',
   error: AuthErrorMessages.invalidResponse,
 };
+
+const SESSION_NOT_SAVED_ERROR: FetchBaseQueryError = {
+  status: 'CUSTOM_ERROR',
+  error: AuthErrorMessages.sessionNotSaved,
+};
+
+/**
+ * Extracts the safe, user-facing message from an auth mutation error (an `unwrap()` rejection).
+ * Auth endpoints only ever produce `{ data: { message } }` or `{ error }` with safe text (see
+ * `toSafeError`); anything else falls back to `fallback`.
+ */
+export function getAuthErrorMessage(error: unknown, fallback: string = AuthErrorMessages.signInFailed): string {
+  if (isRecord(error)) {
+    if (isRecord(error.data) && isNonEmptyString(error.data.message)) {
+      return error.data.message;
+    }
+    if (typeof error.status === 'string' && isNonEmptyString(error.error)) {
+      return error.error;
+    }
+  }
+  return fallback;
+}
 
 /**
  * Replaces a raw RTK Query error with a safe one: the HTTP status is kept (T19 maps statuses to
@@ -112,8 +136,14 @@ export const authApi = baseApi.injectEndpoints({
         if ('error' in result) {
           return { error: result.error };
         }
-        // Extension point for T13: persist `result.session` (saveSession) here, before returning,
-        // so the tokens go straight to SecureStore and never into Redux.
+        // The tokens go straight to SecureStore here and never leave this function. A successful
+        // HTTP login is not a successful app login until the session is saved: if saving fails
+        // (SecureStorageError), the mutation fails and the user stays signed out.
+        try {
+          await saveSession(result.session);
+        } catch {
+          return { error: SESSION_NOT_SAVED_ERROR };
+        }
         return { data: result.session.user };
       },
     }),

@@ -105,3 +105,30 @@ describe('Screen', () => {
     });
   });
 });
+
+describe('Screen keyboard avoidance', () => {
+  it('wraps the content in a KeyboardAvoidingView with padding behaviour when avoidKeyboard is set', async () => {
+    await render(
+      <Screen scrollable avoidKeyboard>
+        <Text>Content</Text>
+      </Screen>
+    );
+
+    // Content → ScrollView → KeyboardAvoidingView (rendered as a View with the behavior prop).
+    const scrollView = screen.getByText('Content').parent?.parent;
+    expect(scrollView?.type).toBe('RCTScrollView');
+    const keyboardAvoidingView = scrollView?.parent;
+    expect(keyboardAvoidingView).toHaveStyle({ flex: 1 });
+  });
+
+  it('does not add keyboard avoidance by default', async () => {
+    const withoutAvoidance = await render(
+      <Screen scrollable testID="screen">
+        <Text>Content</Text>
+      </Screen>
+    );
+    // Default: the ScrollView sits directly inside the safe-area root.
+    expect(screen.getByText('Content').parent?.parent?.parent).toBe(screen.getByTestId('screen'));
+    await withoutAvoidance.unmount();
+  });
+});

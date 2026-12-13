@@ -1,7 +1,24 @@
-import { AuthErrorMessages, authApi, SESSION_EXPIRES_IN_MINS } from '@/features/auth/api/auth-api';
+import * as SecureStore from 'expo-secure-store';
+
+import {
+  AuthErrorMessages,
+  authApi,
+  getAuthErrorMessage,
+  SESSION_EXPIRES_IN_MINS,
+} from '@/features/auth/api/auth-api';
+import { SESSION_STORAGE_KEY } from '@/features/auth/session-storage';
 import type { AuthUser } from '@/features/auth/types';
 import { baseApi } from '@/services/api/base-api';
 import { setupStore as setupAppStore, type AppStore } from '@/store';
+import { resetSecureStoreMock, type SecureStoreMock } from '@/test-utils/secure-store-mock';
+
+// Since T13 the login endpoint saves the session to SecureStore; use the in-memory stand-in.
+jest.mock('expo-secure-store', () =>
+  jest
+    .requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock')
+    .createSecureStoreMock()
+);
+const secureStore = SecureStore as unknown as SecureStoreMock;
 
 // Fixtures mirror real DummyJSON responses (checked live on 2026-12-13); tokens are fake.
 const ACCESS_TOKEN = 'eyJhbGciOi.access-token-payload.sig';
@@ -74,6 +91,7 @@ const lastRequest = () => fetchSpy.mock.calls[fetchSpy.mock.calls.length - 1][0]
 const stateText = (store: AppStore) => JSON.stringify(store.getState());
 
 beforeEach(() => {
+  resetSecureStoreMock(secureStore);
   fetchSpy = jest.spyOn(globalThis, 'fetch');
   consoleSpies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
     jest.spyOn(console, method).mockImplementation(() => undefined)
@@ -199,6 +217,90 @@ describe('login', () => {
     const result = await store.dispatch(authApi.endpoints.login.initiate({ username: 'emilys', password: PASSWORD }));
 
     expect(result.error).toEqual({ status: 'FETCH_ERROR', error: AuthErrorMessages.network });
+  });
+});
+
+describe('login session persistence (T13)', () => {
+  it('saves the full session to SecureStore before the mutation resolves', async () => {
+    fetchSpy.mockResolvedValue(jsonResponse(loginResponse));
+    let finishSave: () => void = () => undefined;
+    secureStore.setItemAsync.mockImplementationOnce(
+      (key, value) =>
+        new Promise<void>((resolve) => {
+          finishSave = () => {
+            secureStore.__entries.set(key, value);
+            resolve();
+          };
+        })
+    );
+    const store = setupStore();
+
+    let settled = false;
+    const pending = store.dispatch(authApi.endpoints.login.initiate({ username: 'emilys', password: PASSWORD }));
+    void pending.then(() => {
+      settled = true;
+    });
+
+    // Wait until the save has started, then confirm the mutation is still waiting for it.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(secureStore.setItemAsync).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(false);
+
+    finishSave();
+    const result = await pending;
+
+    expect(result.data).toEqual(expectedUser);
+    const stored = JSON.parse(secureStore.__entries.get(SESSION_STORAGE_KEY) ?? 'null');
+    expect(stored).toEqual({ accessToken: ACCESS_TOKEN, refreshToken: REFRESH_TOKEN, user: expectedUser });
+  });
+
+  it('stores tokens and profile only — no password and no gender — in SecureStore', async () => {
+    fetchSpy.mockResolvedValue(jsonResponse(loginResponse));
+    const store = setupStore();
+
+    await store.dispatch(authApi.endpoints.login.initiate({ username: 'emilys', password: PASSWORD }));
+
+    const written = secureStore.setItemAsync.mock.calls[0][1];
+    expect(secureStore.setItemAsync.mock.calls[0][0]).toBe('orbitly.session');
+    expect(written).not.toContain('emilys pass');
+    expect(written).not.toContain('password');
+    expect(written).not.toContain('gender');
+  });
+
+  it('fails the login (no user, no tokens in state) when the session cannot be saved', async () => {
+    fetchSpy.mockResolvedValue(jsonResponse(loginResponse));
+    secureStore.setItemAsync.mockRejectedValueOnce(new Error('Keychain unavailable'));
+    const store = setupStore();
+
+    const result = await store.dispatch(authApi.endpoints.login.initiate({ username: 'emilys', password: PASSWORD }));
+
+    expect(result.data).toBeUndefined();
+    expect(result.error).toEqual({ status: 'CUSTOM_ERROR', error: AuthErrorMessages.sessionNotSaved });
+    expect(secureStore.__entries.size).toBe(0);
+    const state = stateText(store);
+    expect(state).not.toContain(ACCESS_TOKEN);
+    expect(state).not.toContain('Keychain');
+  });
+
+  it('does not touch SecureStore when the credentials are rejected', async () => {
+    fetchSpy.mockResolvedValue(jsonResponse({ message: 'Invalid credentials' }, 400));
+    const store = setupStore();
+
+    await store.dispatch(authApi.endpoints.login.initiate({ username: 'emilys', password: 'wrong' }));
+
+    expect(secureStore.setItemAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('getAuthErrorMessage', () => {
+  it.each([
+    ['an HTTP error with a safe message', { status: 400, data: { message: 'Incorrect username or password.' } }, 'Incorrect username or password.'],
+    ['a network error', { status: 'FETCH_ERROR', error: AuthErrorMessages.network }, AuthErrorMessages.network],
+    ['an HTTP error without a message', { status: 500, data: 'raw body' }, 'Fallback.'],
+    ['an unknown value', new Error('boom'), 'Fallback.'],
+    ['undefined', undefined, 'Fallback.'],
+  ])('returns the right text for %s', (_label, error, expected) => {
+    expect(getAuthErrorMessage(error, 'Fallback.')).toBe(expected);
   });
 });
 

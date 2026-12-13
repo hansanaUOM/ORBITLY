@@ -32,7 +32,7 @@ The developer (student) is responsible for:
 
 | # | Date | Task | AI output | Change made | Reason |
 |---|---|---|---|---|---|
-| — | — | — | *No corrections recorded yet.* | — | — |
+| 1 | 2026-12-13 | T12 (recorded in T13) | The AI-generated T12 task prompt (prepared with ChatGPT) asked for the "get current user" endpoint (`GET /auth/me`) to take the **access token as its argument**, with an example hook `useGetCurrentUserQuery`, i.e. an RTK Query **query**. | Claude Code implemented `getCurrentUser` as an RTK Query **mutation** (`useGetCurrentUserMutation`) and documented why. The developer reviewed the explanation and approved recording it here. | RTK Query stores a query's arguments in Redux state (`originalArgs`) and in its cache key, so a query taking the access token would have kept the token in Redux. That breaks the project's rule that tokens live only in SecureStore. Claude confirmed this in RTK's source (`buildSlice.ts`): mutations don't store their arguments in state. Tests now check that the Redux state contains no token after the call. |
 
 ### Notes from verification during planning (T00)
 
@@ -51,3 +51,5 @@ Add entries below as development progresses (prompt summary → AI output → re
 | 2026-12-13 | T00 | Claude Code inspected the Expo starter repository and created the project documentation and implementation plan. Pending review by the developer. |
 | 2026-12-13 | T01 | Claude Code configured ESLint via `npx expo lint` and added a `typecheck` script. Reviewed and committed by the developer. |
 | 2026-12-13 | T02 | Claude Code set up Jest and RNTL. **AI self-correction (not yet a human correction):** the install command Claude itself had written into the T00 docs (`npx expo install … -- --dev`) put the test packages into `dependencies` when run from Git Bash. Claude noticed this in `package.json`, moved them to `devDependencies`, and updated `CLAUDE.md`. It also found that the plan had missed a required package (`test-renderer`, needed by RNTL v14) and a required tsconfig change (TypeScript 6 needs `"types": ["jest"]`). |
+| 2026-12-13 | T12 | Claude Code implemented the DummyJSON auth endpoints. It identified that the prompt's suggested token-argument *query* would store the token in Redux and used a mutation instead (correction #1 above). |
+| 2026-12-13 | T13 | Claude Code built the Login screen and sign-in flow. The session is saved to SecureStore inside the login request before sign-in completes. Claude also checked the prompt's DevTools concern: the password **does** appear in dispatched action metadata, though not in state, so a DevTools action sanitizer was added. |

@@ -35,7 +35,8 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Navigation: separate auth flow, bottom tabs (Home, Favourites, Profile), Home → Details stack with typed route params | Implemented (screens are placeholders) |
 | Login/registration form validation rules (pure, tested; forms not built yet) | Implemented |
 | DummyJSON auth API layer: login, simulated registration, current user (RTK Query; tokens kept out of Redux) | Implemented (not yet used by a screen) |
-| Registration & login screens (DummyJSON) | Planned |
+| Login screen: validation, DummyJSON sign-in, session saved to SecureStore before entering the app, friendly errors, demo-account hint | Implemented |
+| Registration screen (simulated DummyJSON registration) | Planned |
 | Secure session storage service (Keychain / Keystore via `expo-secure-store`; not yet used by login) | Implemented |
 | Session restore on launch, logout | Planned |
 | Home: spaceflight news cards + NASA Astronomy Picture of the Day | Planned |
@@ -177,9 +178,21 @@ src/app/_layout.tsx            Redux Provider + theme + auth guard (Stack.Protec
 - **App flow:** bottom tabs **Home · Favourites · Profile** with Feather icons.
 - **Details:** `/discovery/[id]` sits on top of the tabs and receives only an `id`, such as `news-41418`. The route and its `id` parameter are type-checked through Expo Router's typed routes.
 
-### Authentication (planned)
+### Authentication
 
-- Login with DummyJSON `POST /auth/login`. The user's name is shown on Home and on the Profile tab.
+**Sign-in (implemented, T13):**
+
+1. The Login form validates the fields and shows errors inline.
+2. It calls DummyJSON `POST /auth/login`, sending the password exactly as typed.
+3. Inside the request handler, the session (tokens plus profile) is saved to SecureStore. Only after that succeeds is the user's profile returned, and `signedIn(user)` switches the app to the Home tabs.
+4. If the session can't be saved, sign-in fails with a friendly message. The app never enters the signed-in area without a stored session.
+5. Tokens never reach Redux. The password is cleared from the form after every attempt. Redux DevTools is configured to redact login, registration and current-user request arguments.
+
+Demo account: `emilys` / `emilyspass`.
+
+**Planned:**
+
+- The user's name is shown on Home and on the Profile tab.
 - **Registration is simulated:** DummyJSON's `POST /users/add` returns a new user but does not save it (we checked that a newly added user can't log in). After registering, the user is sent back to Login with an explanation and the demo account details (`emilys` / `emilyspass`).
 - Access/refresh tokens and a minimal profile are stored **only** in `expo-secure-store` (iOS Keychain / Android Keystore). Tokens are never stored in AsyncStorage. Logout deletes the stored session.
 
@@ -287,6 +300,9 @@ npx jest src/utils            # run tests in one folder
 - `src/components/ui/__tests__/screen-test.tsx`, `card-test.tsx`, `state-views-test.tsx`: safe-area edges, tablet max width and centring, scrollable layout, card surface styling, loading/error/empty states, Retry and empty-state actions
 - `src/store/__tests__/store-test.ts`, `hooks-test.tsx`: store initialisation, isolated stores, RTK Query middleware and caching (with a stubbed `fetch`), error handling, and typed hooks inside the Redux `Provider`
 - `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
+- `src/features/auth/components/__tests__/login-form-test.tsx`: Login form. Covers inline validation (empty submit), exact credentials sent, the session saved before sign-in, the loading state, friendly errors (wrong password, network, SecureStore failure), the password cleared after each attempt, and no logging
+- `src/__tests__/login-flow-test.tsx`: end-to-end sign-in through the real routes, ending on the Home tabs
+- `src/store/__tests__/devtools-test.ts`: the DevTools sanitizer redacts passwords and tokens from real login actions
 - `src/features/auth/api/__tests__/auth-api-test.ts`: DummyJSON login, registration and current-user endpoints with a stubbed `fetch`. Covers request URLs, bodies and headers, conversion to a safe profile, Redux state containing no tokens or passwords, invalid responses, and safe error messages
 - `src/features/auth/__tests__/session-storage-test.ts`: secure session storage. Covers the save/load round trip, corrupt or invalid data being deleted, missing or invalid tokens and user fields, no password stored, native storage failures reported rather than treated as "signed out", and no logging
 - `src/features/auth/__tests__/validation-test.ts`: Login and Registration form validation. Covers required fields, whitespace-only input, username length 3–30, email format, password minimum (registration only), confirmation match, no password trimming, and no input mutation

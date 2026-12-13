@@ -768,7 +768,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T13 (Login screen and sign-in flow). Prerequisites T09, T11 and T12 are COMPLETED.
 
 ## T13 — Login screen and sign-in flow
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13) — automated checks pass; manual Expo Go verification by the user pending
 - **Objective:** Working Login screen → validated → DummyJSON login → session saved → Home.
 - **Prerequisites:** T09, T11, T12
 - **Scope:** In the `auth-api.ts` `login` `queryFn`, call `saveSession(result.session)` at the marked extension point. If it throws `SecureStorageError`, return a safe error and don't sign in, so tokens never reach Redux. Then build `(auth)/login.tsx` + `features/auth/components/login-form.tsx`; inline errors; loading state on button; API error banner; `signedIn` action stores user and calls `saveSession`; demo-credentials hint (`emilys` / `emilyspass`); link to Register; keyboard handling (`KeyboardAvoidingView`/scroll).
@@ -776,6 +776,76 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks; RNTL test for "shows validation errors on empty submit" if feasible.
 - **Manual verification:** Log in with `emilys`/`emilyspass` → Home. Try a wrong password → error message. Submit empty → field errors.
 - **Expected outcome:** First end-to-end user flow.
+- **Outcome:**
+  - **Sign-in sequence (as implemented):**
+    1. `LoginForm` local state holds `username`/`password`.
+    2. Submit → `validateLogin` (T10). On errors, show them inline on the `TextField`s and stop (no API call, no banner).
+    3. `login({ username: username.trim(), password }).unwrap()`. The password is sent exactly as typed.
+    4. Inside the `login` `queryFn` (`auth-api.ts`): `POST /auth/login` → `parseSession(flat)` → **`await saveSession(session)`**.
+       - If the save throws (`SecureStorageError`), the mutation fails with `{ status: 'CUSTOM_ERROR', error: AuthErrorMessages.sessionNotSaved }`.
+       - Only after a successful save does it return `{ data: session.user }`. Tokens never leave the `queryFn`.
+    5. The component receives the `AuthUser` and dispatches `signedIn(user)`. The root `Stack.Protected` guard switches to `(app)/(tabs)` automatically (no `router` call, no params).
+    6. `finally` → `setPassword('')` after every attempt (success or failure). Any error → `FormErrorBanner` with `getAuthErrorMessage(error)` (safe text only).
+  - **`auth-api.ts` changes:** `saveSession` integration at the T12 extension point; `AuthErrorMessages.sessionNotSaved`; exported `getAuthErrorMessage(error, fallback)`, which reads only the safe `data.message` / `error` produced by `toSafeError`.
+  - **`src/features/auth/components/login-form.tsx` (new):**
+    - Demo-account `Card` hint (`emilys` / `emilyspass`; never pre-filled or stored).
+    - Username `TextField`: `autoCapitalize="none"`, `autoComplete="username"`.
+    - Password `TextField`: `secure` (hidden by default, show/hide toggle), `autoComplete="current-password"`, return key submits.
+    - Editing a field clears that field's error and the API banner.
+    - While loading, the fields are read-only and the `Button` shows `loading`, so it's busy and disabled (no duplicate submits; the handler also returns early when `isLoading`).
+    - The press handler is `() => void onSubmit()`, see the testing note below.
+  - **`src/features/auth/components/form-error-banner.tsx` (new):** a `role="alert"` banner (`alert-circle` icon, `danger` text on `surface`, 6.24:1), reusable by T14.
+  - **`src/app/(auth)/login.tsx`:** brand header + "Sign in" heading + `LoginForm` + "New to Orbitly?" / "Create an account" (`router.push('/register')`, no params). It uses `<Screen scrollable avoidKeyboard>`.
+  - **Keyboard:** new optional `Screen` prop `avoidKeyboard` wraps the content in `KeyboardAvoidingView behavior="padding"` (Expo SDK 58 keyboard guide: set a behaviour on both platforms because Android is edge-to-edge and the window no longer resizes; `padding` usually works best). There is no `keyboardVerticalOffset` (Login has no header). It is combined with the existing ScrollView (`keyboardShouldPersistTaps="handled"`), so there are no nested scroll views. `react-native-keyboard-controller` (Expo's richer option) needs a development build, so it wasn't used. Default is `false`; existing screens are unchanged.
+  - **DevTools finding and mitigation:**
+    - **Redux state:** contains no password or token (T12 tests + new tests).
+    - **Dispatched actions:** a real login dispatch was recorded in a test. The pending/fulfilled thunk actions **do contain the password in `meta.arg.originalArgs`**.
+    - **DevTools/logging visibility:** RTK's `configureStore` only connects to DevTools if a Redux DevTools extension is attached (none is installed in Orbitly), and there's no logging middleware.
+    - **Mitigation:** `devTools: { actionSanitizer: redactSensitiveActionArgs }` (`src/store/devtools.ts`) returns a copy with `meta.arg.originalArgs = '[redacted]'` for the endpoints in `SENSITIVE_ENDPOINTS` (`login`, `registerUser`, `getCurrentUser`). Reducers and middleware still receive the original action; other actions pass through unchanged (same object).
+    - **Remaining limitation:** any custom middleware added in future would see the raw action. Never add logging middleware.
+  - **Testing notes (new conventions):**
+    - (a) RNTL 14's `fireEvent.press` awaits the handler's returned promise. Awaiting a press whose async handler waits on a held network response hangs, and overlapping `act()` scopes caused "not wrapped in act" warnings that leaked into later tests. Fix: async submit handlers are wrapped as `() => void onSubmit()`, and tests fire the press then `waitFor`/`findBy*` the outcome. The `console` "never called" checks also catch act warnings.
+    - (b) `renderRouter` calls `jest.useFakeTimers()`, so `afterEach` in router tests must not await a real `setTimeout`. Use `jest.clearAllTimers()`.
+    - (c) Shared test helper `src/test-utils/secure-store-mock.ts` (`createSecureStoreMock`, `resetSecureStoreMock`), used via `jest.mock('expo-secure-store', () => jest.requireActual<…>('@/test-utils/secure-store-mock').createSecureStoreMock())`. App code never imports it.
+  - **Tests (29 new; 202 total):**
+    - `auth-api-test.ts` +9 (explicit SecureStore mock added; existing expectations unchanged):
+      - the mutation stays pending until the SecureStore save resolves, then stores `{ accessToken, refreshToken, user }` under `orbitly.session`
+      - no password/`gender` in SecureStore
+      - a save failure → `sessionNotSaved` error, no data, no tokens in state, nothing stored
+      - rejected credentials → no SecureStore write
+      - `getAuthErrorMessage` (5 cases)
+    - `features/auth/components/__tests__/login-form-test.tsx` (11):
+      - **empty submit shows both inline errors with no API call and no banner**
+      - username length error
+      - editing clears that field's error
+      - demo hint shown, fields not pre-filled, password secure
+      - success: exact body (username trimmed, `' emilyspass '` untouched), SecureStore write **before** `signedIn` (`invocationCallOrder`), `signedIn(user)` dispatched, state `signedIn`
+      - no tokens/password in Redux or SecureStore extras; password field cleared
+      - loading: busy + disabled + read-only fields, a second press is ignored, exactly 1 request
+      - wrong credentials: friendly banner, signed out, no `signedIn`, password cleared, username kept, no SecureStore write
+      - network error message
+      - **SecureStore failure: `sessionNotSaved` banner, no "Keychain" text, no `signedIn`, signed out, no token in state**
+      - editing clears the banner
+      - All with `console.*` never called.
+    - `src/__tests__/login-flow-test.tsx` (2, `renderRouter('./src/app')` with the real store/API/session storage): demo sign-in → `/` with Home/Favourites/Profile tabs, no search params, user in state, session stored; wrong password → stays on `/login` with the friendly message, signed out, password cleared.
+    - `src/store/__tests__/devtools-test.ts` (5): real recorded login actions contain the password while state doesn't (finding); the sanitizer removes the password/token from every real action and keeps `type`; the original action isn't mutated; unrelated actions are returned unchanged; `SENSITIVE_ENDPOINTS` covers all auth endpoints.
+    - `screen-test.tsx` +2: `avoidKeyboard` wraps the ScrollView in a flex-1 KeyboardAvoidingView; there is no wrapper by default.
+  - **Mutation checks** (files restored byte-identical with `cmp`):
+    - skipping `saveSession` → 7 tests failed
+    - returning the user despite a failed save → 2 failed
+    - not clearing the password → 7 failed
+  - **Files created:** `src/features/auth/components/login-form.tsx`, `src/features/auth/components/form-error-banner.tsx`, `src/features/auth/components/__tests__/login-form-test.tsx`, `src/store/devtools.ts`, `src/store/__tests__/devtools-test.ts`, `src/__tests__/login-flow-test.tsx`, `src/test-utils/secure-store-mock.ts`.
+  - **Modified:** `src/app/(auth)/login.tsx`, `src/features/auth/api/auth-api.ts`, `src/features/auth/api/__tests__/auth-api-test.ts`, `src/components/ui/screen.tsx` (`avoidKeyboard`), `src/components/ui/__tests__/screen-test.tsx`, `src/store/index.ts` (devTools sanitizer), `AI_USAGE.md` (correction #1 + log), `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** none. **Dependencies:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 19 suites, **202/202 passed**, in two consecutive runs
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.2 MB)
+    - `npx expo-doctor` → 20/20
+    - Greps: no `console.*` in app code; no AsyncStorage/MMKV; `src/test-utils` not imported by app code
+  - **Not verified by Claude:** the real sign-in in Expo Go (network + device Keychain/Keystore) and the keyboard layout on devices. The user must run the manual steps below.
+  - **Manual verification (Expo Go):** see the T13 completion report: empty submit, wrong password, demo login → tabs, password cleared, keyboard layout.
+  - **Next task:** T14 (Registration screen). Its prerequisite (T13) is COMPLETED. T14 can reuse `FormErrorBanner`, `getAuthErrorMessage`, `<Screen scrollable avoidKeyboard>` and the `() => void onSubmit()` + `waitFor` test pattern.
 
 ## T14 — Registration screen (simulated DummyJSON registration)
 - **Status:** NOT STARTED

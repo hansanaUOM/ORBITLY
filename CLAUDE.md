@@ -237,6 +237,12 @@ src/
 ### 3.11 Testing
 - Jest 30 with the `jest-expo` preset (`npm test` runs once). React Native Testing Library **v14** with its `test-renderer` peer for components (`react-test-renderer` is deprecated with React 19 — do not use it).
 - RNTL v14: `render`, `fireEvent.*`, `act` and `renderHook` are **async**, so always `await` them. Matchers like `toBeOnTheScreen()` work without a setup file. Docs are bundled at `node_modules/@testing-library/react-native/docs/`.
+- **Async press handlers (T13):**
+  - RNTL 14's `fireEvent.press` awaits the handler's returned promise. A press handler that awaits a network call therefore blocks the test, and overlapping `act()` scopes produce "not wrapped in act" warnings.
+  - Wrap async submit handlers as `onPress={() => void onSubmit()}`, which changes nothing at runtime.
+  - In tests, fire the press, then `waitFor(...)` / `findBy*` the outcome.
+- **Router tests use fake timers:** `renderRouter` calls `jest.useFakeTimers()`. In those files, `afterEach` must not `await` a real `setTimeout`; use `jest.clearAllTimers()`.
+- **SecureStore in tests:** use the shared `src/test-utils/secure-store-mock.ts` with `jest.mock('expo-secure-store', () => jest.requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock').createSecureStoreMock())` and `resetSecureStoreMock` in `beforeEach`. Any test that exercises login needs it.
 - **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
 - **Test files must be inside a `__tests__/` folder.** jest-expo only collects `*-test.ts(x)` files there; a `*-test.tsx` file elsewhere is silently ignored (found in T09).
 - Write tests in TypeScript (`*-test.ts` / `*-test.tsx`). ESLint relies on the TypeScript compiler for undefined-name checks, so Jest globals need no imports. A `.js` test would need ESLint Jest globals.
@@ -273,6 +279,13 @@ src/
   - Responses that carry tokens (login, refresh) are handled **inside the `queryFn`**, which is where `saveSession` goes.
   - Raw error bodies are replaced with safe messages (`toSafeError` in `auth-api.ts`), so echoed credentials never reach state.
   - RTK still includes mutation args in the action's `meta.arg`, so never add a logging middleware.
+  - **DevTools sanitizer (T13):** `configureStore({ devTools: { actionSanitizer: redactSensitiveActionArgs } })` (`src/store/devtools.ts`) redacts `meta.arg.originalArgs` for `SENSITIVE_ENDPOINTS` (`login`, `registerUser`, `getCurrentUser`). **Add every new endpoint whose arguments contain secrets** (e.g. T17 `refreshSession`) to `SENSITIVE_ENDPOINTS`; its test checks the list.
+- **Sign-in sequence (T13):**
+  1. Form validation runs (`validateLogin`).
+  2. `login().unwrap()` is called. Inside its `queryFn`, the session is saved with `saveSession` **before** success is returned; a save failure makes the mutation fail with `sessionNotSaved`.
+  3. The component dispatches `signedIn(user)`, and the route guard switches to the app.
+  - Never sign in without a saved session.
+  - Show errors with `getAuthErrorMessage(error, fallback)` in `FormErrorBanner`.
 - **Auth API (T12, `src/features/auth/api/auth-api.ts`):**
   - Hooks `useLoginMutation`, `useRegisterUserMutation` and `useGetCurrentUserMutation`.
   - Errors are `FetchBaseQueryError`: `{ status: number, data: { message } }` or `{ status: 'FETCH_ERROR' | 'TIMEOUT_ERROR' | 'CUSTOM_ERROR', error }`. Show `data.message` or `error` to the user.
@@ -324,7 +337,8 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - Visible labels that duplicate an input's `accessibilityLabel` are hidden from screen readers.
   - Disabled controls use `Opacity.disabled` (WCAG exempts inactive controls from contrast).
 - **`Screen`** (T07)
-  - `{ children, scrollable?, edges?, padded?, contentStyle?, testID? }`
+  - `{ children, scrollable?, edges?, padded?, contentStyle?, avoidKeyboard?, testID? }`
+  - `avoidKeyboard` (T13) wraps the content in `KeyboardAvoidingView behavior="padding"`, per Expo SDK 58 guidance for edge-to-edge Android. Use `scrollable avoidKeyboard` for header-less forms; a screen with a header would also need a `keyboardVerticalOffset`.
   - The root of every screen: themed background, safe area (`react-native-safe-area-context`), content max `MaxContentWidth` and centred, `Spacing.three` side padding.
   - Use `scrollable` for forms and details pages; keep it off for FlatList screens.
   - Pass `edges` without `'top'` under a header and without `'bottom'` on tab screens.
