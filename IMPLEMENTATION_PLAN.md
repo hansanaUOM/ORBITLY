@@ -29,9 +29,9 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 **Statuses:** `NOT STARTED` · `IN PROGRESS` · `COMPLETED` · `BLOCKED`
 
 **Standard checks** (referred to as "standard checks" below):
-- `npx tsc --noEmit` — must exit 0
-- `npm run lint` — 0 errors (available from T01)
-- `npm test -- --watchAll=false` — all pass (available from T02)
+- `npm run typecheck` — must exit 0
+- `npm run lint` — 0 errors
+- `npm test` — all pass (runs once, no watch mode)
 
 ---
 
@@ -40,7 +40,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | Phase | Tasks | Status |
 |---|---|---|
 | 0 – Preparation | T00 | COMPLETED |
-| 1 – Foundation | T01–T09 | NOT STARTED |
+| 1 – Foundation | T01–T09 | COMPLETED |
 | 2 – Authentication | T10–T17 | NOT STARTED |
 | 3 – API layer | T18–T22 | NOT STARTED |
 | 4 – Main application | T23–T29 | NOT STARTED |
@@ -85,7 +85,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 1 — Foundation
 
 ## T01 — ESLint configuration and typecheck script
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Get `npm run lint` and a `typecheck` script working with 0 errors on the current code.
 - **Why:** Assignment requires ESLint passing; AGENTS.md requires lint + typecheck before any task is declared done.
 - **Prerequisites:** T00
@@ -100,9 +100,26 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** `npm run lint`, `npm run typecheck`.
 - **Manual verification:** Run both commands; optionally add an unused variable to a file and see lint flag it, then remove it.
 - **Expected outcome:** Working lint/typecheck commands used by every later task.
+- **Outcome:**
+  - Ran `npx expo lint` (first run). It installed `eslint@^9.0.0` (resolved 9.39.5) and `eslint-config-expo@~58.0.4` as devDependencies and generated a flat-config `eslint.config.js` that extends `eslint-config-expo/flat` with `ignores: ['dist/*']`. This is the SDK 58 recommended setup (https://docs.expo.dev/guides/using-eslint/).
+  - Extended `ignores` to `['dist/*', '.expo/*', '.github/modernize/*']`. `expo lint` already skipped these, but a plain `npx eslint .` (and the editor ESLint extension) linted Expo-generated `.expo/types/router.d.ts` and the gitignored local tooling script `.github/modernize/.runtime/agent-hooks/guardModernizeDelegation.mjs`, which produced 2 `no-unused-vars` warnings in code that isn't ours.
+  - Added `"typecheck": "tsc --noEmit"` to `package.json`. All existing scripts were kept.
+  - The starter template code needed **no lint fixes**: 0 errors and 0 warnings.
+  - `tsconfig.json` is unchanged (`strict: true` kept).
+  - **Files created:** `eslint.config.js`. **Files modified:** `package.json` (2 devDependencies + `typecheck` script), `package-lock.json` (257 added entries; lockfile comparison showed 0 existing packages changed version and 0 removed), `README.md` (lint/typecheck commands, tooling status), `IMPLEMENTATION_PLAN.md`.
+  - **Checks (actual results):**
+    - `npm run lint` → exit 0, no problems reported
+    - `npx eslint .` → exit 0, 0 errors, 0 warnings (before the extra ignores: 22 files, 0 errors, 2 warnings, all in `.github/modernize/`)
+    - `npm run typecheck` → exit 0
+  - **Warnings / limitations:**
+    - npm reports `eslint@9.39.5` as deprecated ("no longer supported"). `eslint@^9.0.0` is the range Expo's `expo lint` installs for SDK 58, so it was kept. Don't upgrade to ESLint 10 unless `eslint-config-expo` supports it.
+    - `npm audit` reports 3 moderate vulnerabilities in `minimatch`, pulled in through `expo` → `@expo/fingerprint`. The only fix offered is `npm audit fix --force`, which would downgrade to `expo@52` (breaking), so it was not applied. This is a dev-tooling dependency of Expo itself; wait for an Expo patch release.
+    - npm prints a "LF will be replaced by CRLF" Git notice for `package.json`/`package-lock.json`. This is a line-ending notice only.
+  - **Manual verification:** run `npm run lint` and `npm run typecheck`; both should finish with no errors. Optionally add `const unused = 1;` inside a component in `src/`, run `npm run lint` to see a warning, then remove it.
+  - **Next task:** T02 (Jest + RNTL). Its prerequisite (T01) is COMPLETED.
 
 ## T02 — Jest and React Native Testing Library setup
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Configure Jest (`jest-expo` preset) + RNTL so later tasks can add tests.
 - **Why:** ≥3 meaningful tests are mandatory; tests must be runnable from the start.
 - **Prerequisites:** T01
@@ -117,9 +134,47 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Run `npm test` and see the suite pass.
 - **Expected outcome:** Test infrastructure ready.
+- **Outcome:**
+  - **Docs checked:** https://docs.expo.dev/develop/unit-testing/, https://docs.expo.dev/versions/v58.0.0/ (no testing entry), RNTL quick-start and v14 migration guide (oss.callstack.com/react-native-testing-library).
+    - Confirmed: `jest-expo` 58 requires Jest 30, and Expo Router testing needs RNTL ≥ 14.
+    - **Differences from the original plan:**
+      - RNTL v14 has a required peer dependency `test-renderer@^1` (the replacement for the deprecated `react-test-renderer`). Expo's page doesn't mention it, so it was installed per RNTL's docs.
+      - In RNTL v14, `render`, `fireEvent`, `act` and `renderHook` are **async** (use `await`).
+      - Matchers such as `toBeOnTheScreen` are available automatically. No setup file is needed.
+  - **Dependencies (all devDependencies):**
+    - `jest` ~30.5.2 → 30.5.2
+    - `jest-expo` ~58.0.16 → 58.0.16
+    - `@types/jest` 30.0.0 (exact, as chosen by `expo install`)
+    - `@testing-library/react-native` ^14.1.1 → 14.1.1
+    - `test-renderer` ^1.3.3 → 1.3.3
+    - `@react-native/jest-preset` 0.88.2 is a required peer of `jest-expo`; npm installed it automatically (lockfile only), and it matches `react-native` 0.88.2.
+    - `react-test-renderer` is **not** installed.
+  - **Install note:** `npx expo install … -- --dev` run from Git Bash did not forward `--dev`, so the packages first landed in `dependencies`. They were moved to `devDependencies` with `npm install --save-dev` using the same version ranges, and `@types/jest` was re-pinned exactly with `--save-exact`. The lockfile comparison against HEAD shows 561 entries added, **0 removed, 0 existing versions changed**. npm marks `jest`, RNTL and `test-renderer` as `devOptional` because `expo-router` declares RNTL as an optional peer; this is expected.
+  - **Jest config (`package.json`):** `"jest": { "preset": "jest-expo" }` and `"test": "jest"`. Jest runs once and exits; it only watches if `--watch`/`--watchAll` is passed. No `transformIgnorePatterns` or other config was needed.
+  - **TypeScript:** added `"types": ["jest"]` to `tsconfig.json`. This is **required** because TypeScript 6 no longer includes `@types/*` packages automatically when `types` isn't set: without it, typecheck failed with `TS2593: Cannot find name 'it'`. `strict`, `paths` and the Expo base config are unchanged.
+  - **ESLint:** no change needed. `eslint-config-expo` turns `no-undef` off for TS files (the TypeScript compiler checks undefined names instead, and now knows the Jest globals). The test file is linted with 0 errors and 0 warnings. Tests must be `.ts`/`.tsx` (project convention); a `.js` test file would need Jest globals added to `eslint.config.js`.
+  - **Utility + test:**
+    - `src/utils/format-date.ts`: `formatDate(value: string | null | undefined): string | null`. It formats ISO dates (`YYYY-MM-DD`, e.g. APOD `date`) and ISO timestamps (e.g. Spaceflight News `published_at`) as `"12 Dec 2026"`. Date-only values are never shifted by the device time zone. Timestamps use the device-local date, and fractional seconds beyond milliseconds are trimmed before parsing so it doesn't depend on the JS engine. Missing, non-ISO or impossible dates return `null`.
+    - `src/utils/__tests__/format-date-test.ts`: 18 test cases.
+  - **RNTL readiness:** checked with a **temporary** test (deleted afterwards): `await render(<Text>…</Text>)` plus `toBeOnTheScreen()` passed.
+    - A temporary test rendering the template `ThemedText` **failed**: `src/constants/theme.ts` imports `@/global.css` (web font variables), and Jest can't parse CSS (`SyntaxError: Unexpected token ':'`). No permanent test needs it yet, so no speculative config was added. This must be handled in **T04** (when `theme.ts` is reworked) or at the latest **T06** (first component test): either drop the web-only CSS import (web isn't a target), or add a `moduleNameMapper` for `\.css$` to a stub.
+  - **Files created:** `src/utils/format-date.ts`, `src/utils/__tests__/format-date-test.ts`.
+  - **Files modified:** `package.json`, `package-lock.json`, `tsconfig.json`, `README.md`, `CLAUDE.md` (§1.1, §3.10, §3.11 testing/tooling conventions), `AI_USAGE.md` (log row), `IMPLEMENTATION_PLAN.md`.
+  - **Checks (actual results):**
+    - `npm test` → exit 0, 1 suite, **18/18 tests passed**
+    - `npm run lint` → exit 0
+    - `npx eslint .` → exit 0
+    - `npm run typecheck` → exit 0 (exit 2 before `types: ["jest"]` was added)
+  - **Warnings / limitations:**
+    - npm prints deprecation warnings for transitive packages (`glob@7/10/13`, `whatwg-encoding`).
+    - `npm audit` now reports 22 moderate vulnerabilities, all in transitive dev/tooling packages. They weren't investigated individually; `npm audit fix --force` would downgrade Expo and must not be used.
+    - Git shows "LF will be replaced by CRLF" notices.
+    - The first `jest` run takes ~14 s (cold Babel cache); later runs take under 1 s.
+  - **Manual verification:** run `npm test` (expect "Tests: 18 passed"), `npm run lint`, `npm run typecheck`. Optionally change one expected string in the test (e.g. `'1 Dec 2026'` → `'2 Dec 2026'`), run `npm test` to see it fail, then revert.
+  - **Next task:** T03 (remove starter template, app identity). Its prerequisite (T01) is COMPLETED. T03 changes `app.json` name/slug, which depends on pending decision **D10**.
 
 ## T03 — Remove starter template content and set app identity
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Remove Expo demo content and rename the app to Orbitly, leaving a minimal running app.
 - **Why:** The template's Explore screen, demo components and assets are not part of Orbitly.
 - **Prerequisites:** T01
@@ -133,9 +188,39 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks; `npx expo-doctor`.
 - **Manual verification:** `npx expo start`, open in Expo Go → see the Orbitly placeholder home, no Explore tab.
 - **Expected outcome:** Clean base to build on.
+- **Outcome:**
+  - **D10 (limited approval):** `app.json` `name` changed from `"ORBITLY"` to `"Orbitly"`. Slug `"ORBITLY"` was **kept** (slug change not approved). Scheme `"orbitly"` unchanged. There are no bundle/package identifiers in `app.json`, and none were added.
+  - `app.json`: splash `backgroundColor` changed from `#208AEF` to `#0B0D17`, and Android `adaptiveIcon.backgroundColor` from `#E6F4FE` to `#0B0D17` (deep-space background; T04 should adopt it as the dark background token). Icon images were not changed. `userInterfaceStyle` was left as `automatic` for T04 to decide.
+  - **Navigation:** `src/app/_layout.tsx` now renders `ThemeProvider` (unchanged logic) around a plain Expo Router `<Stack screenOptions={{ headerShown: false }} />`, replacing the template's `NativeTabs`-based `AppTabs`. The template's `app-tabs.tsx`/`app-tabs.web.tsx` hard-coded the deleted Explore route and `tabIcons/` images, so they were deleted (T09 had already planned to replace them).
+  - **Splash:** removed `SplashScreen.preventAutoHideAsync()` from the root layout, because the only code that hid the splash (`AnimatedSplashOverlay` in `animated-icon.tsx`) was template demo code. Keeping the call would have left the splash screen up forever. The native splash now auto-hides; T15 must reintroduce controlled hiding.
+  - **Home:** `src/app/index.tsx` is now a minimal centred screen with "Orbitly" (`ThemedText type="title"`) and "Explore Beyond the Ordinary." (`themeColor="textSecondary"`), using the existing `Spacing`/`MaxContentWidth` tokens and `SafeAreaView`.
+  - **Deleted, after confirming each was only referenced by other deleted files:**
+    - Route: `src/app/explore.tsx`.
+    - Components: `src/components/hint-row.tsx`, `web-badge.tsx`, `external-link.tsx`, `animated-icon.tsx`, `animated-icon.web.tsx`, `animated-icon.module.css`, `ui/collapsible.tsx`, `app-tabs.tsx`, `app-tabs.web.tsx`.
+    - Images: `assets/images/react-logo.png`, `react-logo@2x.png`, `react-logo@3x.png`, `expo-badge.png`, `expo-badge-white.png`, `expo-logo.png`, `logo-glow.png`, `tutorial-web.png`, `tabIcons/` (6 files).
+    - Script: `scripts/reset-project.js` (+ the `reset-project` npm script). It was not run.
+    - The empty `src/components/ui/` and `scripts/` folders were removed. Files were deleted with `rm`, not `git rm`.
+  - **Preserved:** `src/constants/theme.ts`, `src/global.css`, `use-theme.ts`, `use-color-scheme(.web).ts`, `themed-text.tsx`, `themed-view.tsx`, ESLint/Jest/TS config, and `src/utils/format-date.ts` + test. `theme.ts` still imports `global.css`; that is left for T04.
+  - **Files modified:** `app.json`, `package.json`, `src/app/_layout.tsx`, `src/app/index.tsx`, `CLAUDE.md` (D10, §3.6, §3.12), `README.md` (folder structure, scripts), `IMPLEMENTATION_PLAN.md`. **Files created:** none. **Dependencies:** none added or removed. `expo-device`, `expo-symbols`, `expo-glass-effect` and `@expo/ui` are now unused by app code but were kept (noted in `CLAUDE.md` §3.12 for T40).
+  - **Checks (actual results):**
+    - `npm test` → exit 0, 18/18 passed
+    - `npm run lint` → exit 0
+    - `npx eslint .` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo-doctor` (expo-doctor 1.21.9, fetched by npx) → "20/20 checks passed. No issues detected!"
+    - `npx expo export --platform android --output-dir <scratchpad>` → exit 0: the Android Hermes bundle (2.9 MB) built successfully. The output was written outside the repo.
+    - A grep for references to the deleted names in `.ts/.tsx/.js/.json` (excluding the lockfile) → none.
+  - **Not verified by Claude:** launching on a device or in Expo Go. The user must check this.
+  - **Manual verification:**
+    1. `npx expo start` (use `npx expo start --clear` if Metro shows stale routes), then open in Expo Go.
+    2. The native splash (deep-space colour, still the template splash image) should hide automatically.
+    3. You should then see a single screen with "Orbitly" and "Explore Beyond the Ordinary." centred, with no tab bar and no Explore screen.
+    4. The text follows the device's light/dark mode (the T04 design system isn't applied yet).
+    5. The Expo Go app list / dev menu shows the name "Orbitly".
+  - **Next task:** T04 (design tokens). Its prerequisite (T03) is COMPLETED.
 
 ## T04 — Design tokens (colours, spacing, typography, radii)
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Turn `src/constants/theme.ts` into Orbitly's design system.
 - **Why:** Assignment requires centralised theme colours, spacing and typography.
 - **Prerequisites:** T03
@@ -144,6 +229,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - Keep a light palette with the same keys (for bonus dark-mode toggle).
   - `Spacing`, `Radius`, `Typography` scale (display/title/heading/body/caption/label), `TouchTarget = 48`, `MaxContentWidth`.
   - Update `useTheme`, `ThemedText` (new type variants mapped to typography tokens), `ThemedView`.
+  - **Jest compatibility (found in T02):** `theme.ts` currently imports `@/global.css`, which Jest can't parse, so any component test that imports the theme fails. Either remove the web-only CSS import (and `src/global.css` if unused) or add a `moduleNameMapper` stub for `\.css$`. Choose one, and verify by rendering a themed component in a test.
   - `app.json` `userInterfaceStyle`: decide `"dark"` vs `"automatic"` per D8 and record it.
 - **Expected files:** `src/constants/theme.ts`, `src/hooks/use-theme.ts`, `src/components/themed-text.tsx`, `src/components/themed-view.tsx`, `app.json`.
 - **Technical considerations:** Check colour contrast (WCAG AA for body text). No new dependencies. Custom fonts are optional and out of scope unless approved.
@@ -151,34 +237,167 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Home placeholder renders with the new dark space background and text colours.
 - **Expected outcome:** Single source of truth for styling.
+- **Outcome:**
+  - **D8 approved** (dark default, full light palette kept). `app.json` `userInterfaceStyle` changed from `automatic` to `dark`. `npx expo config --type introspect` confirms iOS `UIUserInterfaceStyle: Dark` and the Android `expo_system_ui_user_interface_style` resource (`expo-system-ui` is installed). Name, slug (`ORBITLY`), scheme and splash config are unchanged.
+  - **`src/constants/theme.ts`** exports:
+    - `Colors.dark` / `Colors.light`, with 14 identical keys checked via `satisfies Record<ColorSchemeName, Palette>`: `background, surface, surfaceElevated, border, text, textSecondary, textMuted, primary, onPrimary, accent, success, warning, danger, overlay`. `onPrimary` was added beyond the requested list, because T06 buttons need a text colour on `primary`.
+    - Types `ColorSchemeName`, `ThemeColors`, `ThemeColor`, `TypographyVariant`, plus `DefaultColorScheme = 'dark'`.
+    - `Spacing`: unchanged keys/values `half 2, one 4, two 8, three 16, four 24, five 32, six 64`; existing consumers unaffected.
+    - `Radius`: `sm 8, md 12, lg 20, full 9999` (pills/circles).
+    - `Typography`: `display 34/41 w700, title 28/34 w700, heading 20/26 w600, body 16/24 w400, caption 13/18 w400, label 14/20 w600`, using system fonts.
+    - `Fonts` (kept as-is; system font families, with web values from `global.css`), `TouchTarget = 48`, `MaxContentWidth = 800` (unchanged).
+    - **Removed:** `BottomTabInset` (no consumers; it only existed for the removed NativeTabs).
+  - **Palettes:**
+    - Dark: background `#0B0D17`, surface `#151A2D`, surfaceElevated `#1F2640`, border `#2E3654`, text `#F4F6FF`, textSecondary `#B6BED8`, textMuted `#8F97B5`, primary `#8C7CFF`, onPrimary `#0B0D17`, accent `#3DD6F5`, success `#34D399`, warning `#FBBF24`, danger `#F87171`, overlay `rgba(11, 13, 23, 0.72)`.
+    - Light: background `#F5F6FB`, surface `#FFFFFF`, surfaceElevated `#ECEFF7`, border `#D3D8E8`, text `#0B0D17`, textSecondary `#3B4360`, textMuted `#5B6380`, primary `#5A45DB`, onPrimary `#FFFFFF`, accent `#0B6F8A`, success `#04775A`, warning `#9A5B04`, danger `#B42323`, overlay `rgba(11, 13, 23, 0.5)`.
+  - **Contrast check:** a node script using the WCAG 2.x relative-luminance formula. Every text and semantic colour is ≥ 4.5:1 on background, surface and surfaceElevated in both palettes:
+    - lowest dark: primary on surfaceElevated 4.57
+    - lowest light: warning on surfaceElevated 4.71
+    - onPrimary on primary: 5.94 (dark) / 6.35 (light)
+    - **Exception:** `border` is 1.63:1 (dark) / 1.32:1 (light). It is decorative only and below the 3:1 non-text minimum, so T06 inputs must not rely on `border` alone.
+  - **`useTheme()`** returns `Colors[DefaultColorScheme]`. It **deliberately ignores the device scheme**: Expo docs say `userInterfaceStyle` applies to native builds (Android needs `expo-system-ui`), and don't state that it applies in Expo Go. The fixed palette guarantees dark everywhere. `src/hooks/use-color-scheme(.ts|.web.ts)` are now unused but were kept for the bonus toggle (T42).
+  - **`ThemedText` API change:**
+    - `type` is now `display | title | heading | body | caption | label` (default `body`), mapped to `Typography`. `themeColor` (default `text`) is kept.
+    - The old variants `default, small, smallBold, subtitle, link, linkPrimary, code` were removed. Their only consumer (Home `type="title"`) was migrated to `type="display"` to keep the large brand title.
+  - **`ThemedView` API change:** `type` is now a `SurfaceColor` (`background | surface | surfaceElevated | overlay`, default `background`). The unused, non-functional `lightColor`/`darkColor` props were removed.
+  - **`src/app/_layout.tsx`:**
+    - The navigation `ThemeProvider` now uses `DarkTheme` with Orbitly's palette (primary, background, card = surface, text, border, notification = danger), independent of the device setting.
+    - Added `<StatusBar style="light" />` (`expo-status-bar`, already installed) so status-bar icons stay readable on the dark background when the phone is in light mode.
+  - **Jest CSS fix:** `package.json` `jest.moduleNameMapper` `{"\\.css$": "<rootDir>/test/style-mock.js"}` → `test/style-mock.js` (`module.exports = {}`). Jest merges this with `jest-expo`'s own mappers and checks project entries first. Metro ignores the Jest config; the Android export still bundles the real `global.css`. Proof: `npx jest --config '{"preset":"jest-expo"}' src/components` still fails with `SyntaxError: Unexpected token ':'`, while the project config passes.
+  - **New test:** `src/components/__tests__/themed-components-test.tsx` (7 tests):
+    - dark default + `#0B0D17`
+    - light/dark key parity
+    - ThemedText default body typography + text colour
+    - ThemedText display + textSecondary
+    - style override
+    - ThemedView renders children on background
+    - ThemedView `type="surface"`
+  - **Files created:** `test/style-mock.js`, `src/components/__tests__/themed-components-test.tsx`.
+  - **Files modified:** `src/constants/theme.ts`, `src/hooks/use-theme.ts`, `src/components/themed-text.tsx`, `src/components/themed-view.tsx`, `src/app/_layout.tsx`, `src/app/index.tsx`, `app.json`, `package.json`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** none. **Dependencies:** none added or removed.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 2 suites, **25/25 passed** (18 format-date + 7 themed components)
+    - `npm run lint` → exit 0
+    - `npx eslint .` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo export --platform android --output-dir <scratchpad>` → exit 0 (Hermes bundle 2.9 MB)
+    - A grep for hex/rgb literals in `src` outside `theme.ts` (excluding tests) → none
+  - **Not verified by Claude:** the appearance in Expo Go (the user must check).
+  - **Manual verification:** run `npx expo start --clear` and open in Expo Go. Expect:
+    - a `#0B0D17` deep-space background
+    - a large bold white "Orbitly" title (34 pt) and a light grey-blue tagline
+    - light status-bar icons
+    - the same dark look with the phone in **light** mode
+    - no crash or blank screen
+  - **Next task:** T05 (Feather icons + `Icon` component). Its prerequisite (T04) is COMPLETED.
 
 ## T05 — Feather icon setup and `Icon` component
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Add Feather icons through one reusable `Icon` component.
 - **Why:** Assignment mandates Feather icons.
 - **Prerequisites:** T04
 - **Scope:**
   - Check Expo SDK 58 icon guide + `@react-native-vector-icons/feather` README. Install via `npx expo install`. Confirm it renders in Expo Go (or note dev-build requirement). If it doesn't work in the current workflow, fall back to `@expo/vector-icons/Feather` and record why in `CLAUDE.md` §3.6.
   - `src/components/ui/icon.tsx`: typed `name` (Feather glyph names), `size`, `color` defaulting to theme tokens.
+  - **Context from T04:**
+    - Colour props should accept a `ThemeColor` key (e.g. `'textSecondary'`) resolved through `useTheme()`, rather than raw hex values.
+    - The `jest-expo` preset maps `react-native-vector-icons(/…)` to `@expo/vector-icons` in Jest. Check how this interacts with the chosen package (`@react-native-vector-icons/feather` uses a different, scoped name, so it isn't affected by that mapper). Add an RNTL render test for `Icon`.
 - **Expected files:** `package.json`, `src/components/ui/icon.tsx`.
 - **Acceptance criteria:** An icon renders on the placeholder Home on a device; `name` is type-checked; standard checks pass.
 - **Checks:** standard checks.
 - **Manual verification:** See a Feather icon (e.g. `star`) on screen in Expo Go.
 - **Expected outcome:** Icons ready for tabs, buttons and cards.
+- **Outcome:**
+  - **Package: `@react-native-vector-icons/feather` 14.0.0** (in `dependencies`; pulls in `@react-native-vector-icons/common` 14.0.0). No fallback was needed and `@expo/vector-icons` was not installed.
+    - Sources: Expo icon guide ("`@expo/vector-icons` will be deprecated and is not recommended"); Expo blog "Moving away from @expo/vector-icons" (new packages "work in all important contexts—Expo Go, dev builds…", integrating with `expo-font`); the package's `SETUP-EXPO.md` (root entry: "Metro bundles it as a JS asset… `expo-font` registers it… No native configuration or config plugin needed — this is the only option that works with Expo Go"; `/static` "does not work with Expo Go").
+    - Peers: `expo-font` (installed ~58.0.12), `react`, `react-native`; the others are optional.
+  - **Config plugin removed:** `npx expo install` auto-added `"@react-native-vector-icons/feather"` to `app.json` `plugins`. Its `app.plugin.js` only adds `Feather.ttf` to iOS `UIAppFonts` for the `/static` entry, and the package README says to add it "if you use static imports". Orbitly uses the root entry, so the entry was removed and `app.json` is back to its T04 state. `npx expo-doctor` passed 20/20 afterwards.
+  - **`src/components/ui/icon.tsx`:** `Icon({ name, size = 24, color = 'text', accessibilityLabel?, testID? })`.
+    - `name: IconName` (= the package's exported `FeatherIconName`, 287 glyphs).
+    - `color: ThemeColor`, resolved through `useTheme()`. No hex values are allowed.
+    - Exports `Icon`, `IconName`, `IconProps`, `DefaultIconSize = 24`.
+    - Decorative by default (hidden from screen readers). Passing `accessibilityLabel` exposes it as `role="image"`.
+    - Renders the package's `Feather` (root import) and is the **only** file that imports the icon package.
+  - **Home:** `<Icon name="star" size={32} color="accent" />` above the "Orbitly" title.
+  - **Tests:** `src/components/ui/__tests__/icon-test.tsx`, 6 tests using the **real package (no mock)**:
+    - correct glyph character + `fontFamily: 'Feather'`
+    - a different name gives a different glyph
+    - default size 24 + `text` colour
+    - explicit size 32 + `primary`
+    - decorative icons are hidden from screen readers
+    - a labelled icon is queryable as `image` "Offline"
+    - plus a compile-time `@ts-expect-error` invalid-name check enforced by `npm run typecheck`
+  - **Jest:** the package resolves and renders under `jest-expo` with **no** `transformIgnorePatterns` change and no mock (the README's Jest steps were not needed). Decorative icons need `{ includeHiddenElements: true }` in RNTL queries.
+  - **Files created:** `src/components/ui/icon.tsx`, `src/components/ui/__tests__/icon-test.tsx`. **Files modified:** `package.json`, `package-lock.json`, `src/app/index.tsx`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. `app.json`: no net change (plugin added by the installer, then removed). **Deleted:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 3 suites, **31/31 passed** (25 previous + 6 new)
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0
+    - Temporary file with `<Icon name="rocket" />` and `color="#ff0000"` → `tsc` errors TS2820 / TS2322 as intended (file deleted; typecheck exit 0 afterwards)
+    - `npx expo export --platform android` → exit 0; the asset list includes `@react-native-vector-icons/feather/fonts/Feather.ttf (56KB)`
+    - `npx expo-doctor` → 20/20 passed
+  - **Not verified by Claude:** rendering in Expo Go. The successful bundle export does **not** prove the font loads at runtime in Expo Go. The user must check.
+  - **Warnings:** `npm audit` still reports 22 moderate issues (unchanged from T02; transitive tooling).
+  - **Manual verification:** run `npx expo start --clear` and open in Expo Go. Expect:
+    - a cyan (`#3DD6F5`) Feather star (32 dp) above "Orbitly"
+    - no "fontFamily 'Feather' is not a system font" / missing-font warning or red screen
+    - the same deep-space screen as T04
+    - If the star shows as an empty box or "?", the font didn't load. Report this; the planned fallback is `@expo/vector-icons/Feather`.
+  - **Next task:** T06 (Button, IconButton, TextField). Its prerequisite (T05) is COMPLETED.
 
 ## T06 — Core interactive UI components
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Build `Button` (primary/secondary/ghost, loading, disabled), `IconButton`, and `TextField` (label, error text, secure entry toggle).
 - **Why:** Reused by auth forms, details and favourites; enforce ≥48dp touch targets once.
 - **Prerequisites:** T05
-- **Scope:** `src/components/ui/button.tsx`, `icon-button.tsx`, `text-field.tsx`; accessibility props; pressed states; use tokens only. One RNTL test (e.g. Button disabled/loading does not fire `onPress`).
+- **Scope:** `src/components/ui/button.tsx`, `icon-button.tsx`, `text-field.tsx`; accessibility props; pressed states; use tokens only. One RNTL test (e.g. Button disabled/loading does not fire `onPress`). RNTL v14: `await render(...)`, `await fireEvent.press(...)`. The CSS import is now handled by the Jest mapper (T04). Use `onPrimary` for text on `primary` buttons. `IconButton` wraps the T05 `Icon` (`name: IconName`, `color: ThemeColor`) inside a ≥ 48 dp `Pressable`. Put `accessibilityLabel` on the Pressable and keep the inner `Icon` decorative (no label). Inputs need a visible boundary of ≥ 3:1: `border` is only 1.63:1, so use e.g. `textMuted` for the input outline or the focus state.
 - **Acceptance criteria:** Components have min height/width 48; RNTL test passes; standard checks pass.
 - **Checks:** standard checks.
 - **Manual verification:** Temporarily visible on the placeholder Home (remove before finishing) **or** verified via test only — state which.
 - **Expected outcome:** Consistent controls for the rest of the app.
+- **Outcome:**
+  - **Verification mode: tests only.** No screen uses the components yet, so the Home screen is unchanged. They become visible in T13 (Login).
+  - **`src/components/ui/button.tsx`:** `Button({ label, onPress, variant?: 'primary' | 'secondary' | 'ghost' = 'primary', disabled?, loading?, accessibilityHint?, style?, testID? })`.
+    - Variants:
+      - primary = `primary` background + `onPrimary` text (5.94:1)
+      - secondary = transparent + `primary` outline/text
+      - ghost = transparent + `primary` text
+    - `Pressable` with `minHeight`/`minWidth` = `TouchTarget`, `Radius.md`, `Typography.label`, `role="button"`, `accessibilityLabel={label}`, `accessibilityState={{ disabled, busy }}`.
+    - **loading**: `ActivityIndicator` (testID `${testID}-spinner`) overlays an invisible label so the width doesn't jump. Presses are blocked (`disabled={disabled || loading}`).
+    - Pressed: primary → `Opacity.pressed`; others → `surfaceElevated` background. Disabled → `Opacity.disabled`.
+    - No size variants (not in the T06 spec).
+  - **`src/components/ui/icon-button.tsx`:** `IconButton({ icon: IconName, accessibilityLabel (required), onPress, color?: ThemeColor = 'text', size?, disabled?, accessibilityHint?, style?, testID? })`.
+    - A ≥ 48×48 `Pressable` (`Radius.full`, `surfaceElevated` when pressed) wrapping the shared decorative `Icon`. The label lives only on the Pressable.
+    - It does not import the icon package.
+  - **`src/components/ui/text-field.tsx`:** `TextField({ label, error?, secure?, containerStyle?, ...TextInputProps })`.
+    - Controlled (`value` + `onChangeText`) or uncontrolled (`defaultValue`); other `TextInput` props pass through. `style`, `secureTextEntry`, `placeholderTextColor` and `accessibilityLabel` are owned by the component.
+    - Outline:
+      - at rest: `textMuted`, 1 dp (6.70:1)
+      - focused: `primary`, 2 dp (5.94:1)
+      - error: `danger`, 2 dp (7.00:1)
+      - The left padding compensates for the thicker outline so the text doesn't shift. The `border` token is **not** used.
+    - `surface` background, `textMuted` placeholder, `primary` cursor/selection.
+    - The visible label is hidden from screen readers. The `TextInput` gets `accessibilityLabel={label}`; the error is exposed via `accessibilityHint` and an `accessibilityLiveRegion="polite"` error `Text`; `accessibilityState.disabled` follows `editable`.
+    - `secure` → `secureTextEntry` plus an `IconButton` (`eye`/`eye-off`, labels "Show {label}"/"Hide {label}").
+  - **New tokens in `theme.ts`:** `Opacity = { pressed: 0.85, disabled: 0.4 }`, `BorderWidth = { default: 1, focused: 2 }`, shared by the three components. No new colours.
+  - **Tests (20 new, real `Icon`, no mocks):**
+    - `button-test.tsx` (7): label/role + press; 48 dp; disabled blocks press + announced; loading = spinner + busy + blocked + invisible label; no spinner when idle; primary colours; secondary/ghost colours.
+    - `icon-button-test.tsx` (5): label on the button + real glyph; inner icon decorative (no `image` role, hidden, coloured); 48 dp with a 16 dp icon; press; disabled blocks press.
+    - `text-field-test.tsx` (8): label + placeholder + 48 dp; controlled value + `onChangeText`; outline at rest/focus/blur; error text + red outline + hint; hint without error; secure toggle hides/shows via accessible buttons; no toggle when not secure; `editable={false}` → disabled.
+  - **Mutation check:** temporarily removing `disabled` from both Pressables made 3 tests fail (Button disabled, Button loading, IconButton disabled). The files were restored byte-identical (`cmp`).
+  - **Files created:** `src/components/ui/button.tsx`, `icon-button.tsx`, `text-field.tsx`, `__tests__/button-test.tsx`, `__tests__/icon-button-test.tsx`, `__tests__/text-field-test.tsx`. **Modified:** `src/constants/theme.ts` (Opacity, BorderWidth), `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** none. **Dependencies:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 6 suites, **51/51 passed** (31 previous + 20 new)
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo export --platform android` → exit 0 (2.9 MB). The new components aren't imported by any route yet, so they aren't in the bundle. The export only proves the app still builds.
+    - `npx expo-doctor` → 20/20
+    - No hex/rgb literals in `src/components/ui` (excluding tests)
+  - **Not verified:** on-device appearance and behaviour (keyboard, focus ring, spinner animation, password toggle on real hardware). This will first be possible in T13.
+  - **Manual verification (Expo Go):** run `npx expo start --clear`. Expect the Home screen **unchanged** from T05 (cyan star, Orbitly, tagline) and no crash. There is nothing new to see on screen in this task.
+  - **Next task:** T07 (Screen container + state views). Its prerequisite (T06) is COMPLETED. `ErrorState` should reuse `Button` (e.g. `variant="secondary"`, label "Retry"), and `EmptyState`'s optional action can use `Button`. Use `Icon` for state illustrations.
 
 ## T07 — Screen container and state-view components
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Build `Screen` (safe area + background + max width), `Card` surface, `LoadingState`, `ErrorState` (message + Retry button), `EmptyState` (icon + message + optional action).
 - **Why:** Home, Details and Favourites all need loading/error/empty/retry states.
 - **Prerequisites:** T06
@@ -187,9 +406,41 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Via tests (no screen uses them yet) — say so in the report.
 - **Expected outcome:** Reusable state handling.
+- **Outcome:**
+  - **Verification: tests only**, as specified. No screen uses these components yet, and the Home screen is unchanged.
+  - **`src/components/ui/screen.tsx`:** `Screen({ children, scrollable? = false, edges? = ['top','right','bottom','left'], padded? = true, contentStyle?, testID? })`.
+    - Root: `SafeAreaView` from `react-native-safe-area-context` (~5.11.1, already installed; Expo Router provides the provider; in Expo Go), filled with the `background` token.
+    - Content: `width: '100%'`, `maxWidth: MaxContentWidth`, `alignSelf: 'center'` (centred on tablets), `paddingHorizontal: Spacing.three` when `padded`.
+    - `scrollable` wraps the content in a `ScrollView` (`flexGrow: 1`, `keyboardShouldPersistTaps="handled"` for forms). It defaults to `false` so FlatList screens don't nest lists in a ScrollView.
+    - `edges`: drop `'top'` under a header and `'bottom'` on tab screens.
+  - **`src/components/ui/card.tsx`:** `Card({ children, padded? = true, style?, testID? })`. A plain (non-pressable) `View` with `surface` background, decorative `border` outline (`BorderWidth.default`), `Radius.md`, `overflow: 'hidden'` (images stay inside the corners), and `Spacing.three` padding unless `padded={false}`. Interactive cards (T23) should wrap it in their own Pressable.
+  - **`src/components/ui/state-views.tsx`** (one file: the three views share a private `StateContainer` with centred column, `gap: Spacing.three`, `padding: Spacing.four`, 48 dp illustrative icon):
+    - `LoadingState({ message?, testID? })`: large `ActivityIndicator` in `primary` (testID `${testID}-spinner`) plus optional message (`textSecondary`). The container is a single accessible element with `role="progressbar"`, label = message or "Loading", `busy: true` and a polite live region.
+    - `ErrorState({ message, onRetry, title? = 'Something went wrong', retryLabel? = 'Retry', testID? })`: `alert-triangle` icon (`danger`), heading + message grouped as one `role="alert"` element (polite live region), and a primary `Button` that calls `onRetry`. No retry logic inside.
+    - `EmptyState({ icon: IconName, title, message?, action?: { label, onPress }, testID? })`: muted icon, heading, optional message, and an optional `secondary` `Button` (none rendered without `action`).
+  - **Tokens used:** `Colors` via `useTheme` (`background`, `surface`, `border`, `primary`, `danger`, `textMuted`, `textSecondary`, `text`), `Spacing`, `Radius.md`, `BorderWidth.default`, `MaxContentWidth`, `Typography` (via `ThemedText` `heading`/`body`). No new tokens, no colour literals.
+  - **Tests (18 new; real `Button`/`Icon`/`SafeAreaView`, no mocks):**
+    - `screen-test.tsx` (6): children + background; max width/centring/padding; `padded={false}` + `contentStyle`; scrollable = `RCTScrollView` with the same limits + `keyboardShouldPersistTaps`; not scrollable by default; default/custom safe-area edges.
+    - `card-test.tsx` (3): children + surface/outline/radius/padding; `padded={false}` + layout style; not interactive.
+    - `state-views-test.tsx` (9): Loading — progressbar/busy/label + spinner size/colour; message as visible text and accessible name. Error — title/message/Retry/danger icon; alert role; Retry calls `onRetry` exactly once; custom title/label. Empty — icon/title/message; no button without action; action rendered and called.
+  - **Jest discoveries:**
+    - (a) The real `SafeAreaView` renders without `react-native-safe-area-context/jest/mock` and reports `edges` in object form (`{ top: 'additive', right: 'off', … }`).
+    - (b) React Native's Jest `ScrollView` mock keeps `contentContainerStyle` as a prop on the `RCTScrollView` host instead of styling the inner view, so tests assert `StyleSheet.flatten(scrollView.props.contentContainerStyle)`.
+    - (c) The first cold run of a suite that renders `ScrollView` can exceed Jest's 5 s default timeout while Babel transforms it. It passed on warm runs and in the full suite; if it recurs in CI, raise `testTimeout`.
+  - **Mutation check:** replacing the Retry handler and the empty-state action with no-ops made 3 tests fail. The file was restored byte-identical (`cmp`).
+  - **Files created:** `src/components/ui/screen.tsx`, `card.tsx`, `state-views.tsx`, `__tests__/screen-test.tsx`, `__tests__/card-test.tsx`, `__tests__/state-views-test.tsx`. **Modified:** `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** none. **Dependencies:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 9 suites, **69/69 passed** (51 previous + 18 new)
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo export --platform android` → exit 0. The bundle hash is identical to T06 because no route imports the new components yet, so this only proves the app still builds.
+    - `npx expo-doctor` → 20/20
+  - **Not verified:** on-device rendering (safe-area insets on notched phones, tablet centring). This becomes checkable once screens use `Screen` (T09/T13).
+  - **Manual verification (Expo Go):** run `npx expo start --clear`. The Home screen should be **unchanged** (star, Orbitly, tagline). There is nothing new on screen in this task.
+  - **Next task:** T08 (Redux store foundation). Its prerequisite (T03) is COMPLETED.
 
 ## T08 — Redux Toolkit store foundation
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Install Redux Toolkit + React Redux, create the store and typed hooks, wrap the app in `Provider`.
 - **Why:** Required state-management approach; needed by auth and API layers.
 - **Prerequisites:** T03
@@ -204,16 +455,53 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** App still launches normally.
 - **Expected outcome:** State layer ready.
+- **Outcome:**
+  - **Installed** (`npx expo install`, both in `dependencies`): `@reduxjs/toolkit` ^2.16.0 → 2.16.0, `react-redux` ^9.3.1 → 9.3.1.
+    - Lockfile vs HEAD: 10 added (`@reduxjs/toolkit`, `react-redux`, `redux` 5.0.1, `redux-thunk`, `reselect`, `immer` 11.2.14, `use-sync-external-store`, `@standard-schema/*`, `@types/use-sync-external-store`), 0 removed, 0 versions changed.
+    - The packages ship their own types; no `@types` needed.
+    - Docs checked: Redux TS Quick Start, "Writing Tests" (`setupStore` factory), RTK Query code-splitting, `fetchBaseQuery` and `setupListeners` (redux.js.org, which the old RTK/React-Redux hosts now redirect to).
+  - **`src/services/api/base-api.ts`:** `baseApi = createApi({ reducerPath: 'api', baseQuery: fetchBaseQuery(), endpoints: () => ({}) })`. Features add endpoints with `baseApi.injectEndpoints` (T12, T21, T22). No endpoints, tag types or timeout yet (timeout + error mapping in T19).
+  - **Base-URL decision (the plan's open question):** use a single `baseApi` whose base query has **no `baseUrl`**; every endpoint passes an **absolute https URL** from the central config (T18).
+    - Verified in the installed source: `joinUrls` returns the URL unchanged when the base is empty or the URL is absolute.
+    - A custom multi-host base query was rejected as unnecessary.
+    - The docs' "always specify `baseUrl`" advice assumes a web page origin; React Native has none, so relative URLs can't work.
+    - Recorded as D11 in `CLAUDE.md`.
+  - **`src/store/index.ts`:** `rootReducer = combineReducers({ [baseApi.reducerPath]: baseApi.reducer })`, `setupStore(preloadedState?)` (`configureStore` + `getDefaultMiddleware().concat(baseApi.middleware)`), types `RootState`, `PreloadedState`, `AppStore`, `AppDispatch`, and the app singleton `store = setupStore()`.
+  - **`src/store/hooks.ts`:** `useAppDispatch = useDispatch.withTypes<AppDispatch>()`, `useAppSelector = useSelector.withTypes<RootState>()` (current React-Redux recommendation; separate file avoids circular imports).
+  - **`src/app/_layout.tsx`:** wrapped in `<Provider store={store}>` (outermost; ThemeProvider/StatusBar/Stack unchanged).
+  - **Not added (later tasks):** slices, `setupListeners`/refetch-on-reconnect (T35, needs NetInfo), persistence.
+  - **Jest config change (required):**
+    - `jest-expo` resolves packages with the `react-native` export condition, under which `immer`, `@reduxjs/toolkit` and `react-redux` ship ESM builds. Jest failed with "Must use import to load ES Module: …immer.legacy-esm.js".
+    - Fix: `transformIgnorePatterns` in `package.json` = jest-expo's three default patterns copied **verbatim**, with `immer|@reduxjs/toolkit|react-redux` appended to the allow-list. A custom value replaces (not merges) the preset's list, so future additions must keep the copied defaults.
+  - **Tests (6 new):**
+    - `src/store/__tests__/store-test.ts` (5): initial state = only the `api` slice with empty queries/mutations; independent stores per `setupStore()`; an injected test-only endpoint runs through the middleware, uses the absolute URL unchanged (`Request.url`), caches the result, and a second subscriber is served from cache (1 fetch); a 503 is stored as an error without throwing; preloaded state.
+    - `src/store/__tests__/hooks-test.tsx` (1): `useAppSelector`/`useAppDispatch` inside `<Provider>` read state and dispatch.
+    - `fetch` is stubbed with `jest.spyOn(globalThis, 'fetch')`; there is no real network access.
+  - **Test hygiene findings:**
+    - (a) RTK's default `autoBatchEnhancer` notifies via `requestAnimationFrame`, which React Native's Jest setup implements as `setTimeout(0)`. The last dispatch otherwise produced "accessing the Jest environment after it has been torn down" (stack: `@react-native/jest-preset/jest/setup.js:61`). Fixed in the test by awaiting one macrotask in `afterEach`.
+    - (b) Stores created in tests are reset with `baseApi.util.resetApiState()` in `afterEach`.
+    - Both patterns are documented in `CLAUDE.md` §3.15.
+  - **Mutation check:** removing `baseApi.middleware` from the store made 3 store tests fail. The file was restored byte-identical (`cmp`).
+  - **Files created:** `src/services/api/base-api.ts`, `src/store/index.ts`, `src/store/hooks.ts`, `src/store/__tests__/store-test.ts`, `src/store/__tests__/hooks-test.tsx`. **Modified:** `src/app/_layout.tsx`, `package.json` (deps + `transformIgnorePatterns`), `package-lock.json`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 11 suites, **75/75 passed** (69 previous + 6 new). Three consecutive runs passed, plus one run after `npx jest --clearCache` (cold).
+      - **One earlier full run (immediately after the middleware mutation check was reverted) reported `1 failed, 74 passed`.** The failing test wasn't captured by my filtered output and couldn't be reproduced in 7 later runs (warm and cold). Recorded as an unexplained one-off; watch for recurrence.
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo export --platform android` → exit 0. The bundle grew 2.9 MB → 3.2 MB because the root layout now imports the store, so Redux **is** bundled.
+    - `npx expo-doctor` → 20/20
+  - **Manual verification (Expo Go):** run `npx expo start --clear`. Expect the Home screen **unchanged** (star, Orbitly, tagline) with **no red error screen**. The Provider has no visible output, so the only meaningful manual check is that the app still starts with Redux in the root layout. Store behaviour is covered by the tests.
+  - **Next task:** T09 (navigation skeleton). Prerequisites T05, T07, T08 are all COMPLETED. T09 adds the first slice (`features/auth/auth-slice.ts`) to `rootReducer`.
 
 ## T09 — Navigation skeleton (auth group, tabs, details route, typed params)
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Build the final route structure with an auth guard driven by Redux.
 - **Why:** Required: separate auth flow, bottom tabs (Home, Favourites), Home → Details stack, typed params.
 - **Prerequisites:** T05, T07, T08
 - **Scope:**
   - `features/auth/auth-slice.ts` minimal: `{ status: 'restoring' | 'signedOut' | 'signedIn', user: AuthUser | null }` (no API yet).
   - Routes: `src/app/_layout.tsx` (Stack with `Stack.Protected guard={signedIn}` for `(app)` and `guard={!signedIn}` for `(auth)`), `(auth)/_layout.tsx`, `(auth)/login.tsx`, `(auth)/register.tsx` (simple screens with headings), `(app)/_layout.tsx` (Stack), `(app)/(tabs)/_layout.tsx` (expo-router `Tabs` with Feather icons: Home `home`, Favourites `heart`, Profile `user`), `(app)/(tabs)/index.tsx`, `favourites.tsx`, `profile.tsx`, `(app)/discovery/[id].tsx` reading `useLocalSearchParams<{ id: string }>()`.
-  - Delete `src/components/app-tabs.tsx` / `.web.tsx` (replaced).
+  - Replace the temporary root `Stack` + `src/app/index.tsx` placeholder from T03 (`app-tabs*` were already deleted in T03). Move the Home content into `(app)/(tabs)/index.tsx`.
   - A temporary dev-only way to flip `signedIn` is **not** allowed in production code — instead verify the guard via a unit test of the slice and by temporarily setting initial state during manual check (revert before finishing).
 - **Expected files:** routes listed above, `src/features/auth/auth-slice.ts`, `src/features/auth/types.ts`.
 - **Technical considerations:** Verify `Stack.Protected` + `Tabs` APIs in SDK 58 router docs. Tab bar uses theme tokens; tab items ≥48dp.
@@ -221,6 +509,71 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Launch → Login screen appears (status `signedOut`). Report explains how the signed-in path was checked.
 - **Expected outcome:** Navigation backbone matching the assignment.
+- **Outcome:**
+  - **Docs checked (SDK 58):** protected routes, JS tabs, stack, typed routes, testing, URL params, and the SDK 57→58 router migration.
+    - SDK 58 changes applied: `initialRouteName` → `unstable_settings.anchor`; `renderRouter` is async (RNTL ≥ 14); iOS 26 stack headers are transparent by default.
+  - **Route tree** (URL in brackets):
+    ```
+    src/app/_layout.tsx                  Provider → ThemeProvider → StatusBar → RootNavigator (Stack, headerShown false)
+                                           Stack.Protected guard={isSignedIn}  → (app)
+                                           Stack.Protected guard={!isSignedIn} → (auth)
+    (auth)/_layout.tsx                   Stack, headerShown false, anchor 'login'
+    (auth)/login.tsx       [/login]      placeholder (brand + "Sign in" heading + "Create an account")
+    (auth)/register.tsx    [/register]   placeholder ("Create account" heading + "Back to sign in")
+    (app)/_layout.tsx                    Stack, anchor '(tabs)'; (tabs) headerShown false;
+                                           discovery/[id]: title "Details", headerTransparent false, minimal back button
+    (app)/(tabs)/_layout.tsx             expo-router JS Tabs: Home (home), Favourites (heart), Profile (user)
+    (app)/(tabs)/index.tsx [/]           Home placeholder (T03/T05 hero moved here; tab header hidden)
+    (app)/(tabs)/favourites.tsx [/favourites]  placeholder EmptyState
+    (app)/(tabs)/profile.tsx    [/profile]     placeholder EmptyState
+    (app)/discovery/[id].tsx [/discovery/:id]  placeholder showing "Item ID: {id}"
+    ```
+    `src/app/index.tsx` (the T03 placeholder) was deleted and its content moved to `(app)/(tabs)/index.tsx`.
+  - **Guards:** no `redirectTo` is needed because exactly one group is available at a time. Expo Router falls back to the first available group (verified by tests in both directions, including the guard flipping at runtime).
+  - **Tabs:**
+    - Icons via the shared `Icon` (focused → `primary`, otherwise `textMuted`), with matching `tabBarActiveTintColor`/`tabBarInactiveTintColor`.
+    - Tab bar/header background from the navigation theme (`card` = surface); `tabBarStyle.borderTopColor = border`; `tabBarItemStyle.minHeight = TouchTarget`.
+    - Home hides its tab header (it has its own hero); Favourites/Profile show the default tab header.
+  - **Safe areas (no double insets):**
+    - Home: `edges={['top','left','right']}` (no header; the tab bar handles bottom)
+    - Favourites/Profile: `['left','right']` (header + tab bar)
+    - Details: `['left','right','bottom']` (stack header, no tab bar)
+    - Login/Register: all edges (no header/tab bar)
+  - **Auth slice (`src/features/auth/auth-slice.ts`, `types.ts`):**
+    - State `{ status: 'restoring' | 'signedOut' | 'signedIn', user: AuthUser | null }`. **Initial status is `signedOut`** because there's no session restoration yet; T15 switches the initial state to `restoring`.
+    - Actions `signedIn(AuthUser)` and `signedOut()`. Selectors `selectAuthStatus`, `selectIsSignedIn`, `selectCurrentUser`.
+    - `AuthUser` = `{ id, username, firstName, lastName, email, image }`: profile only, **no tokens/passwords**. No API calls and no persistence.
+    - Added to `rootReducer` as `auth`.
+  - **Typed routes:**
+    - `.expo/types/router.d.ts` is generated by the dev server and was stale (it still described the T03 `/` route), which made route types too loose. It was regenerated by briefly running `CI=1 npx expo start --port 8097` (stopped afterwards).
+    - With current types, a temporary file showed `router.push('/nope')` → TS2345, wrong params for `/discovery/[id]` → TS2322, and `id` from `useLocalSearchParams<'/discovery/[id]'>()` typed as `string`. The valid `{ pathname: '/discovery/[id]', params: { id } }` compiled. The file was deleted.
+    - `.expo/` is gitignored, so a fresh clone gets loose route types until `npx expo start` runs once.
+  - **Tests (13 new; 88 total):**
+    - `src/features/auth/__tests__/auth-slice-test.ts` (5): initial state; `signedIn`; `signedOut`; user state contains only profile keys; selectors via `setupStore()`.
+    - `src/__tests__/navigation-test.tsx` (8): `renderRouter('./src/app')` renders the **real route files**, root layout, Provider and guards, with auth driven through the real store.
+      - Signed out: lands on `/login`, no tabs; deep link `/discovery/news-1` → `/login`; Login ↔ Register navigation.
+      - Signed in: lands on `/` with Home/Favourites/Profile tab buttons; tab switching (`/favourites`, `/profile`); `/login` deep link → `/`; `/discovery/news-1` shows "Item ID: news-1", segments `['(app)','discovery','[id]']`, Home anchored underneath.
+      - Dispatching `signedOut()` while in the app returns to `/login`.
+    - `store-test.ts` updated: the expected root keys are now `['api','auth']` and it also asserts the initial auth state (stricter, not weaker).
+  - **Jest discovery:** jest-expo's `testMatch` only treats `*-test.ts(x)` files as tests **inside `__tests__/` folders**. A test first placed at `src/app-tests/navigation-test.tsx` was silently not collected; it was moved to `src/__tests__/`. Router tests must not live inside `src/app/` (Expo docs).
+  - **Mutation check:** setting the `(app)` guard to `true` made 4 navigation tests fail. `_layout.tsx` was restored byte-identical (`cmp`).
+  - **Files created:** `src/features/auth/types.ts`, `src/features/auth/auth-slice.ts`, `src/features/auth/__tests__/auth-slice-test.ts`, `src/app/(auth)/_layout.tsx`, `(auth)/login.tsx`, `(auth)/register.tsx`, `src/app/(app)/_layout.tsx`, `(app)/(tabs)/_layout.tsx`, `(app)/(tabs)/index.tsx`, `(app)/(tabs)/favourites.tsx`, `(app)/(tabs)/profile.tsx`, `(app)/discovery/[id].tsx`, `src/__tests__/navigation-test.tsx`.
+  - **Modified:** `src/app/_layout.tsx`, `src/store/index.ts`, `src/store/__tests__/store-test.ts`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** `src/app/index.tsx`. **Dependencies:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 13 suites, **88/88 passed**, in two consecutive runs. The first cold navigation run took ~33 s (Babel transforming React Navigation); warm runs take ~3 s.
+    - `npm run lint` → exit 0
+    - `npm run typecheck` → exit 0 (with regenerated route types)
+    - `npx expo export --platform android` → exit 0 (3.2 MB)
+    - `npx expo-doctor` → 20/20
+    - No colour literals in `src/app` or `src/features`
+  - **How the signed-in path was checked:** by the router tests (real routes + real store), plus the optional manual step below. No dev-only toggle exists in the code.
+  - **Manual verification (Expo Go):** run `npx expo start --clear`.
+    1. The app opens on **Login**: star, "Orbitly", tagline, "Sign in" heading, "The sign-in form is coming soon.", and a "Create an account" button. There is no tab bar.
+    2. Tap **Create an account** → the "Create account" screen.
+    3. Tap **Back to sign in** (or use Android back) → Login.
+    - **Optional signed-in check (local only, revert before committing):** in `src/features/auth/auth-slice.ts` temporarily change `status: 'signedOut'` to `status: 'signedIn'` and reload. Expect the Home screen with a bottom tab bar (Home, Favourites, Profile; the active tab is violet). Favourites and Profile show a header and a placeholder message. Then revert the change.
+    - The Details route has no on-screen entry point until T24 (news cards); it is covered by tests.
+  - **Next task:** T10 (auth form validation). Its prerequisite (T02) is COMPLETED.
 
 ---
 
@@ -287,7 +640,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Status:** NOT STARTED
 - **Objective:** Keep users signed in across restarts (including offline).
 - **Prerequisites:** T13
-- **Scope:** On root mount: `loadSession()` → `signedIn` or `signedOut`; keep splash visible while `status === 'restoring'` (`SplashScreen.preventAutoHideAsync`/`hideAsync`). No network needed to restore.
+- **Scope:** Change the auth slice's initial status from `signedOut` (T09) to `restoring`, and make the root layout render nothing / keep the splash while restoring (both guards are false during `restoring`, so the auth group would otherwise flash). On root mount: `loadSession()` → `signedIn` or `signedOut`; keep splash visible while `status === 'restoring'` (`SplashScreen.preventAutoHideAsync`/`hideAsync`; T03 removed the template's call, so this must be added back deliberately). No network needed to restore.
 - **Acceptance criteria:** Kill + reopen app → still on Home with user's name available; with no stored session → Login; standard checks pass.
 - **Checks:** standard checks; unit test of the restore thunk/listener with mocked storage.
 - **Manual verification:** Log in, fully close app, reopen (also try in airplane mode) → still signed in.

@@ -1,0 +1,107 @@
+import { act, fireEvent } from '@testing-library/react-native';
+import { renderRouter, screen } from 'expo-router/testing-library';
+
+import { signedIn, signedOut } from '@/features/auth/auth-slice';
+import type { AuthUser } from '@/features/auth/types';
+import { store } from '@/store';
+
+// Renders the real route files in src/app (including the root layout, its Redux Provider and the
+// auth guards). Auth state is driven through the app's real store, exactly as T13/T15 will do.
+const APP_DIR = './src/app';
+
+const user: AuthUser = {
+  id: 1,
+  username: 'emilys',
+  firstName: 'Emily',
+  lastName: 'Johnson',
+  email: 'emily.johnson@x.dummyjson.com',
+  image: 'https://dummyjson.com/icon/emilys/128',
+};
+
+afterEach(() => {
+  store.dispatch(signedOut());
+});
+
+describe('navigation when signed out', () => {
+  it('opens the Login screen of the auth flow and does not show the app tabs', async () => {
+    await renderRouter(APP_DIR);
+
+    expect(screen).toHavePathname('/login');
+    expect(screen.getByRole('header', { name: 'Sign in' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /Favourites/ })).toBeNull();
+  });
+
+  it('redirects protected app routes (deep links) to Login', async () => {
+    await renderRouter(APP_DIR, { initialUrl: '/discovery/news-1' });
+
+    expect(screen).toHavePathname('/login');
+    expect(screen.queryByText('Item ID: news-1')).toBeNull();
+  });
+
+  it('navigates between Login and Register inside the auth stack', async () => {
+    await renderRouter(APP_DIR);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Create an account' }));
+    expect(screen).toHavePathname('/register');
+    expect(screen.getByRole('header', { name: 'Create account' })).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Back to sign in' }));
+    expect(screen).toHavePathname('/login');
+  });
+});
+
+describe('navigation when signed in', () => {
+  beforeEach(() => {
+    store.dispatch(signedIn(user));
+  });
+
+  it('opens the Home tab and shows the Home, Favourites and Profile tabs', async () => {
+    await renderRouter(APP_DIR);
+
+    expect(screen).toHavePathname('/');
+    expect(screen.getByText('Explore Beyond the Ordinary.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /Home/ })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /Favourites/ })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: /Profile/ })).toBeOnTheScreen();
+  });
+
+  it('switches tabs when a tab is pressed', async () => {
+    await renderRouter(APP_DIR);
+
+    await fireEvent.press(screen.getByRole('button', { name: /Favourites/ }));
+    expect(screen).toHavePathname('/favourites');
+    expect(screen.getByText('Your saved discoveries will appear here.')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: /Profile/ }));
+    expect(screen).toHavePathname('/profile');
+  });
+
+  it('does not allow the auth screens while signed in', async () => {
+    await renderRouter(APP_DIR, { initialUrl: '/login' });
+
+    expect(screen).not.toHavePathname('/login');
+    expect(screen).toHavePathname('/');
+  });
+
+  it('opens the Details route with its ID parameter, stacked above the tabs', async () => {
+    await renderRouter(APP_DIR, { initialUrl: '/discovery/news-1' });
+
+    expect(screen).toHavePathname('/discovery/news-1');
+    expect(screen).toHaveSegments(['(app)', 'discovery', '[id]']);
+    expect(screen.getByText('Item ID: news-1')).toBeOnTheScreen();
+    // The (tabs) anchor sits underneath, so Back returns to the app instead of leaving it.
+    expect(screen.getByText('Explore Beyond the Ordinary.', { includeHiddenElements: true })).toBeTruthy();
+  });
+
+  it('returns to Login when the user signs out (guard flips)', async () => {
+    await renderRouter(APP_DIR);
+    expect(screen).toHavePathname('/');
+
+    await act(() => {
+      store.dispatch(signedOut());
+    });
+
+    expect(screen).toHavePathname('/login');
+    expect(screen.getByRole('header', { name: 'Sign in' })).toBeOnTheScreen();
+  });
+});

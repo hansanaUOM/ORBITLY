@@ -4,7 +4,7 @@
 
 Orbitly is a cross-platform mobile app (Android & iOS) built with **Expo** and **React Native** for exploring astronomy pictures, spaceflight news and scientific discoveries. You can save the discoveries you like and keep browsing them **offline**.
 
-> **Project status:** 🚧 *Early development.* The repository currently contains the Expo SDK 58 starter template plus project documentation. Each feature below is marked **Planned** or **Implemented**, and this README is updated as tasks in [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) are completed.
+> **Project status:** 🚧 *Early development.* The project foundation is in place (Expo SDK 58, ESLint, Jest, and a minimal Orbitly home screen). App features have not been built yet. Each feature below is marked **Planned** or **Implemented**, and this README is updated as tasks in [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) are completed.
 
 ---
 
@@ -32,6 +32,7 @@ Space news and astronomy imagery are spread across many sources and usually need
 
 | Feature | Status |
 |---|---|
+| Navigation: separate auth flow, bottom tabs (Home, Favourites, Profile), Home → Details stack with typed route params | Implemented (screens are placeholders) |
 | Registration & login with validation (DummyJSON) | Planned |
 | Secure session storage (Keychain / Keystore via `expo-secure-store`) | Planned |
 | Session restore on launch, logout | Planned |
@@ -41,7 +42,10 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Favourites: add/remove, dedicated tab, persisted per user | Planned |
 | Offline banner, cached feed, offline favourites, auto-refresh on reconnect | Planned |
 | Profile tab with user details | Planned |
-| Space-themed design system with Feather icons | Planned |
+| Space-themed design tokens (colours, spacing, radii, typography), dark by default | Implemented |
+| Feather icons via a shared `Icon` component | Implemented |
+| Reusable accessible controls: `Button`, `IconButton`, `TextField` (not yet used by a screen) | Implemented |
+| Reusable layout components: `Screen` (safe area, tablet max width), `Card`, `LoadingState`/`ErrorState`/`EmptyState` (not yet used by a screen) | Implemented |
 | Bonus: Reanimated interaction (or dark-mode toggle) | Planned (optional) |
 
 ## Offline-first (mandatory feature)
@@ -73,16 +77,16 @@ Orbitly is designed to work **offline-first**:
 | Area | Technology | Status |
 |---|---|---|
 | Framework | Expo SDK 58, React Native 0.88, React 19, TypeScript (strict) | Installed |
-| Navigation | Expo Router (file-based, built on React Navigation), typed routes | Installed (template) |
+| Navigation | Expo Router (file-based, built on React Navigation), protected routes, JS tabs, typed routes | Implemented |
 | Images | `expo-image` | Installed |
 | Animation | `react-native-reanimated` 4 | Installed |
-| State / data fetching | Redux Toolkit + RTK Query | Planned |
+| State / data fetching | Redux Toolkit 2 + RTK Query, React Redux 9 | Store foundation implemented; endpoints and slices planned |
 | Secure storage | `expo-secure-store` | Planned |
 | Local storage | `@react-native-async-storage/async-storage` | Planned |
 | Connectivity | `@react-native-community/netinfo` | Planned |
-| Icons | Feather (`@react-native-vector-icons/feather`, to be confirmed in T05) | Planned |
-| Linting | ESLint (`eslint-config-expo`) | Planned |
-| Testing | Jest (`jest-expo`) + React Native Testing Library | Planned |
+| Icons | Feather (`@react-native-vector-icons/feather`, works in Expo Go) | Implemented |
+| Linting | ESLint 9 flat config (`eslint-config-expo`) | Configured |
+| Testing | Jest 30 (`jest-expo`) + React Native Testing Library 14 | Configured |
 
 ## External APIs
 
@@ -114,15 +118,21 @@ Public APIs (DummyJSON, Spaceflight News, NASA APOD)   → future: Orbitly Node.
 
 ### Folder structure
 
-Current (Expo template):
+Current:
 
 ```
 src/
-  app/            _layout.tsx, index.tsx, explore.tsx   (template screens, to be replaced)
-  components/     themed-text, themed-view, app-tabs, …  (template components)
-  constants/      theme.ts
-  hooks/          use-theme, use-color-scheme
-assets/           template icons and images
+  app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
+  features/auth/  auth-slice.ts, types.ts (auth status + user profile, no tokens)
+  components/     themed-text.tsx, themed-view.tsx
+    ui/           icon, button, icon-button, text-field, screen, card, state-views (+ __tests__/)
+  constants/      theme.ts (Orbitly design tokens)
+  hooks/          use-theme.ts, use-color-scheme(.web).ts
+  services/api/   base-api.ts (shared RTK Query API)
+  store/          index.ts (store, setupStore, types), hooks.ts (typed hooks)
+  utils/          format-date.ts (+ __tests__/)
+  global.css      web font variables (from template)
+assets/           app icon, splash and Android adaptive-icon images (Expo defaults until T41)
 ```
 
 Planned:
@@ -143,11 +153,24 @@ src/
   utils/
 ```
 
-### Navigation (planned)
+### Navigation (implemented in T09; screens are placeholders until their feature tasks)
 
-- **Auth flow:** `(auth)` group with Login and Register, shown only when signed out (`Stack.Protected`).
+```
+src/app/_layout.tsx            Redux Provider + theme + auth guard (Stack.Protected)
+├── (auth)/                    shown only when signed out
+│   ├── login.tsx              /login
+│   └── register.tsx           /register
+└── (app)/                     shown only when signed in (Stack)
+    ├── (tabs)/                bottom tabs with Feather icons
+    │   ├── index.tsx          /            Home
+    │   ├── favourites.tsx     /favourites
+    │   └── profile.tsx        /profile
+    └── discovery/[id].tsx     /discovery/news-41418   Details, pushed above the tabs
+```
+
+- **Auth flow:** the `(auth)` group (Login and Register) is only available while signed out, and the `(app)` group only while signed in. The guards read `auth.status` from Redux, so signing in or out switches flows automatically, and deep links into the app redirect to Login when signed out.
 - **App flow:** bottom tabs **Home · Favourites · Profile** with Feather icons.
-- **Details:** `/discovery/[id]` is pushed on top of the tabs from Home or Favourites. It only receives an `id` such as `news-41418` or `apod-2026-12-01`, and the route parameter is typed.
+- **Details:** `/discovery/[id]` sits on top of the tabs and receives only an `id`, such as `news-41418`. The route and its `id` parameter are type-checked through Expo Router's typed routes.
 
 ### Authentication (planned)
 
@@ -155,14 +178,33 @@ src/
 - **Registration is simulated:** DummyJSON's `POST /users/add` returns a new user but does not save it (we checked that a newly added user can't log in). After registering, the user is sent back to Login with an explanation and the demo account details (`emilys` / `emilyspass`).
 - Access/refresh tokens and a minimal profile are stored **only** in `expo-secure-store` (iOS Keychain / Android Keystore). Tokens are never stored in AsyncStorage. Logout deletes the stored session.
 
-### State management (planned)
+### State management
 
-**Redux Toolkit** with **RTK Query**:
+**Implemented foundation (T08):**
+
+- `src/store/index.ts` creates the Redux store with a `setupStore()` factory, so tests get a fresh store. `RootState` and `AppDispatch` are derived from it, and `useAppSelector`/`useAppDispatch` in `src/store/hooks.ts` are pre-typed.
+- The store is provided to the whole app in `src/app/_layout.tsx`.
+- `src/services/api/base-api.ts` is the single RTK Query API. Features add their endpoints to it with `injectEndpoints`.
+- The base query has no fixed base URL. Orbitly calls three different hosts (DummyJSON, Spaceflight News, NASA), so each endpoint uses a full URL from one config module. Pointing a feature at a future Orbitly backend only means changing those URLs.
+
+**Design (feature slices and endpoints are added in later tasks):** **Redux Toolkit** with **RTK Query**:
 
 - **RTK Query** handles API requests, caching, loading and error state, de-duplication, and refetching (including on reconnect), with much less boilerplate than hand-written thunks.
 - **Slices** hold client state that isn't server data: auth session, favourites, connectivity, and the persisted feed cache.
 - **Listener middleware** persists favourites and writes the feed cache only when a request succeeds. This makes "never overwrite the cache on failure" explicit and testable.
 - `redux-persist` was not chosen, because it would persist the whole state automatically and make it harder to guarantee that tokens never reach AsyncStorage and that failed refreshes never replace good data.
+
+### Design system
+
+All styling comes from `src/constants/theme.ts`:
+
+- **Colours:** a dark deep-space palette (default, background `#0B0D17`, nebula-violet primary `#8C7CFF`, cyan accent `#3DD6F5`) and a light palette with the same semantic keys (`background`, `surface`, `text`, `primary`, `warning`, …). Text colours meet WCAG AA contrast (≥ 4.5:1) on every background.
+- **`Spacing`, `Radius`, `Typography`** (`display`, `title`, `heading`, `body`, `caption`, `label`) using system fonts.
+- **`TouchTarget = 48`** for minimum touch-target size.
+- `ThemedText` and `ThemedView` apply these tokens. The app is always dark, regardless of the phone's setting.
+- **Controls:** `Button` (primary, secondary and ghost; loading and disabled states), `IconButton` and `TextField` (label, error message, password toggle). They enforce 48 dp touch targets, screen-reader labels and input outlines of at least 3:1 contrast.
+- **Layout and states:** `Screen` handles safe areas and keeps content at a readable width on tablets. `Card` is the shared surface. `LoadingState`, `ErrorState` (with Retry) and `EmptyState` give every screen consistent loading, error and empty UI.
+- **Icons:** all icons are rendered by one component, `src/components/ui/icon.tsx` (`<Icon name="star" color="accent" />`). Feather glyph names are type-checked and colours come from the palette. Using `@react-native-vector-icons/feather` (Expo's recommended replacement for the deprecated `@expo/vector-icons`) through a single component means the icon package can be swapped in one place.
 
 ### Local persistence (planned)
 
@@ -209,15 +251,9 @@ npm start          # expo start (dev server, then scan the QR code with Expo Go)
 npm run android    # expo start --android
 npm run ios        # expo start --ios
 npm run web        # expo start --web (web is not a target platform)
-npm run lint       # expo lint (ESLint is configured in task T01)
-```
-
-`npm run reset-project` comes from the Expo template and will be removed in task T03. **Don't run it**, because it moves the source into `example/`.
-
-Type check:
-
-```bash
-npx tsc --noEmit
+npm run lint       # expo lint (ESLint flat config, eslint-config-expo)
+npm run typecheck  # tsc --noEmit
+npm test           # jest (jest-expo preset), runs once
 ```
 
 ### Demo account
@@ -226,7 +262,32 @@ DummyJSON test user: **`emilys` / `emilyspass`**.
 
 ## Testing
 
-*Planned (task T02 onward).* Jest (`jest-expo` preset) and React Native Testing Library. The planned suites cover:
+**Set up:** Jest 30 with the `jest-expo` preset, React Native Testing Library 14 (with `test-renderer`). Test files are named `*-test.ts(x)` and live in `__tests__/` folders next to the code they test.
+
+```bash
+npm test                      # run all tests once
+npx jest --watch              # watch mode while developing
+npx jest src/utils            # run tests in one folder
+```
+
+**Current suites:**
+
+- `src/utils/__tests__/format-date-test.ts`: date formatting for API dates and timestamps (valid dates, leap days, impossible dates, time-zone-safe calendar dates, invalid input)
+- `src/components/__tests__/themed-components-test.tsx`: the theme palettes and the `ThemedText`/`ThemedView` components
+- `src/components/ui/__tests__/icon-test.tsx`: the `Icon` component (glyph, default and custom size/colour, accessibility), plus a compile-time check that rejects invalid icon names
+- `src/components/ui/__tests__/button-test.tsx`, `icon-button-test.tsx`, `text-field-test.tsx`: press handling, disabled/loading states, 48 dp touch targets, variant colours, focus/error outlines, password visibility toggle and screen-reader labels
+- `src/components/ui/__tests__/screen-test.tsx`, `card-test.tsx`, `state-views-test.tsx`: safe-area edges, tablet max width and centring, scrollable layout, card surface styling, loading/error/empty states, Retry and empty-state actions
+- `src/store/__tests__/store-test.ts`, `hooks-test.tsx`: store initialisation, isolated stores, RTK Query middleware and caching (with a stubbed `fetch`), error handling, and typed hooks inside the Redux `Provider`
+- `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
+- `src/__tests__/navigation-test.tsx`: renders the real routes with Expo Router's `renderRouter`. Covers the signed-out flow (Login/Register, deep links redirected to Login), the signed-in flow (tabs, tab switching, Details with its ID) and returning to Login on sign-out
+
+Test files live in `__tests__/` folders. jest-expo only picks up `*-test.ts(x)` files there.
+
+**Typed routes:** Expo generates the route types (`.expo/types/router.d.ts`, gitignored) when the dev server starts. Run `npx expo start` once after cloning or after changing routes, so that `npm run typecheck` checks routes strictly.
+
+CSS imports are mapped to an empty stub (`test/style-mock.js`) so components that import the theme can be tested.
+
+**Planned suites:**
 
 - Auth form validation
 - API response normalisation (news and APOD → `DiscoveryItem`)
@@ -234,7 +295,7 @@ DummyJSON test user: **`emilys` / `emilyspass`**.
 - Feed cache: written only on a successful, valid response, and never overwritten when a request fails
 - Offline banner and key UI components
 
-Once configured, run the tests with `npm test`. An optional Maestro E2E flow is planned in T38.
+An optional Maestro E2E flow is planned in T38.
 
 ## Screenshots
 
@@ -251,7 +312,8 @@ Once configured, run the tests with `npm test`. An optional Maestro E2E flow is 
 3. **Custom write-on-success feed cache instead of `redux-persist`.** This makes it explicit that only valid, successful responses update the offline cache, which is what the offline requirement asks for.
 4. **Split storage by sensitivity.** Tokens go in SecureStore (Keychain/Keystore). Non-sensitive favourites and the feed cache go in AsyncStorage.
 5. **News-first Home with an independent APOD section.** The Spaceflight News API was reliable during development checks, while NASA APOD returned errors. Keeping them independent means one API outage doesn't break the Home screen.
-6. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
+6. **Dark-first design (approved).** A space app reads best on a deep-space background, so dark is the default and the only active theme. The palette is fixed in code, so it is dark even in Expo Go, where `userInterfaceStyle` isn't applied. A matching light palette exists for an optional theme toggle later.
+7. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
 
 *(Decisions are tracked in `CLAUDE.md` §10 and may be refined during development.)*
 
