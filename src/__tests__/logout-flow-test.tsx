@@ -45,7 +45,12 @@ let fetchSpy: jest.SpiedFunction<typeof fetch>;
 
 beforeEach(() => {
   resetSecureStoreMock(secureStore);
-  fetchSpy = jest.spyOn(globalThis, 'fetch');
+  // The background session check after the launch restore (T17) sees a valid token.
+  fetchSpy = jest
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(
+      async () => new Response(JSON.stringify(user), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    );
 });
 
 afterEach(() => {
@@ -70,6 +75,8 @@ describe('Profile tab', () => {
 describe('logout', () => {
   it('deletes the saved session, clears auth state and the API cache, and returns to Login', async () => {
     await launchSignedInAtProfile();
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1)); // launch-time /auth/me check
+    fetchSpy.mockClear();
 
     await fireEvent.press(logoutButton());
 

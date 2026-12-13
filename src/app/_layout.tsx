@@ -10,8 +10,9 @@ import { Colors, DefaultColorScheme } from '@/constants/theme';
 import { selectAuthStatus } from '@/features/auth/auth-slice';
 import { SessionRestoreError } from '@/features/auth/components/session-restore-error';
 import { restoreSession } from '@/features/auth/session-restore';
+import { validateSession } from '@/features/auth/session-validation';
 import { useHideSplashScreen } from '@/hooks/use-hide-splash-screen';
-import { store } from '@/store';
+import { store, type AppDispatch } from '@/store';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 
 // Keep the native splash visible until the saved session has been checked (T15). Called at module
@@ -38,6 +39,18 @@ const navigationTheme: Theme = {
 };
 
 /**
+ * Restores the session offline (T15); only once a saved session has been restored, checks it online
+ * in the background (T17). The splash and routes depend on the restore alone, never on the network
+ * check. Not run after a normal login (its tokens are brand new).
+ */
+async function restoreThenValidate(dispatch: AppDispatch) {
+  const restored = await dispatch(restoreSession());
+  if (restoreSession.fulfilled.match(restored) && restored.payload) {
+    void dispatch(validateSession());
+  }
+}
+
+/**
  * Session restoration + auth gate.
  *
  * - `restoring`: renders no routes (neither guard may decide yet), behind the splash screen; during a
@@ -58,7 +71,7 @@ function RootNavigator() {
       return;
     }
     restoreStarted.current = true;
-    void dispatch(restoreSession());
+    void restoreThenValidate(dispatch);
   }, [dispatch]);
 
   const splashHidden = useHideSplashScreen(status !== 'restoring');
@@ -72,7 +85,7 @@ function RootNavigator() {
   }
 
   if (status === 'restoreFailed') {
-    return <SessionRestoreError onRetry={() => void dispatch(restoreSession())} />;
+    return <SessionRestoreError onRetry={() => void restoreThenValidate(dispatch)} />;
   }
 
   const isSignedIn = status === 'signedIn';

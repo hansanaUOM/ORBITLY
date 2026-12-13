@@ -212,6 +212,10 @@ src/
   - `null` means no valid session. Corrupt data is deleted automatically.
   - A **rejection** means storage failed. Don't treat it as signed out, and show or retry instead.
   - Save and clear also reject on failure.
+- **Write ordering (T17):**
+  - `saveSession`, `replaceSession` and `clearSession` run one at a time, in call order. A write waits at most `WRITE_WAIT_LIMIT_MS` (5 s) for the previous one, so a hung native call can't block logout forever.
+  - `loadSession` is **not** queued, so launch restoration never waits behind a write.
+  - `replaceSession(expectedRefreshToken, next)` writes only if the stored session still has that refresh token, and otherwise resolves `false`. Use it for any write that may finish after a logout or login (token refresh), never plain `saveSession`.
 - Session storage never logs, and only writes and returns known fields.
 - The `expo-secure-store` config plugin in `app.json` is **intentional**: it excludes SecureStore data from Android Auto Backup, because restored entries can't be decrypted. Don't remove it.
 - Tests mock `expo-secure-store` explicitly (no official mock); see `src/features/auth/__tests__/session-storage-test.ts`.
@@ -250,6 +254,7 @@ src/
   - The store now starts in `restoring`.
   - Component tests for screens that only appear after restoration use `setupStore({ auth: { status: 'signedOut', user: null } })`, or `signedIn` as needed.
   - Router tests that render the real root layout must mock SecureStore (it's read on launch).
+  - **If they launch with a saved session, they must also stub `fetch`,** because the background `/auth/me` check (T17) runs after the restore. Otherwise the test calls the real DummyJSON. Stub it offline (`mockRejectedValue(new TypeError('Network request failed'))`) or answer by URL. Example: `src/__tests__/session-validation-flow-test.tsx`.
   - To simulate a fresh launch on the shared `store`, dispatch `restoreSession.pending('test-launch', undefined)`.
   - Mock `expo-splash-screen` (`preventAutoHideAsync`, `hide`, `hideAsync`) to assert splash behaviour. Example: `src/__tests__/session-restore-flow-test.tsx`.
 - **Router tests use fake timers:** `renderRouter` calls `jest.useFakeTimers()`. In those files, `afterEach` must not `await` a real `setTimeout`; use `jest.clearAllTimers()`.
@@ -289,12 +294,12 @@ src/
 - **Not in the store:** tokens and passwords (§5). Slices may hold the non-secret user profile.
 - **Secrets and RTK Query (T12):**
   - RTK Query stores endpoint **results** in state. For **queries** it also stores `originalArgs` and a serialized-args cache key; mutations don't store their args.
-  - Therefore any endpoint whose arguments contain a password or token **must be a mutation**: `login`, `registerUser`, `getCurrentUser(accessToken)`, and the future `refreshSession`.
+  - Therefore any endpoint whose arguments contain a password or token **must be a mutation**: `login`, `registerUser`, `getCurrentUser(accessToken)`, and `refreshSession({ refreshToken, user })` (T17).
   - No endpoint may return tokens or passwords. Use a `queryFn` that calls the provided `baseQuery`, validates with `features/auth/auth-parsers.ts`, and returns only a rebuilt `AuthUser`.
   - Responses that carry tokens (login, refresh) are handled **inside the `queryFn`**, which is where `saveSession` goes.
   - Raw error bodies are replaced with safe messages (`toSafeError` in `auth-api.ts`), so echoed credentials never reach state.
   - RTK still includes mutation args in the action's `meta.arg`, so never add a logging middleware.
-  - **DevTools sanitizer (T13):** `configureStore({ devTools: { actionSanitizer: redactSensitiveActionArgs } })` (`src/store/devtools.ts`) redacts `meta.arg.originalArgs` for `SENSITIVE_ENDPOINTS` (`login`, `registerUser`, `getCurrentUser`). **Add every new endpoint whose arguments contain secrets** (e.g. T17 `refreshSession`) to `SENSITIVE_ENDPOINTS`; its test checks the list.
+  - **DevTools sanitizer (T13):** `configureStore({ devTools: { actionSanitizer: redactSensitiveActionArgs } })` (`src/store/devtools.ts`) redacts `meta.arg.originalArgs` for `SENSITIVE_ENDPOINTS` (`login`, `registerUser`, `getCurrentUser`, `refreshSession`). **Add every new endpoint whose arguments contain secrets** to `SENSITIVE_ENDPOINTS`; its test checks the list.
 - **Sign-in sequence (T13):**
   1. Form validation runs (`validateLogin`).
   2. `login().unwrap()` is called. Inside its `queryFn`, the session is saved with `saveSession` **before** success is returned; a save failure makes the mutation fail with `sessionNotSaved`.
@@ -332,6 +337,17 @@ src/
   - A deletion failure rejects with `'sessionNotCleared'` only: the user stays signed in and the cache is kept. **Never sign out while the saved session still exists.**
   - It runs only while `signedIn` and never twice at once (`condition`). UI uses `useLogout()` → `{ logout, isLoggingOut, error }` (friendly `LOGOUT_ERROR_MESSAGE`).
   - Later features that keep user data outside RTK Query (favourites slice, T26+) must decide what logout does to it (D9: favourites are kept per user; only in-memory state is reset).
+- **Online session check (T17; `src/features/auth/session-validation.ts`):**
+  - The root layout's `restoreThenValidate(dispatch)` dispatches `validateSession()` **after** `restoreSession` fulfils with a user. It is not awaited: the splash and routes never wait for the network.
+  - It doesn't run after a normal login (fresh tokens), and it runs only while `signedIn`, never twice at once.
+  - Its outcomes are `'valid' | 'refreshed' | 'signedOut' | 'logoutFailed' | 'kept' | 'stale'`. They aren't stored in Redux and carry no tokens.
+  - **Classification (verified live 2026-12-13):**
+    - `/auth/me` → refresh **only on HTTP 401** ("Token Expired!").
+    - `/auth/refresh` → `logOut()` **only on 401/403** (missing / invalid or expired refresh token).
+    - **Everything else keeps the session:** network errors, timeouts, 5xx, invalid bodies, storage failures. This includes DummyJSON's **500 "invalid token"** for malformed tokens, which can't be told apart from an outage.
+  - **Signing out** goes through `logOut()`, never `signedOut()`.
+  - **Races:** results are discarded (`'stale'`) if the signed-in user object changed while the check ran, and `refreshSession` writes through `replaceSession` (failing with `data.code: 'sessionChanged'`).
+  - Mutations are dispatched with `{ track: false }`, so nothing from the check stays in `state.api`.
 - **Profile (T16; `src/features/profile/components/`):** `ProfileDetails` is presentational (user + logout props); `ProfileAvatar` uses `expo-image`, loads HTTPS URLs only and falls back to a Feather `user` icon on an empty URL or `onError`. In RNTL, fire an expo-image error as `fireEvent(el, 'error', { nativeEvent: { error } })` (its native wrapper reads `event.nativeEvent`).
 - **Testing**
   - Create a fresh store per test with `setupStore()`, and wrap components in `<Provider store={store}>`.

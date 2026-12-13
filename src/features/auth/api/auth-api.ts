@@ -1,7 +1,7 @@
 import type { FetchArgs, FetchBaseQueryError } from '@reduxjs/toolkit/query';
 
 import { isNonEmptyString, isRecord, parseAuthUser, parseSession } from '@/features/auth/auth-parsers';
-import { saveSession } from '@/features/auth/session-storage';
+import { replaceSession, saveSession } from '@/features/auth/session-storage';
 import type { AuthUser, Session } from '@/features/auth/types';
 import type { RegistrationValues } from '@/features/auth/validation';
 import { baseApi } from '@/services/api/base-api';
@@ -15,7 +15,7 @@ export const SESSION_EXPIRES_IN_MINS = 60;
 /*
  * SECURITY — RTK Query keeps endpoint *results* (and a query's arguments) in Redux state, so:
  * - No endpoint returns tokens or passwords: every result is a freshly built `AuthUser`.
- * - All three endpoints are **mutations**. A mutation's arguments (password, access token) are not
+ * - All auth endpoints are **mutations**. A mutation's arguments (password, access token) are not
  *   written to Redux state — unlike a query, whose args are stored as `originalArgs` and in its
  *   cache key. That's why `getCurrentUser` (GET /auth/me) is a mutation, not a query.
  * - Raw responses and errors never leave the `queryFn`: errors are replaced by safe messages so a
@@ -30,6 +30,9 @@ export type LoginRequest = {
   password: string;
   expiresInMins?: number;
 };
+
+/** The saved session's refresh token plus its profile (kept with the new tokens). */
+export type RefreshSessionRequest = Pick<Session, 'refreshToken' | 'user'>;
 
 /** DummyJSON `POST /users/add` fields used by Orbitly's registration form. */
 export type RegisterUserRequest = Omit<RegistrationValues, 'confirmPassword'>;
@@ -46,7 +49,13 @@ export const AuthErrorMessages = {
   timeout: 'The request timed out. Please try again.',
   invalidResponse: 'Unexpected response from the server. Please try again.',
   sessionNotSaved: "Signed in, but your session couldn't be saved on this device. Please try again.",
+  sessionRefreshFailed: "Couldn't renew your session. Please try again later.",
+  sessionRefreshNotSaved: "Your renewed session couldn't be saved on this device.",
+  sessionChanged: 'Your session changed while it was being renewed.',
 } as const;
+
+/** `data.code` of refreshSession's local (non-HTTP) failures; never contains tokens. */
+export type RefreshFailureCode = 'sessionNotSaved' | 'sessionChanged';
 
 const INVALID_RESPONSE_ERROR: FetchBaseQueryError = {
   status: 'CUSTOM_ERROR',
@@ -56,6 +65,18 @@ const INVALID_RESPONSE_ERROR: FetchBaseQueryError = {
 const SESSION_NOT_SAVED_ERROR: FetchBaseQueryError = {
   status: 'CUSTOM_ERROR',
   error: AuthErrorMessages.sessionNotSaved,
+};
+
+const REFRESH_NOT_SAVED_ERROR: FetchBaseQueryError = {
+  status: 'CUSTOM_ERROR',
+  error: AuthErrorMessages.sessionRefreshNotSaved,
+  data: { code: 'sessionNotSaved' satisfies RefreshFailureCode },
+};
+
+const SESSION_CHANGED_ERROR: FetchBaseQueryError = {
+  status: 'CUSTOM_ERROR',
+  error: AuthErrorMessages.sessionChanged,
+  data: { code: 'sessionChanged' satisfies RefreshFailureCode },
 };
 
 /**
@@ -101,6 +122,11 @@ const registrationErrorMessage = (status: number) =>
 
 const currentUserErrorMessage = (status: number) =>
   status === 401 || status === 403 ? AuthErrorMessages.sessionExpired : AuthErrorMessages.profileUnavailable;
+
+// Verified live (2026-12-13): an invalid/expired refresh token → 403 "Invalid refresh token";
+// a missing one → 401.
+const refreshErrorMessage = (status: number) =>
+  status === 401 || status === 403 ? AuthErrorMessages.sessionExpired : AuthErrorMessages.sessionRefreshFailed;
 
 /** The `baseQuery` RTK Query passes to a `queryFn` (fetchBaseQuery under the hood). */
 type RequestFn = (
@@ -186,7 +212,44 @@ export const authApi = baseApi.injectEndpoints({
         return user ? { data: user } : { error: INVALID_RESPONSE_ERROR };
       },
     }),
+
+    /**
+     * `POST /auth/refresh` with `{ refreshToken, expiresInMins }` → `{ accessToken, refreshToken }`
+     * (verified live; the response has no profile, so the saved `user` is kept). A mutation, so
+     * the refresh token never enters Redux state; its action args are redacted for DevTools.
+     *
+     * The new tokens go straight to SecureStore here and never leave this function. Success is
+     * reported only after they are saved, and only if the stored session is still the one being
+     * refreshed (`replaceSession`): after a logout or a new login meanwhile, nothing is written
+     * and the mutation fails with `data.code: 'sessionChanged'`. A save failure fails it with
+     * `'sessionNotSaved'`, leaving the old session in place. Result: the profile only.
+     */
+    refreshSession: build.mutation<AuthUser, RefreshSessionRequest>({
+      async queryFn({ refreshToken, user }, _api, _extraOptions, baseQuery) {
+        const result = await baseQuery({
+          url: `${DUMMYJSON_BASE_URL}/auth/refresh`,
+          method: 'POST',
+          body: { refreshToken, expiresInMins: SESSION_EXPIRES_IN_MINS },
+        });
+        if (result.error) {
+          return { error: toSafeError(result.error, refreshErrorMessage) };
+        }
+        const data = isRecord(result.data) ? result.data : {};
+        const next = parseSession({ accessToken: data.accessToken, refreshToken: data.refreshToken, user });
+        if (!next) {
+          return { error: INVALID_RESPONSE_ERROR };
+        }
+        let saved: boolean;
+        try {
+          saved = await replaceSession(refreshToken, next);
+        } catch {
+          return { error: REFRESH_NOT_SAVED_ERROR };
+        }
+        return saved ? { data: next.user } : { error: SESSION_CHANGED_ERROR };
+      },
+    }),
   }),
 });
 
-export const { useLoginMutation, useRegisterUserMutation, useGetCurrentUserMutation } = authApi;
+export const { useLoginMutation, useRegisterUserMutation, useGetCurrentUserMutation, useRefreshSessionMutation } =
+  authApi;

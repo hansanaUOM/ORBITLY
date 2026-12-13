@@ -6,7 +6,7 @@ import type { Action } from '@reduxjs/toolkit';
  * For these endpoints the arguments are secrets (passwords, access tokens), so they are redacted
  * before any Redux DevTools monitor can display them. Reducers still receive the real action.
  */
-export const SENSITIVE_ENDPOINTS: readonly string[] = ['login', 'registerUser', 'getCurrentUser'];
+export const SENSITIVE_ENDPOINTS: readonly string[] = ['login', 'registerUser', 'getCurrentUser', 'refreshSession'];
 
 export const REDACTED = '[redacted]';
 

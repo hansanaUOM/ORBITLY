@@ -60,7 +60,8 @@ beforeEach(() => {
   resetSecureStoreMock(secureStore);
   splash.hide.mockClear();
   resetToLaunchState();
-  fetchSpy = jest.spyOn(globalThis, 'fetch');
+  // Offline by default: the background session check (T17) that follows a restore fails to connect.
+  fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Network request failed'));
 });
 
 afterEach(() => {
@@ -98,14 +99,34 @@ describe('session restoration on launch', () => {
     expect(splash.hide).toHaveBeenCalledTimes(1);
   });
 
-  it('restores a saved session without any network request and without tokens in Redux', async () => {
+  it('restores a saved session without waiting for the network, and without tokens in Redux', async () => {
     saveStoredSession();
+    // The network never answers: restoration must not depend on it.
+    let failRequest: () => void = () => undefined;
+    const statusAtRequest: string[] = [];
+    fetchSpy.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          statusAtRequest.push(store.getState().auth.status);
+          failRequest = () => reject(new TypeError('Network request failed'));
+        })
+    );
 
     await renderRouter('./src/app');
 
     await waitFor(() => expect(screen).toHavePathname('/'));
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(store.getState().auth).toEqual({ status: 'signedIn', user });
+    expect(splash.hide).toHaveBeenCalledTimes(1);
+    // The restore itself made no request; the only one is T17's background /auth/me check, which
+    // starts after the user is already signed in.
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(statusAtRequest).toEqual(['signedIn']);
+    expect((fetchSpy.mock.calls[0][0] as Request).url).toBe('https://dummyjson.com/auth/me');
     expect(JSON.stringify(store.getState())).not.toContain(ACCESS_TOKEN);
+
+    await act(async () => failRequest()); // offline: the session is kept
+    expect(store.getState().auth).toEqual({ status: 'signedIn', user });
+    expect(screen).toHavePathname('/');
   });
 
   it('opens Login when no session is saved, and hides the splash', async () => {

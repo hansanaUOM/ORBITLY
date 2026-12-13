@@ -3,8 +3,10 @@ import * as SecureStore from 'expo-secure-store';
 import {
   clearSession,
   loadSession,
+  replaceSession,
   saveSession,
   SESSION_STORAGE_KEY,
+  WRITE_WAIT_LIMIT_MS,
 } from '@/features/auth/session-storage';
 import type { Session } from '@/features/auth/types';
 import { SecureStorageError } from '@/services/storage/secure-storage';
@@ -221,5 +223,99 @@ describe('storage errors', () => {
     expect(message).not.toContain(session.accessToken);
     expect(message).not.toContain(session.refreshToken);
     expect(message).toContain('orbitly.session');
+  });
+});
+
+describe('replaceSession (token refresh, T17)', () => {
+  const refreshed: Session = { ...session, accessToken: 'header.new-access.sig', refreshToken: 'header.new-refresh.sig' };
+
+  it('replaces the session when the stored one is still the session being refreshed', async () => {
+    await saveSession(session);
+
+    await expect(replaceSession(session.refreshToken, refreshed)).resolves.toBe(true);
+    await expect(loadSession()).resolves.toEqual(refreshed);
+  });
+
+  it('writes nothing when the session was deleted meanwhile (logout)', async () => {
+    await expect(replaceSession(session.refreshToken, refreshed)).resolves.toBe(false);
+    expect(setItemAsync).not.toHaveBeenCalled();
+    await expect(loadSession()).resolves.toBeNull();
+  });
+
+  it('writes nothing when a different session was saved meanwhile (new login or refresh)', async () => {
+    const newer: Session = { ...session, refreshToken: 'header.newer-refresh.sig' };
+    await saveSession(newer);
+    setItemAsync.mockClear();
+
+    await expect(replaceSession(session.refreshToken, refreshed)).resolves.toBe(false);
+    expect(setItemAsync).not.toHaveBeenCalled();
+    await expect(loadSession()).resolves.toEqual(newer);
+  });
+
+  it('rejects and keeps the old session when SecureStore cannot store the new one', async () => {
+    await saveSession(session);
+    setItemAsync.mockRejectedValueOnce(nativeError());
+
+    await expect(replaceSession(session.refreshToken, refreshed)).rejects.toBeInstanceOf(SecureStorageError);
+    await expect(loadSession()).resolves.toEqual(session);
+  });
+
+  it('runs after a logout requested earlier, so it cannot resurrect the deleted session', async () => {
+    await saveSession(session);
+    let finishDelete: () => void = () => undefined;
+    deleteItemAsync.mockImplementationOnce(
+      (key) =>
+        new Promise<void>((resolve) => {
+          finishDelete = () => {
+            store.__entries.delete(key);
+            resolve();
+          };
+        })
+    );
+
+    const logout = clearSession(); // native delete still in progress…
+    const replace = replaceSession(session.refreshToken, refreshed); // …when the refresh finishes
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(getItemAsync).not.toHaveBeenCalled(); // waits for the delete instead of reading the old session
+    finishDelete();
+
+    await logout;
+    await expect(replace).resolves.toBe(false);
+    await expect(loadSession()).resolves.toBeNull();
+  });
+
+  it('a logout requested after it runs afterwards, so the session ends up deleted', async () => {
+    await saveSession(session);
+
+    const replace = replaceSession(session.refreshToken, refreshed);
+    const logout = clearSession();
+
+    await expect(replace).resolves.toBe(true);
+    await logout;
+    await expect(loadSession()).resolves.toBeNull();
+  });
+
+  it('does not let a write that never settles block later writes forever', async () => {
+    jest.useFakeTimers();
+    try {
+      setItemAsync.mockImplementationOnce(() => new Promise<void>(() => undefined)); // hangs
+      void saveSession(session);
+
+      const logout = clearSession();
+      await jest.advanceTimersByTimeAsync(WRITE_WAIT_LIMIT_MS);
+
+      await expect(logout).resolves.toBeUndefined();
+      expect(deleteItemAsync).toHaveBeenCalledWith(SESSION_STORAGE_KEY);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reads are never queued behind writes (launch restore stays immediate)', async () => {
+    await saveSession(session);
+    setItemAsync.mockImplementationOnce(() => new Promise<void>(() => undefined)); // hangs
+    void saveSession(refreshed);
+
+    await expect(loadSession()).resolves.toEqual(session);
   });
 });

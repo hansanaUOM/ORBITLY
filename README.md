@@ -129,7 +129,8 @@ src/
   app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
   features/auth/  auth-slice.ts, types.ts (auth status, user profile, Session), validation.ts (form rules),
                   session-storage.ts (save/load/clear session in SecureStore),
-                  session-restore.ts (launch restore), logout.ts + use-logout.ts (logout),
+                  session-restore.ts (launch restore), session-validation.ts (online check + refresh),
+                  logout.ts + use-logout.ts (logout),
                   auth-parsers.ts (runtime validation), api/auth-api.ts (DummyJSON endpoints)
   features/profile/ components/profile-details.tsx, profile-avatar.tsx (Profile tab UI)
   services/storage/ secure-storage.ts (thin expo-secure-store wrapper)
@@ -199,7 +200,15 @@ Demo account: `emilys` / `emilyspass`.
 2. If a session is found, the app opens on the Home tabs. If none is found, it opens on Login. Neither screen flashes first.
 3. If the device's secure storage can't be read, Orbitly doesn't treat that as "signed out". It shows a "Try again" screen and keeps the saved session.
 4. A 10-second safety timeout means the splash can never hang.
-5. Only the user's profile is put into app state. Tokens stay in SecureStore. (Online token validation and refresh are planned for T17.)
+5. Only the user's profile is put into app state. Tokens stay in SecureStore.
+
+**Checking the session online (implemented, T17):**
+
+1. After a saved session has been restored, Orbitly checks it with DummyJSON (`GET /auth/me`) in the background. The app is already open, so the check never delays launch.
+2. If the access token has expired (HTTP 401), Orbitly renews it with `POST /auth/refresh` and saves the new tokens to SecureStore. Nothing changes on screen.
+3. If DummyJSON rejects the refresh token itself (HTTP 401/403), Orbitly logs out the normal way: the saved session is deleted first, then the app returns to Login.
+4. **Being offline never signs you out.** Network errors, timeouts and server errors keep the saved session, which is checked again on the next launch.
+5. A late answer can't undo a logout or overwrite a newer sign-in.
 
 **Registration (implemented, T14): simulated by DummyJSON.**
 
@@ -327,6 +336,7 @@ npx jest src/utils            # run tests in one folder
 - `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
 - `src/features/auth/components/__tests__/login-form-test.tsx`: Login form. Covers inline validation (empty submit), exact credentials sent, the session saved before sign-in, the loading state, friendly errors (wrong password, network, SecureStore failure), the password cleared after each attempt, and no logging
 - `src/__tests__/login-flow-test.tsx`: end-to-end sign-in through the real routes, ending on the Home tabs
+- `src/features/auth/__tests__/session-validation-test.ts`, `src/__tests__/session-validation-flow-test.tsx`: online session check (valid token, refresh after 401, logout after a rejected refresh token, offline / timeout / 5xx / save failures keeping the session, logout and login races, no requests without a session or after a normal login) and the `refreshSession` endpoint. `session-storage-test.ts` covers write ordering and `replaceSession`
 - `src/features/auth/__tests__/session-restore-test.ts`, `src/__tests__/session-restore-flow-test.tsx`: session restoration on launch. Covers a saved session leading to the tabs (offline, no tokens in Redux), no session leading to Login, no screen flashing while restoring, the splash hidden exactly once, storage failures leading to a retry screen (not Login) followed by a successful retry, and the safety timeout
 - `src/features/auth/components/__tests__/register-form-test.tsx`, `src/__tests__/registration-flow-test.tsx`, `src/features/auth/__tests__/registration-notice-test.ts`: registration validation, the exact request, the simulated-registration notice and pre-filled username on Login, no passwords in navigation state, no sign-in or session, friendly API errors, and no stale or forged notices
 - `src/features/auth/__tests__/logout-test.ts`, `src/features/profile/components/__tests__/profile-details-test.tsx`, `src/__tests__/logout-flow-test.tsx`: Profile details and avatar fallback (empty, invalid or failed image), logout order (session deleted before sign-out), API cache reset, Login after logout and on the next launch, storage failures keeping the user signed in with a retry, and a single deletion for repeated taps

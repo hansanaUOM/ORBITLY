@@ -130,6 +130,47 @@ describe('Redux DevTools action sanitizer', () => {
     store.dispatch(baseApi.util.resetApiState());
   });
 
+  it('redacts the refresh token from real refreshSession actions, and no token reaches the state (T17)', async () => {
+    const OLD_REFRESH = 'eyJhbGciOi.old-refresh-token.sig';
+    const NEW_ACCESS = 'eyJhbGciOi.new-access-token.sig';
+    const NEW_REFRESH = 'eyJhbGciOi.new-refresh-token.sig';
+    const user = {
+      id: 1,
+      username: 'emilys',
+      firstName: 'Emily',
+      lastName: 'Johnson',
+      email: 'emily.johnson@x.dummyjson.com',
+      image: 'https://dummyjson.com/icon/emilys/128',
+    };
+    const secureStore = SecureStore as unknown as SecureStoreMock;
+    secureStore.__entries.set(
+      'orbitly.session',
+      JSON.stringify({ accessToken: ACCESS_TOKEN, refreshToken: OLD_REFRESH, user })
+    );
+    const { store, actions } = storeRecordingActions();
+    fetchSpy.mockResolvedValue(
+      new Response(JSON.stringify({ accessToken: NEW_ACCESS, refreshToken: NEW_REFRESH }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    const result = await store.dispatch(authApi.endpoints.refreshSession.initiate({ refreshToken: OLD_REFRESH, user }));
+
+    expect(result.data).toEqual(user);
+    const refreshActions = actions.filter((action) => JSON.stringify(action).includes('"endpointName":"refreshSession"'));
+    expect(refreshActions.length).toBeGreaterThanOrEqual(2);
+    expect(refreshActions.some((action) => JSON.stringify(action).includes(OLD_REFRESH))).toBe(true); // raw (finding)
+    refreshActions.forEach((action) => {
+      const sanitized = JSON.stringify(redactSensitiveActionArgs(action));
+      [OLD_REFRESH, NEW_ACCESS, NEW_REFRESH].forEach((token) => expect(sanitized).not.toContain(token));
+    });
+    [ACCESS_TOKEN, OLD_REFRESH, NEW_ACCESS, NEW_REFRESH].forEach((token) => {
+      expect(JSON.stringify(store.getState())).not.toContain(token);
+    });
+    store.dispatch(baseApi.util.resetApiState());
+  });
+
   it('does not mutate the original action that reducers receive', () => {
     const action = {
       type: 'api/executeMutation/pending',
@@ -151,7 +192,7 @@ describe('Redux DevTools action sanitizer', () => {
   });
 
   it('covers every auth endpoint that takes secrets', () => {
-    expect([...SENSITIVE_ENDPOINTS].sort()).toEqual(['getCurrentUser', 'login', 'registerUser']);
+    expect([...SENSITIVE_ENDPOINTS].sort()).toEqual(['getCurrentUser', 'login', 'refreshSession', 'registerUser']);
     SENSITIVE_ENDPOINTS.forEach((name) => {
       expect(Object.keys(authApi.endpoints)).toContain(name);
     });

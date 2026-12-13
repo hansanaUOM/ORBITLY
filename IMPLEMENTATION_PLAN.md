@@ -41,7 +41,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 |---|---|---|
 | 0 – Preparation | T00 | COMPLETED |
 | 1 – Foundation | T01–T09 | COMPLETED |
-| 2 – Authentication | T10–T17 | NOT STARTED |
+| 2 – Authentication | T10–T17 | COMPLETED (automated checks; device verification of T15–T17 pending) |
 | 3 – API layer | T18–T22 | NOT STARTED |
 | 4 – Main application | T23–T29 | NOT STARTED |
 | 5 – Offline-first (mandatory) | T30–T36 | NOT STARTED |
@@ -1079,7 +1079,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T17 (session validation and token refresh). Its prerequisite (T16) is COMPLETED (pending the user's device check).
 
 ## T17 — Session validation and token refresh (online only)
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13) — automated checks pass; real-device verification pending
 - **Objective:** When online at startup, validate the token with `/auth/me`; on 401 try `/auth/refresh`; if that fails, sign out.
 - **Why:** DummyJSON tokens expire (default 60 min); keeps the session realistic without breaking offline use.
 - **Prerequisites:** T16 (and ideally T30 for connectivity; if T30 isn't done, attempt only and treat network errors as "keep session")
@@ -1088,6 +1088,71 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Hard to reproduce expiry manually — rely on tests; optionally log in with `expiresInMins: 1` in a temporary local run (revert after).
 - **Expected outcome:** Robust session handling.
+- **Outcome (T17):**
+  - **DummyJSON behaviour verified live (2026-12-13):**
+    - `/auth/me`: valid token → 200 (the full user, including `password`/`ssn`); **expired → 401 "Token Expired!"**; malformed or forged → **500 "invalid token"**; no header → 401.
+    - `/auth/refresh` with `{ refreshToken, expiresInMins }`: valid → 200 `{ accessToken, refreshToken }` (no profile); invalid → **403 "Invalid refresh token"**; missing → 401.
+    - The docs say tokens are also set as cookies; Orbitly always sends the token explicitly.
+  - **`validateSession` thunk** (`src/features/auth/session-validation.ts`):
+    - Started by the root layout (`restoreThenValidate`) only after `restoreSession` fulfils with a user, and not awaited, so the splash and routes depend on the offline restore alone. Not started after a normal login.
+    - Reads tokens with `loadSession()` and calls `getCurrentUser` (on 200 → `valid`).
+    - Only a **401** triggers `refreshSession`. A **401/403** from refresh → `logOut()`, which deletes the session first and keeps the user signed in if that fails (`logoutFailed`).
+    - Everything else → `kept`: network, timeout, 5xx including the 500 "invalid token", 403/404 from `/auth/me`, invalid bodies, SecureStore read or save failures.
+    - No Redux writes on success; the profile isn't updated from `/auth/me`, because re-saving it could race with logout and DummyJSON profiles are static.
+    - Mutations are dispatched with `track: false`, so `state.api` stays clean. The thunk runs only while `signedIn`, never twice at once.
+  - **`refreshSession` mutation** (`auth-api.ts`, private `queryFn`):
+    - `POST /auth/refresh` `{ refreshToken, expiresInMins: 60 }`. The tokens are validated with `parseSession` together with the stored `user`.
+    - The new tokens are saved with `replaceSession` **before** success is reported, and the mutation returns `AuthUser` only.
+    - A save failure → `CUSTOM_ERROR` with `data.code: 'sessionNotSaved'` (old session kept). The stored session changed meanwhile → `'sessionChanged'` (nothing written).
+    - Errors go through `toSafeError` (401/403 → `sessionExpired`, otherwise `sessionRefreshFailed`).
+    - Added to `SENSITIVE_ENDPOINTS`.
+  - **Race protection:**
+    - (a) The thunk is tied to the signed-in `user` object it started with. If that changed (logout, or logout followed by a new login), the result is `stale`: no refresh request, no `logOut()`.
+    - (b) `session-storage.ts` writes are serialized (`saveSession` / `replaceSession` / `clearSession`) and `replaceSession` is a compare-and-replace on the refresh token, so a late refresh can't recreate a deleted session or overwrite a newer login.
+    - (c) A write waits at most 5 s for the previous one, so a hung native call can't block logout.
+    - (d) Reads aren't queued. An earlier draft queued reads too; T15's own timeout test exposed that a hung read would then block every later restore retry, so this was fixed before completion.
+  - **Tests (48 new, 320 total):**
+    - `session-validation-test.ts` (32): valid, refresh, save-before-success order, logout on 403/401, delete-before-sign-out order, `logoutFailed`, 5 `/auth/me` and 4 `/auth/refresh` temporary-failure cases, save failure, storage read failure, classification tables, 4 race tests, no-request cases, deduplication, and endpoint tests.
+    - `session-storage-test.ts` (+8): `replaceSession` and write ordering, including the hang limit and unqueued reads.
+    - `session-validation-flow-test.tsx` (7, real routes): background refresh stays on Home; rejected refresh → Login with the session deleted; offline and 503 stay on Home; no request without a session, after a restore failure, or after a normal login.
+    - `devtools-test.ts` (+1): real `refreshSession` actions are redacted.
+  - **Existing tests updated (intent kept):**
+    - `devtools-test` list now includes `refreshSession` (the list is meant to grow).
+    - `session-restore-flow-test`: now stubs `fetch` offline. Its "no network request" test now proves the stronger property: the tabs open while the network never answers, the only request is the background `/auth/me` made after `signedIn`, and the session is kept when it fails.
+    - `logout-flow-test`: stubs `/auth/me` and checks that no request is made *during logout*.
+  - **Mutation checks** (each reverted; files verified byte-identical afterwards):
+
+    | Breakage | Tests failed |
+    |---|---|
+    | refresh on any `/auth/me` error | 8 |
+    | logout on any refresh error | 6 |
+    | `signedOut()` instead of `logOut()` | 7 |
+    | no compare in `replaceSession` | 4 |
+    | success before the save finishes | 3 |
+    | no race checks | 4 |
+    | validation never started | 6 |
+    | `refreshSession` not redacted | 2 |
+    | no in-progress guard | 1 |
+    | unordered writes | 2 |
+  - **Files created:** `src/features/auth/session-validation.ts`, `src/features/auth/__tests__/session-validation-test.ts`, `src/__tests__/session-validation-flow-test.tsx`.
+  - **Modified:**
+    - Code: `src/features/auth/api/auth-api.ts`, `src/features/auth/session-storage.ts`, `src/store/devtools.ts`, `src/app/_layout.tsx`.
+    - Tests: `session-storage-test.ts`, `devtools-test.ts`, `session-restore-flow-test.tsx`, `logout-flow-test.tsx`.
+    - Docs: `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`.
+    - **Dependencies:** none.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **320/320 (30 suites) in 3 consecutive runs**, with no timeouts, teardown or console warnings
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.3 MB)
+    - `npx expo-doctor` → 20/20
+    - No `console.*` in app code; the only `signedOut()` dispatch is inside `logOut()`.
+  - **Limitations:**
+    - A forged or malformed access token gets DummyJSON's 500 and is kept (it can't be told apart from an outage).
+    - No request timeout yet (T19). A hanging check only delays the background refresh and never blocks the UI.
+    - The check runs once per launch, not on reconnect (T35 may add that).
+    - No "session expired" notice on Login (no new UI, per scope).
+  - **Next task:** T18 (environment configuration and NASA API key). Its prerequisite (T08) is COMPLETED.
 
 ---
 
