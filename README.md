@@ -41,7 +41,8 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Favourites: add/remove, dedicated tab, persisted per user | Planned |
 | Offline banner, cached feed, offline favourites, auto-refresh on reconnect | Planned |
 | Profile tab with user details | Planned |
-| Space-themed design system with Feather icons | Planned |
+| Space-themed design tokens (colours, spacing, radii, typography), dark by default | Implemented |
+| Feather icons and reusable UI components | Planned |
 | Bonus: Reanimated interaction (or dark-mode toggle) | Planned (optional) |
 
 ## Offline-first (mandatory feature)
@@ -120,7 +121,7 @@ Current:
 src/
   app/            _layout.tsx (root Stack), index.tsx (minimal Orbitly home screen)
   components/     themed-text.tsx, themed-view.tsx
-  constants/      theme.ts (template tokens; Orbitly design system in T04)
+  constants/      theme.ts (Orbitly design tokens)
   hooks/          use-theme.ts, use-color-scheme(.web).ts
   utils/          format-date.ts (+ __tests__/)
   global.css      web font variables (from template)
@@ -165,6 +166,15 @@ src/
 - **Slices** hold client state that isn't server data: auth session, favourites, connectivity, and the persisted feed cache.
 - **Listener middleware** persists favourites and writes the feed cache only when a request succeeds. This makes "never overwrite the cache on failure" explicit and testable.
 - `redux-persist` was not chosen, because it would persist the whole state automatically and make it harder to guarantee that tokens never reach AsyncStorage and that failed refreshes never replace good data.
+
+### Design system
+
+All styling comes from `src/constants/theme.ts`:
+
+- **Colours:** a dark deep-space palette (default, background `#0B0D17`, nebula-violet primary `#8C7CFF`, cyan accent `#3DD6F5`) and a light palette with the same semantic keys (`background`, `surface`, `text`, `primary`, `warning`, …). Text colours meet WCAG AA contrast (≥ 4.5:1) on every background.
+- **`Spacing`, `Radius`, `Typography`** (`display`, `title`, `heading`, `body`, `caption`, `label`) using system fonts.
+- **`TouchTarget = 48`** for minimum touch-target size.
+- `ThemedText` and `ThemedView` apply these tokens. The app is always dark, regardless of the phone's setting.
 
 ### Local persistence (planned)
 
@@ -233,6 +243,9 @@ npx jest src/utils            # run tests in one folder
 **Current suites:**
 
 - `src/utils/__tests__/format-date-test.ts`: date formatting for API dates and timestamps (valid dates, leap days, impossible dates, time-zone-safe calendar dates, invalid input)
+- `src/components/__tests__/themed-components-test.tsx`: the theme palettes and the `ThemedText`/`ThemedView` components
+
+CSS imports are mapped to an empty stub (`test/style-mock.js`) so components that import the theme can be tested.
 
 **Planned suites:**
 
@@ -259,7 +272,8 @@ An optional Maestro E2E flow is planned in T38.
 3. **Custom write-on-success feed cache instead of `redux-persist`.** This makes it explicit that only valid, successful responses update the offline cache, which is what the offline requirement asks for.
 4. **Split storage by sensitivity.** Tokens go in SecureStore (Keychain/Keystore). Non-sensitive favourites and the feed cache go in AsyncStorage.
 5. **News-first Home with an independent APOD section.** The Spaceflight News API was reliable during development checks, while NASA APOD returned errors. Keeping them independent means one API outage doesn't break the Home screen.
-6. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
+6. **Dark-first design (approved).** A space app reads best on a deep-space background, so dark is the default and the only active theme. The palette is fixed in code, so it is dark even in Expo Go, where `userInterfaceStyle` isn't applied. A matching light palette exists for an optional theme toggle later.
+7. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
 
 *(Decisions are tracked in `CLAUDE.md` §10 and may be refined during development.)*
 

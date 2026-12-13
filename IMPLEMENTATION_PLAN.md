@@ -40,7 +40,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | Phase | Tasks | Status |
 |---|---|---|
 | 0 – Preparation | T00 | COMPLETED |
-| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T03 done) |
+| 1 – Foundation | T01–T09 | IN PROGRESS (T01–T04 done) |
 | 2 – Authentication | T10–T17 | NOT STARTED |
 | 3 – API layer | T18–T22 | NOT STARTED |
 | 4 – Main application | T23–T29 | NOT STARTED |
@@ -220,7 +220,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T04 (design tokens). Its prerequisite (T03) is COMPLETED.
 
 ## T04 — Design tokens (colours, spacing, typography, radii)
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-13)
 - **Objective:** Turn `src/constants/theme.ts` into Orbitly's design system.
 - **Why:** Assignment requires centralised theme colours, spacing and typography.
 - **Prerequisites:** T03
@@ -237,6 +237,58 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Home placeholder renders with the new dark space background and text colours.
 - **Expected outcome:** Single source of truth for styling.
+- **Outcome:**
+  - **D8 approved** (dark default, full light palette kept). `app.json` `userInterfaceStyle` changed from `automatic` to `dark`. `npx expo config --type introspect` confirms iOS `UIUserInterfaceStyle: Dark` and the Android `expo_system_ui_user_interface_style` resource (`expo-system-ui` is installed). Name, slug (`ORBITLY`), scheme and splash config are unchanged.
+  - **`src/constants/theme.ts`** exports:
+    - `Colors.dark` / `Colors.light`, with 14 identical keys checked via `satisfies Record<ColorSchemeName, Palette>`: `background, surface, surfaceElevated, border, text, textSecondary, textMuted, primary, onPrimary, accent, success, warning, danger, overlay`. `onPrimary` was added beyond the requested list, because T06 buttons need a text colour on `primary`.
+    - Types `ColorSchemeName`, `ThemeColors`, `ThemeColor`, `TypographyVariant`, plus `DefaultColorScheme = 'dark'`.
+    - `Spacing`: unchanged keys/values `half 2, one 4, two 8, three 16, four 24, five 32, six 64`; existing consumers unaffected.
+    - `Radius`: `sm 8, md 12, lg 20, full 9999` (pills/circles).
+    - `Typography`: `display 34/41 w700, title 28/34 w700, heading 20/26 w600, body 16/24 w400, caption 13/18 w400, label 14/20 w600`, using system fonts.
+    - `Fonts` (kept as-is; system font families, with web values from `global.css`), `TouchTarget = 48`, `MaxContentWidth = 800` (unchanged).
+    - **Removed:** `BottomTabInset` (no consumers; it only existed for the removed NativeTabs).
+  - **Palettes:**
+    - Dark: background `#0B0D17`, surface `#151A2D`, surfaceElevated `#1F2640`, border `#2E3654`, text `#F4F6FF`, textSecondary `#B6BED8`, textMuted `#8F97B5`, primary `#8C7CFF`, onPrimary `#0B0D17`, accent `#3DD6F5`, success `#34D399`, warning `#FBBF24`, danger `#F87171`, overlay `rgba(11, 13, 23, 0.72)`.
+    - Light: background `#F5F6FB`, surface `#FFFFFF`, surfaceElevated `#ECEFF7`, border `#D3D8E8`, text `#0B0D17`, textSecondary `#3B4360`, textMuted `#5B6380`, primary `#5A45DB`, onPrimary `#FFFFFF`, accent `#0B6F8A`, success `#04775A`, warning `#9A5B04`, danger `#B42323`, overlay `rgba(11, 13, 23, 0.5)`.
+  - **Contrast check:** a node script using the WCAG 2.x relative-luminance formula. Every text and semantic colour is ≥ 4.5:1 on background, surface and surfaceElevated in both palettes:
+    - lowest dark: primary on surfaceElevated 4.57
+    - lowest light: warning on surfaceElevated 4.71
+    - onPrimary on primary: 5.94 (dark) / 6.35 (light)
+    - **Exception:** `border` is 1.63:1 (dark) / 1.32:1 (light). It is decorative only and below the 3:1 non-text minimum, so T06 inputs must not rely on `border` alone.
+  - **`useTheme()`** returns `Colors[DefaultColorScheme]`. It **deliberately ignores the device scheme**: Expo docs say `userInterfaceStyle` applies to native builds (Android needs `expo-system-ui`), and don't state that it applies in Expo Go. The fixed palette guarantees dark everywhere. `src/hooks/use-color-scheme(.ts|.web.ts)` are now unused but were kept for the bonus toggle (T42).
+  - **`ThemedText` API change:**
+    - `type` is now `display | title | heading | body | caption | label` (default `body`), mapped to `Typography`. `themeColor` (default `text`) is kept.
+    - The old variants `default, small, smallBold, subtitle, link, linkPrimary, code` were removed. Their only consumer (Home `type="title"`) was migrated to `type="display"` to keep the large brand title.
+  - **`ThemedView` API change:** `type` is now a `SurfaceColor` (`background | surface | surfaceElevated | overlay`, default `background`). The unused, non-functional `lightColor`/`darkColor` props were removed.
+  - **`src/app/_layout.tsx`:**
+    - The navigation `ThemeProvider` now uses `DarkTheme` with Orbitly's palette (primary, background, card = surface, text, border, notification = danger), independent of the device setting.
+    - Added `<StatusBar style="light" />` (`expo-status-bar`, already installed) so status-bar icons stay readable on the dark background when the phone is in light mode.
+  - **Jest CSS fix:** `package.json` `jest.moduleNameMapper` `{"\\.css$": "<rootDir>/test/style-mock.js"}` → `test/style-mock.js` (`module.exports = {}`). Jest merges this with `jest-expo`'s own mappers and checks project entries first. Metro ignores the Jest config; the Android export still bundles the real `global.css`. Proof: `npx jest --config '{"preset":"jest-expo"}' src/components` still fails with `SyntaxError: Unexpected token ':'`, while the project config passes.
+  - **New test:** `src/components/__tests__/themed-components-test.tsx` (7 tests):
+    - dark default + `#0B0D17`
+    - light/dark key parity
+    - ThemedText default body typography + text colour
+    - ThemedText display + textSecondary
+    - style override
+    - ThemedView renders children on background
+    - ThemedView `type="surface"`
+  - **Files created:** `test/style-mock.js`, `src/components/__tests__/themed-components-test.tsx`.
+  - **Files modified:** `src/constants/theme.ts`, `src/hooks/use-theme.ts`, `src/components/themed-text.tsx`, `src/components/themed-view.tsx`, `src/app/_layout.tsx`, `src/app/index.tsx`, `app.json`, `package.json`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`. **Deleted:** none. **Dependencies:** none added or removed.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → exit 0, 2 suites, **25/25 passed** (18 format-date + 7 themed components)
+    - `npm run lint` → exit 0
+    - `npx eslint .` → exit 0
+    - `npm run typecheck` → exit 0
+    - `npx expo export --platform android --output-dir <scratchpad>` → exit 0 (Hermes bundle 2.9 MB)
+    - A grep for hex/rgb literals in `src` outside `theme.ts` (excluding tests) → none
+  - **Not verified by Claude:** the appearance in Expo Go (the user must check).
+  - **Manual verification:** run `npx expo start --clear` and open in Expo Go. Expect:
+    - a `#0B0D17` deep-space background
+    - a large bold white "Orbitly" title (34 pt) and a light grey-blue tagline
+    - light status-bar icons
+    - the same dark look with the phone in **light** mode
+    - no crash or blank screen
+  - **Next task:** T05 (Feather icons + `Icon` component). Its prerequisite (T04) is COMPLETED.
 
 ## T05 — Feather icon setup and `Icon` component
 - **Status:** NOT STARTED
@@ -246,6 +298,9 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Scope:**
   - Check Expo SDK 58 icon guide + `@react-native-vector-icons/feather` README. Install via `npx expo install`. Confirm it renders in Expo Go (or note dev-build requirement). If it doesn't work in the current workflow, fall back to `@expo/vector-icons/Feather` and record why in `CLAUDE.md` §3.6.
   - `src/components/ui/icon.tsx`: typed `name` (Feather glyph names), `size`, `color` defaulting to theme tokens.
+  - **Context from T04:**
+    - Colour props should accept a `ThemeColor` key (e.g. `'textSecondary'`) resolved through `useTheme()`, rather than raw hex values.
+    - The `jest-expo` preset maps `react-native-vector-icons(/…)` to `@expo/vector-icons` in Jest. Check how this interacts with the chosen package (`@react-native-vector-icons/feather` uses a different, scoped name, so it isn't affected by that mapper). Add an RNTL render test for `Icon`.
 - **Expected files:** `package.json`, `src/components/ui/icon.tsx`.
 - **Acceptance criteria:** An icon renders on the placeholder Home on a device; `name` is type-checked; standard checks pass.
 - **Checks:** standard checks.
@@ -257,7 +312,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Objective:** Build `Button` (primary/secondary/ghost, loading, disabled), `IconButton`, and `TextField` (label, error text, secure entry toggle).
 - **Why:** Reused by auth forms, details and favourites; enforce ≥48dp touch targets once.
 - **Prerequisites:** T05
-- **Scope:** `src/components/ui/button.tsx`, `icon-button.tsx`, `text-field.tsx`; accessibility props; pressed states; use tokens only. One RNTL test (e.g. Button disabled/loading does not fire `onPress`). RNTL v14: `await render(...)`, `await fireEvent.press(...)`. Make sure the theme's CSS import is handled (see T04 note).
+- **Scope:** `src/components/ui/button.tsx`, `icon-button.tsx`, `text-field.tsx`; accessibility props; pressed states; use tokens only. One RNTL test (e.g. Button disabled/loading does not fire `onPress`). RNTL v14: `await render(...)`, `await fireEvent.press(...)`. The CSS import is now handled by the Jest mapper (T04). Use `onPrimary` for text on `primary` buttons. Inputs need a visible boundary of ≥ 3:1: `border` is only 1.63:1, so use e.g. `textMuted` for the input outline or the focus state.
 - **Acceptance criteria:** Components have min height/width 48; RNTL test passes; standard checks pass.
 - **Checks:** standard checks.
 - **Manual verification:** Temporarily visible on the placeholder Home (remove before finishing) **or** verified via test only — state which.

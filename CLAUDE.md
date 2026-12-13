@@ -185,13 +185,31 @@ src/
 - Jest 30 with the `jest-expo` preset (`npm test` runs once). React Native Testing Library **v14** with its `test-renderer` peer for components (`react-test-renderer` is deprecated with React 19 — do not use it).
 - RNTL v14: `render`, `fireEvent.*`, `act` and `renderHook` are **async**, so always `await` them. Matchers like `toBeOnTheScreen()` work without a setup file. Docs are bundled at `node_modules/@testing-library/react-native/docs/`.
 - Write tests in TypeScript (`*-test.ts` / `*-test.tsx`). ESLint relies on the TypeScript compiler for undefined-name checks, so Jest globals need no imports. A `.js` test would need ESLint Jest globals.
-- Jest can't parse `.css` imports. The template's `theme.ts` imports `global.css`; T04 must resolve this (see plan).
+- **CSS in Jest:** `.css` imports are mapped to the empty stub `test/style-mock.js` via `package.json` → `jest.moduleNameMapper` (`"\\.css$"`). This is why component tests can import `@/constants/theme` (which imports `global.css`). Don't remove the mapper or the real `global.css`. If another non-JS file type breaks Jest, add a stub mapping the same way.
+- Component tests use `toHaveStyle` with token values (e.g. `Typography.body`, `Colors[DefaultColorScheme].text`) instead of hard-coded numbers. Example: `src/components/__tests__/themed-components-test.tsx`.
 
 ### 3.12 Current app state notes (keep updated)
 - **Splash screen:** since T03 the root layout no longer calls `SplashScreen.preventAutoHideAsync()` (the template's animated overlay that hid it was removed), so the native splash auto-hides. T15 (session restore) must reintroduce `preventAutoHideAsync()` + `hideAsync()` deliberately.
-- **Brand background colour:** `#0B0D17` (deep space) is used for the splash and Android adaptive-icon backgrounds in `app.json`. T04 should use it as the dark `background` token, or update `app.json` to match whatever token it chooses.
+- **Brand background colour:** `#0B0D17` (deep space) is `Colors.dark.background` and is also hard-coded in `app.json` (splash + Android adaptive icon). If the token changes, update `app.json` too.
+- **Root layout (T04):** the navigation `ThemeProvider` uses `DarkTheme` overridden with palette tokens, and `<StatusBar style="light" />` is rendered. `src/hooks/use-color-scheme(.ts|.web.ts)` are currently unused (kept for the T42 bonus toggle).
 - **Unused dependencies:** these template dependencies are installed but not imported by app code: `expo-device`, `expo-symbols`, `expo-glass-effect`, `@expo/ui`. They were kept on purpose (no removals without a reason); review them in T40.
 - Remaining template assets: `icon.png`, `splash-icon.png`, `favicon.png`, `android-icon-*`, `assets/expo.icon/` (iOS icon). They still show Expo branding until T41 replaces them.
+
+### 3.13 Design system (T04) — `src/constants/theme.ts`
+- **`Colors.dark` / `Colors.light`**, with identical semantic keys (type `ThemeColors`, key type `ThemeColor`):
+  - `background, surface, surfaceElevated, border`
+  - `text, textSecondary, textMuted`
+  - `primary, onPrimary, accent`
+  - `success, warning, danger, overlay`
+  - Use semantic keys, never raw hex values, in components.
+  - `onPrimary` is for text/icons on `primary`.
+  - `warning` is for the offline banner.
+  - `border` is **decorative only** (< 3:1). Interactive boundaries need ≥ 3:1 (e.g. `textMuted`).
+- **`useTheme()`** returns the active palette, which is always dark (`DefaultColorScheme`, D8). Don't read `useColorScheme()` for styling.
+- **`Spacing`** (`half 2, one 4, two 8, three 16, four 24, five 32, six 64`), **`Radius`** (`sm 8` controls/badges, `md 12` cards, `lg 20` large cards/sheets, `full 9999` pills & circles), **`Typography`** (`display, title, heading, body, caption, label`; spread into styles), **`TouchTarget = 48`**, **`MaxContentWidth = 800`**, **`Fonts`** (system families).
+- **`ThemedText`:** props `type: TypographyVariant` (default `body`) and `themeColor: ThemeColor` (default `text`).
+- **`ThemedView`:** prop `type: 'background' | 'surface' | 'surfaceElevated' | 'overlay'` (default `background`).
+- **Adding a colour:** add it to **both** palettes with a contrast check (≥ 4.5:1 for text, ≥ 3:1 for large text/UI boundaries). The `Palette` type enforces key parity at compile time.
 - Priority test targets: form validation, normalisers/type guards, favourites reducer, feed-cache "never overwrite on failure" logic, offline banner rendering.
 - Mock native modules (SecureStore, AsyncStorage, NetInfo) using their official jest mocks where provided.
 - Maestro E2E flows are optional (T38).
@@ -273,6 +291,6 @@ Never claim something works unless it was verified. Clearly separate checks Clau
 | D5 | Registration: call `POST /users/add` (simulated), show success, then return to Login with the username pre-filled and a notice that DummyJSON does not persist new accounts (verified: new users cannot log in). Demo credentials shown on the Login screen. | Proposed — **needs user approval** |
 | D6 | Home is built on **Spaceflight News** (reliable, verified); NASA APOD is a separate "Astronomy Picture" section with its own loading/error/cached state, because APOD returned 503 on 2026-12-13. | Proposed — **needs user approval** |
 | D7 | JS `Tabs` (expo-router) replace template `NativeTabs` to render Feather icons. | Proposed |
-| D8 | Dark, space-themed palette is the default; light tokens kept for a possible dark-mode-toggle bonus. | Proposed |
+| D8 | Dark, space-themed palette is the default (`#0B0D17` background); light palette with identical keys kept for a possible dark-mode-toggle bonus. `userInterfaceStyle: "dark"`; `useTheme()` always returns the dark palette. | **Approved** (applied in T04) |
 | D9 | Favourites stored per user ID and kept on logout (only the session is cleared). | Proposed |
 | D10 | App identity. **Display name `"Orbitly"` — APPROVED and applied (T03).** Slug change `ORBITLY` → `orbitly` — **NOT approved; slug stays `ORBITLY`** pending a separate decision. Scheme stays `orbitly`. No bundle/package identifiers are set in `app.json`; don't add or change them without approval. | Partially approved (name only) |

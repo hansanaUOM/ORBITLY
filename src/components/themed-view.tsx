@@ -1,16 +1,18 @@
 import { View, type ViewProps } from 'react-native';
 
-import { ThemeColor } from '@/constants/theme';
+import { type ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
+/** Palette colours intended for use as view backgrounds. */
+export type SurfaceColor = Extract<ThemeColor, 'background' | 'surface' | 'surfaceElevated' | 'overlay'>;
+
 export type ThemedViewProps = ViewProps & {
-  lightColor?: string;
-  darkColor?: string;
-  type?: ThemeColor;
+  /** Background colour from the palette. Defaults to `background`. */
+  type?: SurfaceColor;
 };
 
-export function ThemedView({ style, lightColor, darkColor, type, ...otherProps }: ThemedViewProps) {
+export function ThemedView({ style, type = 'background', ...rest }: ThemedViewProps) {
   const theme = useTheme();
 
-  return <View style={[{ backgroundColor: theme[type ?? 'background'] }, style]} {...otherProps} />;
+  return <View style={[{ backgroundColor: theme[type] }, style]} {...rest} />;
 }

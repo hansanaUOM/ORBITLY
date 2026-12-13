@@ -9,7 +9,7 @@ export default function HomeScreen() {
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.content}>
-        <ThemedText type="title" style={styles.centered}>
+        <ThemedText type="display" style={styles.centered}>
           Orbitly
         </ThemedText>
         <ThemedText themeColor="textSecondary" style={styles.centered}>
