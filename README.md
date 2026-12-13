@@ -33,15 +33,19 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Feature | Status |
 |---|---|
 | Navigation: separate auth flow, bottom tabs (Home, Favourites, Profile), Home → Details stack with typed route params | Implemented (screens are placeholders) |
-| Registration & login with validation (DummyJSON) | Planned |
-| Secure session storage (Keychain / Keystore via `expo-secure-store`) | Planned |
-| Session restore on launch, logout | Planned |
+| Login/registration form validation rules (pure, tested; forms not built yet) | Implemented |
+| DummyJSON auth API layer: login, simulated registration, current user (RTK Query; tokens kept out of Redux) | Implemented (not yet used by a screen) |
+| Login screen: validation, DummyJSON sign-in, session saved to SecureStore before entering the app, friendly errors, demo-account hint | Implemented |
+| Registration screen: validation, simulated DummyJSON registration, return to Login with the username pre-filled and an honest notice | Implemented |
+| Secure session storage service (Keychain / Keystore via `expo-secure-store`; not yet used by login) | Implemented |
+| Session restore on launch (offline, splash kept until checked, retry on storage errors) | Implemented |
+| Logout: deletes the saved session from SecureStore first, then signs out and clears the API cache; stays signed in with a retry if deletion fails | Implemented |
 | Home: spaceflight news cards + NASA Astronomy Picture of the Day | Planned |
 | Loading, error (with retry) and empty states | Planned |
 | Details screen (loaded by ID) with external "read more" link | Planned |
 | Favourites: add/remove, dedicated tab, persisted per user | Planned |
 | Offline banner, cached feed, offline favourites, auto-refresh on reconnect | Planned |
-| Profile tab with user details | Planned |
+| Profile tab: name, username, email, avatar with fallback icon | Implemented |
 | Space-themed design tokens (colours, spacing, radii, typography), dark by default | Implemented |
 | Feather icons via a shared `Icon` component | Implemented |
 | Reusable accessible controls: `Button`, `IconButton`, `TextField` (not yet used by a screen) | Implemented |
@@ -81,7 +85,7 @@ Orbitly is designed to work **offline-first**:
 | Images | `expo-image` | Installed |
 | Animation | `react-native-reanimated` 4 | Installed |
 | State / data fetching | Redux Toolkit 2 + RTK Query, React Redux 9 | Store foundation implemented; endpoints and slices planned |
-| Secure storage | `expo-secure-store` | Planned |
+| Secure storage | `expo-secure-store` | Implemented (session storage service) |
 | Local storage | `@react-native-async-storage/async-storage` | Planned |
 | Connectivity | `@react-native-community/netinfo` | Planned |
 | Icons | Feather (`@react-native-vector-icons/feather`, works in Expo Go) | Implemented |
@@ -123,7 +127,13 @@ Current:
 ```
 src/
   app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
-  features/auth/  auth-slice.ts, types.ts (auth status + user profile, no tokens)
+  features/auth/  auth-slice.ts, types.ts (auth status, user profile, Session), validation.ts (form rules),
+                  session-storage.ts (save/load/clear session in SecureStore),
+                  session-restore.ts (launch restore), session-validation.ts (online check + refresh),
+                  logout.ts + use-logout.ts (logout),
+                  auth-parsers.ts (runtime validation), api/auth-api.ts (DummyJSON endpoints)
+  features/profile/ components/profile-details.tsx, profile-avatar.tsx (Profile tab UI)
+  services/storage/ secure-storage.ts (thin expo-secure-store wrapper)
   components/     themed-text.tsx, themed-view.tsx
     ui/           icon, button, icon-button, text-field, screen, card, state-views (+ __tests__/)
   constants/      theme.ts (Orbitly design tokens)
@@ -172,11 +182,53 @@ src/app/_layout.tsx            Redux Provider + theme + auth guard (Stack.Protec
 - **App flow:** bottom tabs **Home · Favourites · Profile** with Feather icons.
 - **Details:** `/discovery/[id]` sits on top of the tabs and receives only an `id`, such as `news-41418`. The route and its `id` parameter are type-checked through Expo Router's typed routes.
 
-### Authentication (planned)
+### Authentication
 
-- Login with DummyJSON `POST /auth/login`. The user's name is shown on Home and on the Profile tab.
-- **Registration is simulated:** DummyJSON's `POST /users/add` returns a new user but does not save it (we checked that a newly added user can't log in). After registering, the user is sent back to Login with an explanation and the demo account details (`emilys` / `emilyspass`).
-- Access/refresh tokens and a minimal profile are stored **only** in `expo-secure-store` (iOS Keychain / Android Keystore). Tokens are never stored in AsyncStorage. Logout deletes the stored session.
+**Sign-in (implemented, T13):**
+
+1. The Login form validates the fields and shows errors inline.
+2. It calls DummyJSON `POST /auth/login`, sending the password exactly as typed.
+3. Inside the request handler, the session (tokens plus profile) is saved to SecureStore. Only after that succeeds is the user's profile returned, and `signedIn(user)` switches the app to the Home tabs.
+4. If the session can't be saved, sign-in fails with a friendly message. The app never enters the signed-in area without a stored session.
+5. Tokens never reach Redux. The password is cleared from the form after every attempt. Redux DevTools is configured to redact login, registration and current-user request arguments.
+
+Demo account: `emilys` / `emilyspass`.
+
+**Staying signed in (implemented, T15):**
+
+1. On launch the splash screen stays up while Orbitly checks SecureStore for a saved session. This works offline and makes no network request.
+2. If a session is found, the app opens on the Home tabs. If none is found, it opens on Login. Neither screen flashes first.
+3. If the device's secure storage can't be read, Orbitly doesn't treat that as "signed out". It shows a "Try again" screen and keeps the saved session.
+4. A 10-second safety timeout means the splash can never hang.
+5. Only the user's profile is put into app state. Tokens stay in SecureStore.
+
+**Checking the session online (implemented, T17):**
+
+1. After a saved session has been restored, Orbitly checks it with DummyJSON (`GET /auth/me`) in the background. The app is already open, so the check never delays launch.
+2. If the access token has expired (HTTP 401), Orbitly renews it with `POST /auth/refresh` and saves the new tokens to SecureStore. Nothing changes on screen.
+3. If DummyJSON rejects the refresh token itself (HTTP 401/403), Orbitly logs out the normal way: the saved session is deleted first, then the app returns to Login.
+4. **Being offline never signs you out.** Network errors, timeouts and server errors keep the saved session, which is checked again on the next launch.
+5. A late answer can't undo a logout or overwrite a newer sign-in.
+
+**Registration (implemented, T14): simulated by DummyJSON.**
+
+1. The Register form validates all six fields, then calls `POST /users/add`.
+2. DummyJSON returns a new user but **does not save it** (we checked that a newly added user can't log in).
+3. Orbitly therefore returns to Login with the username pre-filled and a clear notice that the account wasn't saved, pointing to the demo account.
+4. Registration never signs the user in, never creates a session, and never puts passwords in navigation parameters or app state.
+
+**Profile and logout (implemented, T16):**
+
+1. The Profile tab shows the signed-in user's avatar, full name, username and email, read from app state. If the picture is missing or fails to load, a user icon is shown instead.
+2. **Log out** first deletes the saved session from SecureStore. Only after that succeeds is the user signed out and the API cache cleared, and the app returns to Login on its own.
+3. If the session can't be deleted, the user stays signed in (the session still exists) and sees a friendly error with the option to try again. Repeated taps while logging out are ignored.
+4. After logging out, reopening the app shows Login.
+
+Access/refresh tokens and a minimal profile are stored **only** in `expo-secure-store` (iOS Keychain / Android Keystore), never in AsyncStorage or app state.
+
+**Planned:**
+
+- The user's name is also shown on Home (T25).
 
 ### State management
 
@@ -185,6 +237,7 @@ src/app/_layout.tsx            Redux Provider + theme + auth guard (Stack.Protec
 - `src/store/index.ts` creates the Redux store with a `setupStore()` factory, so tests get a fresh store. `RootState` and `AppDispatch` are derived from it, and `useAppSelector`/`useAppDispatch` in `src/store/hooks.ts` are pre-typed.
 - The store is provided to the whole app in `src/app/_layout.tsx`.
 - `src/services/api/base-api.ts` is the single RTK Query API. Features add their endpoints to it with `injectEndpoints`.
+- **Auth endpoints (`src/features/auth/api/auth-api.ts`):** `login`, `registerUser` and `getCurrentUser` are RTK Query **mutations**. RTK Query keeps a query's arguments in Redux state, and these endpoints take passwords or tokens. Each one validates the DummyJSON response and returns only the user's profile. Tokens from the login response stay inside the request handler (they go to SecureStore from T13), and server error bodies are replaced with safe messages.
 - The base query has no fixed base URL. Orbitly calls three different hosts (DummyJSON, Spaceflight News, NASA), so each endpoint uses a full URL from one config module. Pointing a feature at a future Orbitly backend only means changing those URLs.
 
 **Design (feature slices and endpoints are added in later tasks):** **Redux Toolkit** with **RTK Query**:
@@ -206,14 +259,16 @@ All styling comes from `src/constants/theme.ts`:
 - **Layout and states:** `Screen` handles safe areas and keeps content at a readable width on tablets. `Card` is the shared surface. `LoadingState`, `ErrorState` (with Retry) and `EmptyState` give every screen consistent loading, error and empty UI.
 - **Icons:** all icons are rendered by one component, `src/components/ui/icon.tsx` (`<Icon name="star" color="accent" />`). Feather glyph names are type-checked and colours come from the palette. Using `@react-native-vector-icons/feather` (Expo's recommended replacement for the deprecated `@expo/vector-icons`) through a single component means the icon package can be swapped in one place.
 
-### Local persistence (planned)
+### Local persistence
 
-| Data | Storage | Why |
-|---|---|---|
-| Access/refresh tokens, minimal profile | `expo-secure-store` | Encrypted Keychain/Keystore, as the assignment requires |
-| Favourites (per user) | AsyncStorage | Non-sensitive; must survive restarts and work offline |
-| Last successful feed | AsyncStorage | Offline browsing |
-| Images | `expo-image` disk cache | Previously viewed images available offline |
+| Data | Storage | Why | Status |
+|---|---|---|---|
+| Access/refresh tokens, minimal profile | `expo-secure-store` | Encrypted Keychain/Keystore, as the assignment requires | Storage service implemented (T11); used by login from T13 |
+| Favourites (per user) | AsyncStorage | Non-sensitive; must survive restarts and work offline | Planned |
+| Last successful feed | AsyncStorage | Offline browsing | Planned |
+| Images | `expo-image` disk cache | Previously viewed images available offline | Used by the Profile avatar (T16); feed images planned |
+
+The session is stored as one validated JSON entry (`orbitly.session`). Corrupt data is deleted. A storage failure is reported as an error instead of being treated as "signed out", so a temporary Keychain or Keystore problem doesn't log the user out. The `expo-secure-store` config plugin in `app.json` excludes this data from Android Auto Backup, because restored entries could not be decrypted.
 
 ## Getting started
 
@@ -279,6 +334,16 @@ npx jest src/utils            # run tests in one folder
 - `src/components/ui/__tests__/screen-test.tsx`, `card-test.tsx`, `state-views-test.tsx`: safe-area edges, tablet max width and centring, scrollable layout, card surface styling, loading/error/empty states, Retry and empty-state actions
 - `src/store/__tests__/store-test.ts`, `hooks-test.tsx`: store initialisation, isolated stores, RTK Query middleware and caching (with a stubbed `fetch`), error handling, and typed hooks inside the Redux `Provider`
 - `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
+- `src/features/auth/components/__tests__/login-form-test.tsx`: Login form. Covers inline validation (empty submit), exact credentials sent, the session saved before sign-in, the loading state, friendly errors (wrong password, network, SecureStore failure), the password cleared after each attempt, and no logging
+- `src/__tests__/login-flow-test.tsx`: end-to-end sign-in through the real routes, ending on the Home tabs
+- `src/features/auth/__tests__/session-validation-test.ts`, `src/__tests__/session-validation-flow-test.tsx`: online session check (valid token, refresh after 401, logout after a rejected refresh token, offline / timeout / 5xx / save failures keeping the session, logout and login races, no requests without a session or after a normal login) and the `refreshSession` endpoint. `session-storage-test.ts` covers write ordering and `replaceSession`
+- `src/features/auth/__tests__/session-restore-test.ts`, `src/__tests__/session-restore-flow-test.tsx`: session restoration on launch. Covers a saved session leading to the tabs (offline, no tokens in Redux), no session leading to Login, no screen flashing while restoring, the splash hidden exactly once, storage failures leading to a retry screen (not Login) followed by a successful retry, and the safety timeout
+- `src/features/auth/components/__tests__/register-form-test.tsx`, `src/__tests__/registration-flow-test.tsx`, `src/features/auth/__tests__/registration-notice-test.ts`: registration validation, the exact request, the simulated-registration notice and pre-filled username on Login, no passwords in navigation state, no sign-in or session, friendly API errors, and no stale or forged notices
+- `src/features/auth/__tests__/logout-test.ts`, `src/features/profile/components/__tests__/profile-details-test.tsx`, `src/__tests__/logout-flow-test.tsx`: Profile details and avatar fallback (empty, invalid or failed image), logout order (session deleted before sign-out), API cache reset, Login after logout and on the next launch, storage failures keeping the user signed in with a retry, and a single deletion for repeated taps
+- `src/store/__tests__/devtools-test.ts`: the DevTools sanitizer redacts passwords and tokens from real login actions
+- `src/features/auth/api/__tests__/auth-api-test.ts`: DummyJSON login, registration and current-user endpoints with a stubbed `fetch`. Covers request URLs, bodies and headers, conversion to a safe profile, Redux state containing no tokens or passwords, invalid responses, and safe error messages
+- `src/features/auth/__tests__/session-storage-test.ts`: secure session storage. Covers the save/load round trip, corrupt or invalid data being deleted, missing or invalid tokens and user fields, no password stored, native storage failures reported rather than treated as "signed out", and no logging
+- `src/features/auth/__tests__/validation-test.ts`: Login and Registration form validation. Covers required fields, whitespace-only input, username length 3–30, email format, password minimum (registration only), confirmation match, no password trimming, and no input mutation
 - `src/__tests__/navigation-test.tsx`: renders the real routes with Expo Router's `renderRouter`. Covers the signed-out flow (Login/Register, deep links redirected to Login), the signed-in flow (tabs, tab switching, Details with its ID) and returning to Login on sign-out
 
 Test files live in `__tests__/` folders. jest-expo only picks up `*-test.ts(x)` files there.
@@ -313,7 +378,8 @@ An optional Maestro E2E flow is planned in T38.
 4. **Split storage by sensitivity.** Tokens go in SecureStore (Keychain/Keystore). Non-sensitive favourites and the feed cache go in AsyncStorage.
 5. **News-first Home with an independent APOD section.** The Spaceflight News API was reliable during development checks, while NASA APOD returned errors. Keeping them independent means one API outage doesn't break the Home screen.
 6. **Dark-first design (approved).** A space app reads best on a deep-space background, so dark is the default and the only active theme. The palette is fixed in code, so it is dark even in Expo Go, where `userInterfaceStyle` isn't applied. A matching light palette exists for an optional theme toggle later.
-7. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
+7. **Honest simulated registration (approved).** DummyJSON can't create real accounts, so after registering, Orbitly returns to Login with the username filled in and an informational notice explaining the limitation. It doesn't pretend the account exists or sign the user in automatically. A future Orbitly backend would replace this with real accounts.
+8. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
 
 *(Decisions are tracked in `CLAUDE.md` §10 and may be refined during development.)*
 

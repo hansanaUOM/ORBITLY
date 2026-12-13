@@ -21,10 +21,10 @@ const user: AuthUser = {
 };
 
 describe('auth slice', () => {
-  it('starts signed out with no user', () => {
+  it('starts in the restoring state with no user (the saved session is checked at launch, T15)', () => {
     const state = authReducer(undefined, { type: 'unknown' });
 
-    expect(state).toEqual<AuthState>({ status: 'signedOut', user: null });
+    expect(state).toEqual<AuthState>({ status: 'restoring', user: null });
   });
 
   it('signedIn stores the user profile and marks the session as signed in', () => {
@@ -50,7 +50,7 @@ describe('auth slice', () => {
   it('selectors read the auth state from the root store', () => {
     const store = setupStore();
     expect(selectIsSignedIn(store.getState())).toBe(false);
-    expect(selectAuthStatus(store.getState())).toBe('signedOut');
+    expect(selectAuthStatus(store.getState())).toBe('restoring');
     expect(selectCurrentUser(store.getState())).toBeNull();
 
     store.dispatch(signedIn(user));

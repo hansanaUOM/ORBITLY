@@ -46,7 +46,7 @@ describe('store', () => {
     const state = store.getState();
 
     expect(Object.keys(state)).toEqual(['api', 'auth']);
-    expect(state.auth).toEqual({ status: 'signedOut', user: null });
+    expect(state.auth).toEqual({ status: 'restoring', user: null }); // T15: the saved session is checked at launch
     expect(baseApi.reducerPath).toBe('api');
     expect(state.api.queries).toEqual({});
     expect(state.api.mutations).toEqual({});

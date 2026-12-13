@@ -38,7 +38,7 @@ Planned additions (each added in the task that first needs it, via `npx expo ins
 | `jest` 30, `jest-expo` 58, `@types/jest` 30, `@testing-library/react-native` 14, `test-renderer` 1 | Unit/component tests — **installed** | T02 |
 | `@react-native-vector-icons/feather` 14 (see §3.6) | Feather icons — **installed** | T05 |
 | `@reduxjs/toolkit` 2.16, `react-redux` 9.3 | State management + RTK Query — **installed** | T08 |
-| `expo-secure-store` | Keychain/Keystore token storage | T11 |
+| `expo-secure-store` ~58.0.4 | Keychain/Keystore token storage — **installed** (config plugin kept for Android backup rules) | T11 |
 | `@react-native-async-storage/async-storage` | Non-secret local persistence (favourites, feed cache) | T27 |
 | `@react-native-community/netinfo` | Connectivity monitoring | T30 |
 
@@ -146,6 +146,17 @@ src/
 ### 3.5 Forms & validation
 - Validation is **pure functions** in `features/auth/validation.ts`, unit-tested, no form library unless a task justifies it.
 - Validate on submit and show inline field errors; disable the submit button while a request is pending.
+- **API (T10):**
+  - `validateLogin(LoginValues): LoginErrors` and `validateRegistration(RegistrationValues): RegistrationErrors` return `Partial<Record<field, message>>`. `{}` means valid; check with `hasErrors(errors)`.
+  - Error keys equal the form field names, so pass `errors.username` to the matching `TextField`'s `error` prop.
+- **Rules:**
+  - Username: required, trimmed length 3–30 (every one of DummyJSON's 208 usernames is 4–12 characters).
+  - Login password: required only, with no minimum length.
+  - Registration: all fields required; whitespace-only counts as missing.
+  - Email: simple `x@y.z` check.
+  - Registration password: ≥ 8 characters, measured on the **untrimmed** value.
+  - Confirmation: exact match.
+- **Passwords are never trimmed or normalised,** and messages (`ValidationMessages`) never include field values. Submit the password exactly as typed. Trimming username and email before sending is fine.
 
 ### 3.6 Navigation & icons
 - **Expo Router** is the navigation library (built on React Navigation; it satisfies the "React Navigation or Expo-compatible alternative" requirement). Do not add `@react-navigation/*` navigators directly.
@@ -194,6 +205,20 @@ src/
 
 ### 3.8 Secure token storage
 - `accessToken` and `refreshToken` stored only via `expo-secure-store` (`setItemAsync/getItemAsync/deleteItemAsync`). Keys use only `[A-Za-z0-9._-]` (e.g. `orbitly.session`).
+- **Implemented (T11):**
+  - `src/services/storage/secure-storage.ts` (`getSecureItem`, `setSecureItem`, `deleteSecureItem`) is the only file allowed to import `expo-secure-store`. It throws `SecureStorageError { operation, key }` on native failure.
+  - `src/features/auth/session-storage.ts` provides `saveSession(Session)`, `loadSession(): Promise<Session | null>` and `clearSession()`, under key `orbitly.session`. `Session` is defined in `features/auth/types.ts`.
+- **Error contract (T15/T16/T17 must respect it):**
+  - `null` means no valid session. Corrupt data is deleted automatically.
+  - A **rejection** means storage failed. Don't treat it as signed out, and show or retry instead.
+  - Save and clear also reject on failure.
+- **Write ordering (T17):**
+  - `saveSession`, `replaceSession` and `clearSession` run one at a time, in call order. A write waits at most `WRITE_WAIT_LIMIT_MS` (5 s) for the previous one, so a hung native call can't block logout forever.
+  - `loadSession` is **not** queued, so launch restoration never waits behind a write.
+  - `replaceSession(expectedRefreshToken, next)` writes only if the stored session still has that refresh token, and otherwise resolves `false`. Use it for any write that may finish after a logout or login (token refresh), never plain `saveSession`.
+- Session storage never logs, and only writes and returns known fields.
+- The `expo-secure-store` config plugin in `app.json` is **intentional**: it excludes SecureStore data from Android Auto Backup, because restored entries can't be decrypted. Don't remove it.
+- Tests mock `expo-secure-store` explicitly (no official mock); see `src/features/auth/__tests__/session-storage-test.ts`.
 - A minimal non-secret user profile (`id, username, firstName, lastName, email, image`) is stored with the session in SecureStore so the user's name is available on offline restarts.
 - Logout deletes every SecureStore key and resets Redux state.
 
@@ -216,6 +241,25 @@ src/
 ### 3.11 Testing
 - Jest 30 with the `jest-expo` preset (`npm test` runs once). React Native Testing Library **v14** with its `test-renderer` peer for components (`react-test-renderer` is deprecated with React 19 — do not use it).
 - RNTL v14: `render`, `fireEvent.*`, `act` and `renderHook` are **async**, so always `await` them. Matchers like `toBeOnTheScreen()` work without a setup file. Docs are bundled at `node_modules/@testing-library/react-native/docs/`.
+- **Async press handlers (T13):**
+  - RNTL 14's `fireEvent.press` awaits the handler's returned promise. A press handler that awaits a network call therefore blocks the test, and overlapping `act()` scopes produce "not wrapped in act" warnings.
+  - Wrap async submit handlers as `onPress={() => void onSubmit()}`, which changes nothing at runtime.
+  - In tests, fire the press, then `waitFor(...)` / `findBy*` the outcome.
+- **Router-test helpers are typed on the `renderRouter` result:** `const router = await renderRouter(...)`, then `router.getRouterState()` / `router.getPathnameWithParams()`. These exist on `screen` at runtime, but `screen` is typed as RNTL's plain `Screen`, so `tsc` fails (found in T14). Matchers such as `expect(screen).toHavePathname(...)` are fine.
+- **Test reliability (T14a):**
+  - `jest.testTimeout` is 15000, because cold or parallel runs of router and ScrollView tests can exceed the default 5 s.
+  - The store sets RTK's dev-only `serializableCheck` / `immutableCheck` `warnAfter: 128`. At the default 32 ms, a busy machine printed a `console.warn` that broke the "nothing may log" assertions.
+  - If a test flakes, report it and find the cause. Never weaken assertions to make it pass.
+- **Auth state in tests (T15):**
+  - The store now starts in `restoring`.
+  - Component tests for screens that only appear after restoration use `setupStore({ auth: { status: 'signedOut', user: null } })`, or `signedIn` as needed.
+  - Router tests that render the real root layout must mock SecureStore (it's read on launch).
+  - **If they launch with a saved session, they must also stub `fetch`,** because the background `/auth/me` check (T17) runs after the restore. Otherwise the test calls the real DummyJSON. Stub it offline (`mockRejectedValue(new TypeError('Network request failed'))`) or answer by URL. Example: `src/__tests__/session-validation-flow-test.tsx`.
+  - To simulate a fresh launch on the shared `store`, dispatch `restoreSession.pending('test-launch', undefined)`.
+  - Mock `expo-splash-screen` (`preventAutoHideAsync`, `hide`, `hideAsync`) to assert splash behaviour. Example: `src/__tests__/session-restore-flow-test.tsx`.
+- **Router tests use fake timers:** `renderRouter` calls `jest.useFakeTimers()`. In those files, `afterEach` must not `await` a real `setTimeout`; use `jest.clearAllTimers()`.
+- **SecureStore in tests:** use the shared `src/test-utils/secure-store-mock.ts` with `jest.mock('expo-secure-store', () => jest.requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock').createSecureStoreMock())` and `resetSecureStoreMock` in `beforeEach`. Any test that exercises login needs it.
+- **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
 - **Test files must be inside a `__tests__/` folder.** jest-expo only collects `*-test.ts(x)` files there; a `*-test.tsx` file elsewhere is silently ignored (found in T09).
 - Write tests in TypeScript (`*-test.ts` / `*-test.tsx`). ESLint relies on the TypeScript compiler for undefined-name checks, so Jest globals need no imports. A `.js` test would need ESLint Jest globals.
 - **`transformIgnorePatterns` (T08):**
@@ -226,7 +270,11 @@ src/
 - Component tests use `toHaveStyle` with token values (e.g. `Typography.body`, `Colors[DefaultColorScheme].text`) instead of hard-coded numbers. Example: `src/components/__tests__/themed-components-test.tsx`.
 
 ### 3.12 Current app state notes (keep updated)
-- **Splash screen:** since T03 the root layout no longer calls `SplashScreen.preventAutoHideAsync()` (the template's animated overlay that hid it was removed), so the native splash auto-hides. T15 (session restore) must reintroduce `preventAutoHideAsync()` + `hideAsync()` deliberately.
+- **Splash screen (T15):**
+  - `SplashScreen.preventAutoHideAsync()` runs at module scope in `src/app/_layout.tsx`.
+  - `useHideSplashScreen(ready)` (`src/hooks/`) calls `SplashScreen.hide()` once, when session restoration leaves `restoring`.
+  - Don't add other splash calls. Future launch-time work must feed into the same `ready` condition.
+  - Expo Go shows the app icon instead of the configured splash, so check the splash's appearance in a dev or release build.
 - **Brand background colour:** `#0B0D17` (deep space) is `Colors.dark.background` and is also hard-coded in `app.json` (splash + Android adaptive icon). If the token changes, update `app.json` too.
 - **Root layout (T04):** the navigation `ThemeProvider` uses `DarkTheme` overridden with palette tokens, and `<StatusBar style="light" />` is rendered. `src/hooks/use-color-scheme(.ts|.web.ts)` are currently unused (kept for the T42 bonus toggle).
 - **Unused dependencies:** these template dependencies are installed but not imported by app code: `expo-device`, `expo-symbols`, `expo-glass-effect`, `@expo/ui`. They were kept on purpose (no removals without a reason); review them in T40.
@@ -244,10 +292,63 @@ src/
   - Use absolute URLs from config (D11). Validate and normalise responses in `transformResponse` (§3.7).
   - Don't create a second `createApi`.
 - **Not in the store:** tokens and passwords (§5). Slices may hold the non-secret user profile.
-- **Auth slice (T09, `src/features/auth/auth-slice.ts`):**
-  - State `{ status: 'restoring' | 'signedOut' | 'signedIn', user: AuthUser | null }`. The initial status is `signedOut` until T15 introduces `restoring`.
+- **Secrets and RTK Query (T12):**
+  - RTK Query stores endpoint **results** in state. For **queries** it also stores `originalArgs` and a serialized-args cache key; mutations don't store their args.
+  - Therefore any endpoint whose arguments contain a password or token **must be a mutation**: `login`, `registerUser`, `getCurrentUser(accessToken)`, and `refreshSession({ refreshToken, user })` (T17).
+  - No endpoint may return tokens or passwords. Use a `queryFn` that calls the provided `baseQuery`, validates with `features/auth/auth-parsers.ts`, and returns only a rebuilt `AuthUser`.
+  - Responses that carry tokens (login, refresh) are handled **inside the `queryFn`**, which is where `saveSession` goes.
+  - Raw error bodies are replaced with safe messages (`toSafeError` in `auth-api.ts`), so echoed credentials never reach state.
+  - RTK still includes mutation args in the action's `meta.arg`, so never add a logging middleware.
+  - **DevTools sanitizer (T13):** `configureStore({ devTools: { actionSanitizer: redactSensitiveActionArgs } })` (`src/store/devtools.ts`) redacts `meta.arg.originalArgs` for `SENSITIVE_ENDPOINTS` (`login`, `registerUser`, `getCurrentUser`, `refreshSession`). **Add every new endpoint whose arguments contain secrets** to `SENSITIVE_ENDPOINTS`; its test checks the list.
+- **Sign-in sequence (T13):**
+  1. Form validation runs (`validateLogin`).
+  2. `login().unwrap()` is called. Inside its `queryFn`, the session is saved with `saveSession` **before** success is returned; a save failure makes the mutation fail with `sessionNotSaved`.
+  3. The component dispatches `signedIn(user)`, and the route guard switches to the app.
+  - Never sign in without a saved session.
+  - Show errors with `getAuthErrorMessage(error, fallback)` in `FormErrorBanner`.
+- **Registration (T14, D5):**
+  - `RegisterForm` calls `registerUser` and reports `onRegistered(username)` only. It never navigates, signs in or saves anything.
+  - The screen returns to Login with `router.dismissTo({ pathname: '/login', params: { notice: 'registered', username } })`.
+  - Login validates the params with `parseRegistrationNotice` (`features/auth/registration-notice.ts`) before showing `FormInfoBanner` and pre-filling the username.
+  - **Never put passwords or tokens in route params.** Route params are part of the URL and navigation state.
+- **Navigation patterns:**
+  - To return to a screen already lower in the stack **with new params**, use `router.dismissTo(href)`. `router.navigate` pushes a new instance.
+  - Clear one-off params with `router.setParams({ key: undefined })` before leaving the screen.
+  - Validate params from `useLocalSearchParams()` before use, because they may come from deep links.
+- **Banners:**
+  - `FormErrorBanner({ message })` is red, with `role="alert"`, for failures.
+  - `FormInfoBanner({ title, message })` is cyan, with no alert role, for neutral notices.
+- **Auth API (T12, `src/features/auth/api/auth-api.ts`):**
+  - Hooks `useLoginMutation`, `useRegisterUserMutation` and `useGetCurrentUserMutation`.
+  - Errors are `FetchBaseQueryError`: `{ status: number, data: { message } }` or `{ status: 'FETCH_ERROR' | 'TIMEOUT_ERROR' | 'CUSTOM_ERROR', error }`. Show `data.message` or `error` to the user.
+  - The local `DUMMYJSON_BASE_URL` moves to the central config in T18.
+- **Auth slice (T09, T15; `src/features/auth/auth-slice.ts`):**
+  - State `{ status: 'restoring' | 'signedOut' | 'signedIn' | 'restoreFailed', user: AuthUser | null }`. The **initial status is `restoring`**.
+  - `restoreSession()` (`features/auth/session-restore.ts`) is dispatched once by the root layout.
+    - It reads `loadSession()` offline, with a 10 s timeout, and resolves `user` only.
+    - It runs only from `restoring` or `restoreFailed`, and concurrent calls share one read.
+    - Results: no session → `signedOut`; storage failure or timeout → `restoreFailed` (retry screen, session kept).
+    - **Never map a storage failure to `signedOut`.**
+  - The root layout renders `null` while `restoring`, before the splash hides.
   - Actions `signedIn(AuthUser)` and `signedOut()`. Selectors `selectAuthStatus`, `selectIsSignedIn`, `selectCurrentUser`.
   - `AuthUser` (in `types.ts`) is profile-only: `id, username, firstName, lastName, email, image`.
+- **Logout (T16; `src/features/auth/logout.ts`, `use-logout.ts`):**
+  - `logOut()` thunk: `clearSession()` **first**; only after it succeeds, `signedOut()` then `baseApi.util.resetApiState()`. The route guard shows Login (no manual navigation, never `restoreSession`).
+  - A deletion failure rejects with `'sessionNotCleared'` only: the user stays signed in and the cache is kept. **Never sign out while the saved session still exists.**
+  - It runs only while `signedIn` and never twice at once (`condition`). UI uses `useLogout()` → `{ logout, isLoggingOut, error }` (friendly `LOGOUT_ERROR_MESSAGE`).
+  - Later features that keep user data outside RTK Query (favourites slice, T26+) must decide what logout does to it (D9: favourites are kept per user; only in-memory state is reset).
+- **Online session check (T17; `src/features/auth/session-validation.ts`):**
+  - The root layout's `restoreThenValidate(dispatch)` dispatches `validateSession()` **after** `restoreSession` fulfils with a user. It is not awaited: the splash and routes never wait for the network.
+  - It doesn't run after a normal login (fresh tokens), and it runs only while `signedIn`, never twice at once.
+  - Its outcomes are `'valid' | 'refreshed' | 'signedOut' | 'logoutFailed' | 'kept' | 'stale'`. They aren't stored in Redux and carry no tokens.
+  - **Classification (verified live 2026-12-13):**
+    - `/auth/me` → refresh **only on HTTP 401** ("Token Expired!").
+    - `/auth/refresh` → `logOut()` **only on 401/403** (missing / invalid or expired refresh token).
+    - **Everything else keeps the session:** network errors, timeouts, 5xx, invalid bodies, storage failures. This includes DummyJSON's **500 "invalid token"** for malformed tokens, which can't be told apart from an outage.
+  - **Signing out** goes through `logOut()`, never `signedOut()`.
+  - **Races:** results are discarded (`'stale'`) if the signed-in user object changed while the check ran, and `refreshSession` writes through `replaceSession` (failing with `data.code: 'sessionChanged'`).
+  - Mutations are dispatched with `{ track: false }`, so nothing from the check stays in `state.api`.
+- **Profile (T16; `src/features/profile/components/`):** `ProfileDetails` is presentational (user + logout props); `ProfileAvatar` uses `expo-image`, loads HTTPS URLs only and falls back to a Feather `user` icon on an empty URL or `onError`. In RNTL, fire an expo-image error as `fireEvent(el, 'error', { nativeEvent: { error } })` (its native wrapper reads `event.nativeEvent`).
 - **Testing**
   - Create a fresh store per test with `setupStore()`, and wrap components in `<Provider store={store}>`.
   - Stub the network with `jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))`.
@@ -291,7 +392,10 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - Visible labels that duplicate an input's `accessibilityLabel` are hidden from screen readers.
   - Disabled controls use `Opacity.disabled` (WCAG exempts inactive controls from contrast).
 - **`Screen`** (T07)
-  - `{ children, scrollable?, edges?, padded?, contentStyle?, testID? }`
+  - `{ children, scrollable?, edges?, padded?, contentStyle?, avoidKeyboard?, testID? }`
+  - `avoidKeyboard` (T13) wraps the content in `KeyboardAvoidingView behavior="padding"`, per Expo SDK 58 guidance for edge-to-edge Android. Use `scrollable avoidKeyboard` for header-less forms; a screen with a header would also need a `keyboardVerticalOffset`.
+  - **Never put `flex: 1` in a ScrollView's `contentContainerStyle`** (T14a). It pins the content to the viewport height, so long forms can't scroll to their lower fields. Use `flexGrow: 1`. `Screen` handles this, but a `contentStyle` passed to a scrollable `Screen` must not add `flex: 1` either.
+  - Jest can't reproduce the real keyboard or scrolling. Form layouts must also be checked in Expo Go.
   - The root of every screen: themed background, safe area (`react-native-safe-area-context`), content max `MaxContentWidth` and centred, `Spacing.three` side padding.
   - Use `scrollable` for forms and details pages; keep it off for FlatList screens.
   - Pass `edges` without `'top'` under a header and without `'bottom'` on tab screens.
@@ -387,7 +491,7 @@ Never claim something works unless it was verified. Clearly separate checks Clau
 | D2 | **RTK Query** for all remote data; plain slices for session, favourites, connectivity, feed cache. | Proposed |
 | D3 | Custom feed-cache persistence (AsyncStorage, write-on-success only) instead of `redux-persist`, so a failed request can never overwrite the cache. | Proposed |
 | D4 | Tokens + minimal profile in `expo-secure-store`; favourites and feed cache in AsyncStorage. | Proposed |
-| D5 | Registration: call `POST /users/add` (simulated), show success, then return to Login with the username pre-filled and a notice that DummyJSON does not persist new accounts (verified: new users cannot log in). Demo credentials shown on the Login screen. | Proposed — **needs user approval** |
+| D5 | Registration: call `POST /users/add` (simulated), then return to Login (`router.dismissTo`) with **only** `{ notice: 'registered', username }` as params, the username pre-filled and an informational (non-error) notice that DummyJSON does not persist accounts (verified: new users cannot log in). Demo credentials shown on Login. No automatic sign-in, no session, no stored credentials. | **Approved** by the user; implemented in T14 |
 | D6 | Home is built on **Spaceflight News** (reliable, verified); NASA APOD is a separate "Astronomy Picture" section with its own loading/error/cached state, because APOD returned 503 on 2026-12-13. | Proposed — **needs user approval** |
 | D7 | JS `Tabs` (expo-router) replace template `NativeTabs` to render Feather icons. | Applied (T09) |
 | D8 | Dark, space-themed palette is the default (`#0B0D17` background); light palette with identical keys kept for a possible dark-mode-toggle bonus. `userInterfaceStyle: "dark"`; `useTheme()` always returns the dark palette. | **Approved** (applied in T04) |

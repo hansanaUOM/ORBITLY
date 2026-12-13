@@ -68,6 +68,32 @@ describe('Screen', () => {
     expect(scrollView).toHaveProp('keyboardShouldPersistTaps', 'handled');
   });
 
+  it('lets scrollable content grow taller than the screen (no flex: 1 on the content container, T14a)', async () => {
+    await render(
+      <Screen scrollable contentStyle={{ justifyContent: 'center' }}>
+        <Text>Content</Text>
+      </Screen>
+    );
+
+    const containerStyle = StyleSheet.flatten(contentArea()?.parent?.props.contentContainerStyle);
+    // `flex: 1` (shrink 1, basis 0) would pin the container to the viewport height and make the
+    // lower part of long forms unreachable; only `flexGrow: 1` may be used here.
+    expect(containerStyle.flex).toBeUndefined();
+    expect(containerStyle.flexShrink).toBeUndefined();
+    expect(containerStyle.flexBasis).toBeUndefined();
+    expect(containerStyle).toMatchObject({ flexGrow: 1, justifyContent: 'center' });
+  });
+
+  it('keeps flex: 1 for non-scrolling content so it fills the screen', async () => {
+    await render(
+      <Screen>
+        <Text>Content</Text>
+      </Screen>
+    );
+
+    expect(contentArea()).toHaveStyle({ flex: 1 });
+  });
+
   it('does not use a ScrollView by default (screens with lists render their own FlatList)', async () => {
     await render(
       <Screen>
@@ -103,5 +129,32 @@ describe('Screen', () => {
       bottom: 'off',
       left: 'off',
     });
+  });
+});
+
+describe('Screen keyboard avoidance', () => {
+  it('wraps the content in a KeyboardAvoidingView with padding behaviour when avoidKeyboard is set', async () => {
+    await render(
+      <Screen scrollable avoidKeyboard>
+        <Text>Content</Text>
+      </Screen>
+    );
+
+    // Content → ScrollView → KeyboardAvoidingView (rendered as a View with the behavior prop).
+    const scrollView = screen.getByText('Content').parent?.parent;
+    expect(scrollView?.type).toBe('RCTScrollView');
+    const keyboardAvoidingView = scrollView?.parent;
+    expect(keyboardAvoidingView).toHaveStyle({ flex: 1 });
+  });
+
+  it('does not add keyboard avoidance by default', async () => {
+    const withoutAvoidance = await render(
+      <Screen scrollable testID="screen">
+        <Text>Content</Text>
+      </Screen>
+    );
+    // Default: the ScrollView sits directly inside the safe-area root.
+    expect(screen.getByText('Content').parent?.parent?.parent).toBe(screen.getByTestId('screen'));
+    await withoutAvoidance.unmount();
   });
 });
