@@ -1,0 +1,237 @@
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+
+import { Colors, DefaultColorScheme, TouchTarget } from '@/constants/theme';
+import { apodImageCurrent, apodVideoCurrent, newsArticlesPage } from '@/features/discovery/__fixtures__/api-responses';
+import {
+  DiscoveryCard,
+  getDiscoveryCardLabel,
+  getSourceLabel,
+  type DiscoveryCardProps,
+} from '@/features/discovery/components/discovery-card';
+import { normalizeApod, normalizeNewsArticle } from '@/features/discovery/normalizers';
+import type { DiscoveryItem } from '@/features/discovery/types';
+import { formatDate } from '@/utils/format-date';
+
+// Realistic items: real API responses (T20 fixtures) run through the real normalisers.
+function normalized(item: DiscoveryItem | null): DiscoveryItem {
+  if (!item) {
+    throw new Error('fixture did not normalise');
+  }
+  return item;
+}
+const newsItem = normalized(normalizeNewsArticle(newsArticlesPage.results[0]));
+const apodImage = normalized(normalizeApod(apodImageCurrent));
+const apodVideo = normalized(normalizeApod(apodVideoCurrent));
+
+const palette = Colors[DefaultColorScheme];
+
+const renderCard = (props: Partial<DiscoveryCardProps> = {}) =>
+  render(<DiscoveryCard item={newsItem} isFavourite={false} onPress={jest.fn()} {...props} />);
+
+describe('DiscoveryCard', () => {
+  it('renders the title, the summary and, for news, the publisher and date', async () => {
+    await renderCard();
+
+    expect(screen.getByText('What’s Happening in Space Policy December 13-19, 2026')).toBeOnTheScreen();
+    expect(screen.getByText(newsItem.summary)).toBeOnTheScreen();
+    // Timestamps are shown as the local calendar date (formatDate), after the publisher.
+    expect(screen.getByText(`SpacePolicyOnline.com · ${formatDate(newsItem.publishedAt)}`)).toBeOnTheScreen();
+  });
+
+  it('limits the title and summary to three lines each', async () => {
+    await renderCard();
+
+    expect(screen.getByText(newsItem.title)).toHaveProp('numberOfLines', 3);
+    expect(screen.getByText(newsItem.summary)).toHaveProp('numberOfLines', 3);
+  });
+
+  it.each([
+    ['a news article', newsItem, 'News'],
+    ['an APOD image', apodImage, 'APOD'],
+    ['an APOD video', apodVideo, 'APOD video'],
+  ])('shows the source badge for %s', async (_name, item, label) => {
+    await renderCard({ item });
+
+    // Queried inside the badge: its text content also includes the Feather icon's glyph character.
+    expect(within(screen.getByTestId('discovery-card-source')).getByText(label)).toBeOnTheScreen();
+    expect(getSourceLabel(item)).toBe(label);
+  });
+
+  it('shows the APOD date only (no repeated "NASA APOD" publisher), as a calendar date', async () => {
+    await renderCard({ item: apodImage });
+
+    expect(screen.getByText('13 Dec 2026')).toBeOnTheScreen();
+    expect(screen.queryByText(/NASA APOD/)).toBeNull();
+  });
+
+  it('marks videos on the thumbnail, and not other items', async () => {
+    await renderCard({ item: apodVideo });
+    expect(screen.getByTestId('discovery-card-video')).toBeOnTheScreen();
+
+    await renderCard({ item: apodImage });
+    expect(screen.queryByTestId('discovery-card-video')).toBeNull();
+  });
+
+  describe('image', () => {
+    it('shows the item image with list-safe settings', async () => {
+      await renderCard({ item: apodVideo });
+
+      const image = screen.getByTestId('discovery-card-image');
+      // A video shows its still frame (from the normaliser), never the video page.
+      expect(image).toHaveProp('source', [
+        expect.objectContaining({
+          uri: 'https://assets.science.nasa.gov/content/dam/science/cds/apod/apod/2026/december/SolarWindSounds_Parker_first_frame.jpg',
+        }),
+      ]);
+      expect(image).toHaveProp('recyclingKey', apodVideo.id);
+      expect(image).toHaveProp('contentFit', 'cover');
+      expect(screen.queryByTestId('discovery-card-image-fallback')).toBeNull();
+    });
+
+    it('shows a placeholder with the source icon when imageUrl is null', async () => {
+      await renderCard({ item: { ...newsItem, imageUrl: null } });
+
+      expect(screen.getByTestId('discovery-card-image-fallback')).toBeOnTheScreen();
+      expect(screen.queryByTestId('discovery-card-image')).toBeNull();
+      // The placeholder keeps the card layout (same 16:9 media area).
+      const media = screen.getByTestId('discovery-card-image-fallback').parent;
+      expect(StyleSheet.flatten(media?.props.style)).toMatchObject({ aspectRatio: 16 / 9 });
+    });
+
+    it('switches to the placeholder when the image fails to load', async () => {
+      await renderCard({ item: apodImage });
+
+      await fireEvent(screen.getByTestId('discovery-card-image'), 'error', {
+        nativeEvent: { error: 'Failed to load the image' },
+      });
+
+      expect(screen.getByTestId('discovery-card-image-fallback')).toBeOnTheScreen();
+      expect(screen.queryByTestId('discovery-card-image')).toBeNull();
+    });
+
+    it('tries the image again when the card is reused for another item', async () => {
+      await renderCard({ item: apodImage });
+      await fireEvent(screen.getByTestId('discovery-card-image'), 'error', { nativeEvent: { error: 'offline' } });
+      expect(screen.getByTestId('discovery-card-image-fallback')).toBeOnTheScreen();
+
+      await screen.rerender(<DiscoveryCard item={newsItem} isFavourite={false} onPress={jest.fn()} />);
+
+      expect(screen.getByTestId('discovery-card-image')).toHaveProp('source', [
+        expect.objectContaining({ uri: newsItem.imageUrl }),
+      ]);
+    });
+
+    it('shows the placeholder when a card whose image failed is reused for an item without an image', async () => {
+      await renderCard({ item: apodImage });
+      await fireEvent(screen.getByTestId('discovery-card-image'), 'error', { nativeEvent: { error: 'offline' } });
+
+      await screen.rerender(
+        <DiscoveryCard item={{ ...newsItem, imageUrl: null }} isFavourite={false} onPress={jest.fn()} />
+      );
+
+      expect(screen.getByTestId('discovery-card-image-fallback')).toBeOnTheScreen();
+      expect(screen.queryByTestId('discovery-card-image')).toBeNull();
+    });
+  });
+
+  describe('favourite indicator', () => {
+    it('shows a heart when the item is a favourite', async () => {
+      await renderCard({ isFavourite: true });
+
+      expect(screen.getByTestId('discovery-card-favourite', { includeHiddenElements: true })).toBeOnTheScreen();
+      expect(screen.getByRole('button')).toHaveAccessibleName(/In favourites$/);
+    });
+
+    it('shows no heart when the item is not a favourite', async () => {
+      await renderCard({ isFavourite: false });
+
+      expect(screen.queryByTestId('discovery-card-favourite', { includeHiddenElements: true })).toBeNull();
+      expect(screen.getByRole('button')).not.toHaveAccessibleName(/favourites/);
+    });
+
+    it('follows changes to isFavourite', async () => {
+      await renderCard({ isFavourite: false });
+      await screen.rerender(<DiscoveryCard item={newsItem} isFavourite onPress={jest.fn()} />);
+
+      expect(screen.getByTestId('discovery-card-favourite', { includeHiddenElements: true })).toBeOnTheScreen();
+    });
+  });
+
+  describe('interaction and accessibility', () => {
+    it('calls onPress once when the card is pressed', async () => {
+      const onPress = jest.fn();
+      await renderCard({ onPress });
+
+      await fireEvent.press(screen.getByRole('button'));
+
+      expect(onPress).toHaveBeenCalledTimes(1);
+    });
+
+    it('is one button with a descriptive label and hint', async () => {
+      await renderCard({ isFavourite: true });
+
+      const card = screen.getByRole('button', {
+        name: `News: What’s Happening in Space Policy December 13-19, 2026. SpacePolicyOnline.com. ${formatDate(
+          newsItem.publishedAt
+        )}. In favourites`,
+      });
+      expect(card).toHaveProp('accessibilityHint', 'Opens the details');
+      expect(screen.getAllByRole('button')).toHaveLength(1);
+    });
+
+    it('labels APOD items with their source and date', () => {
+      expect(getDiscoveryCardLabel(apodVideo, false)).toBe('APOD video: Parker: Sounds of the Solar Wind. 6 Dec 2026');
+    });
+
+    it('keeps the image and icons out of the accessibility tree (the card label describes them)', async () => {
+      await renderCard({ isFavourite: true, item: apodVideo });
+
+      expect(screen.getByTestId('discovery-card-image')).toHaveProp('accessible', false);
+      expect(screen.queryByRole('image')).toBeNull();
+    });
+
+    it('meets the 48 dp minimum touch target', async () => {
+      await renderCard();
+
+      expect(screen.getByRole('button')).toHaveStyle({ minHeight: TouchTarget });
+    });
+
+    it('uses theme colours for the badge and the favourite heart', async () => {
+      await renderCard({ isFavourite: true });
+
+      expect(screen.getByText('News')).toHaveStyle({ color: palette.accent });
+      expect(screen.getByTestId('discovery-card-favourite', { includeHiddenElements: true })).toHaveStyle({
+        color: palette.primary,
+      });
+    });
+  });
+
+  describe('optional information', () => {
+    it('renders without a date, summary or image', async () => {
+      const sparse: DiscoveryItem = { ...newsItem, publishedAt: null, summary: '', imageUrl: null };
+      await renderCard({ item: sparse });
+
+      expect(screen.getByText(sparse.title)).toBeOnTheScreen();
+      // Publisher only, no dangling separator.
+      expect(screen.getByText('SpacePolicyOnline.com')).toBeOnTheScreen();
+      expect(screen.queryByText(/·/)).toBeNull();
+      expect(screen.getByRole('button', { name: `News: ${sparse.title}. SpacePolicyOnline.com` })).toBeOnTheScreen();
+    });
+
+    it('hides the meta line entirely for an APOD without a valid date', async () => {
+      const undated: DiscoveryItem = { ...apodImage, publishedAt: null, summary: '' };
+      await renderCard({ item: undated });
+
+      expect(screen.getByText(undated.title)).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: `APOD: ${undated.title}` })).toBeOnTheScreen();
+    });
+
+    it('ignores an unparseable date instead of showing it', async () => {
+      await renderCard({ item: { ...newsItem, publishedAt: 'not a date' } });
+
+      expect(screen.queryByText(/not a date/)).toBeNull();
+      expect(screen.getByText('SpacePolicyOnline.com')).toBeOnTheScreen();
+    });
+  });
+});

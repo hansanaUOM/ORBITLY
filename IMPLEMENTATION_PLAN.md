@@ -1458,7 +1458,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 4 — Main application
 
 ## T23 — DiscoveryCard component
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; visual check in T24
 - **Objective:** Card with image (expo-image, fallback), source badge (News / APOD), title, summary (2–3 lines), date, favourite indicator.
 - **Prerequisites:** T07, T20
 - **Scope:** `features/discovery/components/discovery-card.tsx`; whole card pressable (≥48dp), accessibility label; RNTL test (renders title, fallback when `imageUrl` null, `onPress` fires).
@@ -1466,6 +1466,65 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Visible in T24.
 - **Expected outcome:** Reusable card for Home and Favourites.
+- **Outcome (T23):**
+  - **Component:** `src/features/discovery/components/discovery-card.tsx`.
+    - `DiscoveryCard({ item: DiscoveryItem, isFavourite: boolean, onPress: () => void, style?, testID? = 'discovery-card' })`. Purely presentational: no fetching, Redux, navigation or favourite toggling.
+    - Also exports `getSourceLabel(item)` and `getDiscoveryCardLabel(item, isFavourite)`.
+  - **Layout:** a `Pressable` wrapping the shared `Card` (`padded={false}`):
+    - a full-width 16:9 media area (`aspectRatio`, no fixed height)
+    - a body with a row containing the source badge and, on the right, the favourite heart
+    - the title (`heading`, 3 lines max)
+    - a meta line (`caption`, `textMuted`): news shows `publisher · date`, APOD shows only the date because the badge already says APOD
+    - the summary (`body`, `textSecondary`, 3 lines max)
+    - Tokens only; badge `Radius.sm`; pressed state `Opacity.pressed`; `minHeight: TouchTarget`.
+  - **Source badge:** Feather `file-text` + "News", or `aperture` + "APOD" (`accent` on `surfaceElevated`). APOD videos read "APOD video", and the thumbnail gets a `play` marker on an `overlay` circle.
+  - **Image (`expo-image`, already installed):**
+    - `contentFit="cover"`, default disk cache (helps offline, §3.9).
+    - `recyclingKey={item.id}`, so recycled list rows never flash the previous item's picture.
+    - `transition={{ duration: 200, skipOnCacheHit: 'all' }}`. Checked against the SDK 58 `expo-image` docs (58.0.19).
+    - Placeholder (source icon on `surfaceElevated`, same 16:9 area) when `imageUrl` is `null` or `onError` fires. The failed URL is remembered, so a reused card retries a different item's image.
+  - **Dates:** `formatDate` (existing util). News timestamps → local calendar date; APOD → calendar date. Missing or invalid → hidden with no dangling separator. Empty summary → not rendered.
+  - **Favourite indicator:** a Feather `heart` in `primary`, only when `isFavourite`. Feather has no filled heart, so the icon's presence is the signal.
+  - **Accessibility:**
+    - The whole card is one `button` with the label "`<News|APOD|APOD video>: <title>. <publisher (news)>. <date>. In favourites`" and the hint "Opens the details".
+    - The image is `accessible={false}` and the icons are decorative, so nothing is announced twice.
+    - The summary isn't in the label, to keep it short; the Details screen reads it in full.
+  - **Tests:** `src/features/discovery/components/__tests__/discovery-card-test.tsx` (24). Items come from the real API fixtures through the real normalisers.
+    - title, summary and publisher/date; 3-line limits
+    - badge for news / APOD image / APOD video; APOD date without a repeated publisher; video marker
+    - image source, `recyclingKey`, `contentFit`
+    - placeholder for `null`, after a load error, and when a failed card is reused for an item with or without an image
+    - heart shown, hidden and updated on rerender
+    - `onPress` once; one button with the exact label and hint; image and icons not separately accessible; 48 dp minimum; theme colours
+    - missing date, summary and image; an unparseable date
+  - **Mutation checks** (file restored byte-identical with `cmp`). 10 mutations, all caught after one added test:
+
+    | Breakage | Tests failed |
+    |---|---|
+    | `onPress` not wired | 1 |
+    | heart always shown | 1 |
+    | `imageUrl: null` not checked | **0 at first** → 1 after adding the "reused card with no image" test (a real bug: an empty `Image` instead of the placeholder) |
+    | load error ignored | 2 |
+    | wrong source label | 4 |
+    | no `recyclingKey` | 1 |
+    | summary not clamped | 1 |
+    | image announced separately | 1 |
+    | separator kept with a missing date | 3 |
+    | no minimum touch target | 1 |
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **651/651 (38 suites) in 3 consecutive runs**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+  - **Files:**
+    - Created: the component and its test.
+    - Modified: `CLAUDE.md` (§3.14), `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+    - **Dependencies:** none.
+  - **Limitations:**
+    - Not yet rendered by any screen, so its look on a device is first checked in T24.
+    - Jest can't show real image loading, layout or text truncation.
+  - **Next task:** T24 (Home screen: news feed). Its prerequisites (T21, T23) are COMPLETED.
 
 ## T24 — Home screen: news feed
 - **Status:** NOT STARTED

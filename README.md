@@ -42,6 +42,7 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Logout: deletes the saved session from SecureStore first, then signs out and clears the API cache; stays signed in with a retry if deletion fails | Implemented |
 | Spaceflight News API layer: latest articles and single article by ID (RTK Query; validated, normalised to `DiscoveryItem`, typed errors) | Implemented (not yet used by a screen) |
 | NASA APOD API layer (APOD Basic API, no key): recent pictures and one picture by date (RTK Query; validated, normalised, typed errors) | Implemented (not yet used by a screen) |
+| Discovery card: image with placeholder, News/APOD badge, title, date, summary, favourite heart, one accessible button (not yet used by a screen) | Implemented |
 | Home: spaceflight news cards + NASA Astronomy Picture of the Day | Planned |
 | Loading, error (with retry) and empty states | Planned |
 | Details screen (loaded by ID) with external "read more" link | Planned |
@@ -131,7 +132,8 @@ src/
   app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
   features/discovery/ types.ts (DTOs + DiscoveryItem), discovery-id.ts (news-41423 / apod-2026-12-13),
                   normalizers.ts (validate + normalise news and APOD), __fixtures__/ (real API responses),
-                  api/news-api.ts, api/apod-api.ts (Spaceflight News and NASA APOD RTK Query endpoints)
+                  api/news-api.ts, api/apod-api.ts (Spaceflight News and NASA APOD RTK Query endpoints),
+                  components/discovery-card.tsx (card for Home and Favourites)
   features/auth/  auth-slice.ts, types.ts (auth status, user profile, Session), validation.ts (form rules),
                   session-storage.ts (save/load/clear session in SecureStore),
                   session-restore.ts (launch restore), session-validation.ts (online check + refresh),
@@ -343,6 +345,7 @@ npx jest src/utils            # run tests in one folder
 - `src/__tests__/login-flow-test.tsx`: end-to-end sign-in through the real routes, ending on the Home tabs
 - `src/features/discovery/__tests__/normalizers-test.ts`, `discovery-id-test.ts`: normalising real Spaceflight News and NASA APOD responses (current HTML format and legacy format) into one `DiscoveryItem` model. Covers missing images becoming `null`, items without a title being dropped, APOD videos never using a video or page URL as the image, safe fallbacks, malformed data never crashing, and discovery ID round-trips and rejection
 - `src/features/discovery/api/__tests__/news-api-test.ts`: Spaceflight News endpoints with a stubbed `fetch`. Covers request URLs and limit clamping, normalisation of real responses, malformed articles skipped, a genuinely empty page vs. an invalid one, mismatched or malformed article IDs, HTTP / network / timeout errors mapped to app errors without keeping response bodies, cache tags and refetching, and use of the shared `baseApi`
+- `src/features/discovery/components/__tests__/discovery-card-test.tsx`: the discovery card with real news and APOD items. Covers the title, summary, date and publisher, the News/APOD/video badges, the image placeholder (no image, a failed load, reused cards), the favourite heart, the press callback, a single accessible button with a descriptive label, the 48 dp touch target, and missing optional fields
 - `src/features/discovery/api/__tests__/apod-api-test.ts`: NASA APOD Basic endpoints with a stubbed `fetch`. Covers `YYYY-MM-DD` ↔ `YYMMDD` date codes, the UTC date range and the 25-entry cap, real image and video entries (a video's page URL is never used as an image), sorting and limiting, malformed or out-of-range entries, a genuinely empty list vs. an invalid one, the requested date matching the response, invalid dates rejected without a request, HTTP / non-JSON / network / timeout errors, cache tags and refetching, and an APOD outage not affecting the news endpoints
 - `src/services/api/__tests__/app-error-test.ts`, `base-api-test.ts`: error mapping (network, timeout, parsing, HTTP 401/403/404/429/4xx/5xx, serialized and unexpected errors, never exposing bodies or stack traces), the shared timeout including React Native's abort behaviour, and requests to all three API hosts
 - `src/services/__tests__/config-test.ts`: central API URLs (HTTPS, no trailing slash, the APOD Basic API, no API keys)

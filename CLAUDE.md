@@ -472,6 +472,12 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
 - **`Card`** (T07)
   - `{ children, padded?, style?, testID? }`
   - Non-interactive surface (`surface` background, `Radius.md`, decorative `border`, `overflow: 'hidden'`). Wrap it in a Pressable for tappable cards.
+- **`DiscoveryCard`** (T23, `src/features/discovery/components/discovery-card.tsx`). Use it for every discovery item in Home and Favourites.
+  - `{ item: DiscoveryItem, isFavourite: boolean, onPress: () => void, style?, testID? = 'discovery-card' }`. Presentational: screens pass the favourite state (from the favourites selectors, T26+) and navigate in `onPress` (`router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`).
+  - The whole card is one `button`; its label comes from `getDiscoveryCardLabel(item, isFavourite)`. Don't nest other pressables (such as a favourite toggle) inside it: that breaks the single-button accessibility. Put toggles on the Details screen or beside the card.
+  - Images use `expo-image` with `recyclingKey={item.id}` and the default disk cache. Missing or failed images show a placeholder.
+  - Test IDs: `<testID>`, `-image`, `-image-fallback`, `-source`, `-video`, `-favourite` (an icon, so query it with `{ includeHiddenElements: true }`).
+  - **Testing gotcha:** a `View` containing an `Icon` has the icon's glyph character in its text content, so `toHaveTextContent('News')` fails on the badge. Use `within(badge).getByText('News')`.
 - **State views** (T07, `state-views.tsx`). Use these for every loading, error and empty UI, and keep them presentational:
   - `LoadingState({ message? })`
   - `ErrorState({ message, onRetry, title?, retryLabel? })`
