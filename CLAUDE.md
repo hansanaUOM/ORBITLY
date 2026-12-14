@@ -39,7 +39,7 @@ Planned additions (each added in the task that first needs it, via `npx expo ins
 | `@react-native-vector-icons/feather` 14 (see §3.6) | Feather icons — **installed** | T05 |
 | `@reduxjs/toolkit` 2.16, `react-redux` 9.3 | State management + RTK Query — **installed** | T08 |
 | `expo-secure-store` ~58.0.4 | Keychain/Keystore token storage — **installed** (config plugin kept for Android backup rules) | T11 |
-| `@react-native-async-storage/async-storage` | Non-secret local persistence (favourites, feed cache) | T27 |
+| `@react-native-async-storage/async-storage` 2.2.0 (SDK 58 pin) | Non-secret local persistence (favourites, feed cache) — **installed** | T27 |
 | `@react-native-community/netinfo` | Connectivity monitoring | T30 |
 
 ### 1.2 External APIs (verified 2026-12-13 — re-verify before implementing)
@@ -290,7 +290,17 @@ src/
 - **Feed cache**: after an RTK Query endpoint fulfils with a **valid, non-empty** normalised list, write `{ items, savedAt, version }` to AsyncStorage under a versioned key (e.g. `orbitly.feedCache.v1.news`). Writes happen **only** on success. Rejected/invalid responses never touch the cache.
 - **Hydration**: on launch, load the cache into a `feedCache` slice. Screens show live RTK Query data when available, otherwise the cached list plus a "last updated" note.
 - **Favourites**: store a full `DiscoveryItem` snapshot (not just IDs) per user, under `orbitly.favourites.v1.<userId>`, so details render offline.
-- **Details offline**: look up the item from RTK Query cache → feed cache → favourites before fetching.
+  - **Implemented (T27), `src/features/favourites/`:**
+    - The slice holds only the **signed-in user's** entries (`{ item, savedAt }` keyed by discovery ID) plus `userId`, `hydrated`, `persistable` and `hydrationRequestId`.
+    - **Use:** `toggleFavourite(item)` / `removeFavourite(id)`, `selectFavourites` (newest first), `selectIsFavourite(id)`, `selectFavouritesHydrated`, and `selectFavouritesReadFailed` (T29: stored list unreadable). **Disable favourite controls until hydrated**: changes before then are ignored.
+    - Screens never read or write storage and never dispatch the hydration actions.
+  - **Persistence** (`favourites-persistence.ts`, on each store's listener middleware):
+    - It re-syncs whenever the signed-in user ID ≠ the favourites' owner. Logout resets memory only and **never deletes** the stored list (D9).
+    - It writes only real changes by the hydrated, persistable owner.
+    - Storage operations go through a **per-key queue**: in order, superseded writes skipped, reads wait for that key's pending writes.
+    - A read **error** → `persistable: false` for the session, so a possibly intact list is never overwritten.
+  - **New stored data must use `services/storage/local-storage.ts`** (`readJson(key, parse)` with a validating `parse`, `writeJson`, `removeItem`). It never throws, and it never stores secrets.
+- **Details offline**: look up the item from RTK Query cache → feed cache → favourites before fetching. **T26:** the lookup lives in `selectLocalDiscoveryItem(state, parsed)` (`features/discovery/hooks/use-discovery-item.ts`). T34 adds the feed-cache and favourites sources **there**, after the RTK Query lists; `useDiscoveryItem` and the Details screen need no change.
 - **Reconnect**: on offline→online transition, refetch discovery queries (via RTK Query `setupListeners` custom handler + `refetchOnReconnect`, or an explicit refetch — decided in T35).
 - Images: rely on `expo-image` disk caching (`cachePolicy="disk"` or the default) for previously viewed images; images never seen online can't be shown offline (show fallback).
 
@@ -317,6 +327,13 @@ src/
   - The store now starts in `restoring`.
   - Component tests for screens that only appear after restoration use `setupStore({ auth: { status: 'signedOut', user: null } })`, or `signedIn` as needed.
   - Router tests that render the real root layout must mock SecureStore (it's read on launch).
+  - **Since T24/T25, any router test that reaches the Home tab must stub `fetch` for both Home requests:** the news feed (`…/articles/?limit=20`) and the APOD highlight (`${NASA_APOD_BASE_URL}?date_from=…`).
+    - Use `src/test-utils/home-fetch.ts`: `answerHomeRequests` (real fixtures), `isNewsListUrl` / `isApodListUrl`, and `apodListResponseFor(url)`, which dates the entry as the request's `date_to` so it passes the window check under fake timers.
+    - Otherwise Jest's Expo `fetch` runs and RTK logs an unhandled error.
+    - Tests that assert exact auth requests should skip these URLs instead of loosening their auth assertions (see `session-validation-flow-test.tsx`'s `serve()`).
+  - **Router tests + RTK batching (T25):** never `jest.clearAllTimers()` right after a store dispatch without flushing first. RTK's `autoBatchEnhancer` schedules the store notification on a (fake) timer; clearing it leaves the **singleton** store "notification queued" forever, so later tests' screens never update. In `afterEach`: `await act(async () => { dispatch…; await jest.runOnlyPendingTimersAsync(); })`, then `jest.clearAllTimers()`.
+  - **No never-settling `fetch` with real timers:** `fetchBaseQuery`'s 15 s timeout is a real timer, and Jest warns "did not exit". Reject unanswered requests in cleanup (see `settleUnanswered` in `news-feed-test.tsx`).
+  - **Resetting the shared store while a screen is mounted:** a nested `afterEach` runs before RNTL's unmount, so wrap `store.dispatch(baseApi.util.resetApiState())` in `await act(...)` there to avoid "not wrapped in act" errors.
   - **If they launch with a saved session, they must also stub `fetch`,** because the background `/auth/me` check (T17) runs after the restore. Otherwise the test calls the real DummyJSON. Stub it offline (`mockRejectedValue(new TypeError('Network request failed'))`) or answer by URL. Example: `src/__tests__/session-validation-flow-test.tsx`.
   - To simulate a fresh launch on the shared `store`, dispatch `restoreSession.pending('test-launch', undefined)`.
   - Mock `expo-splash-screen` (`preventAutoHideAsync`, `hide`, `hideAsync`) to assert splash behaviour. Example: `src/__tests__/session-restore-flow-test.tsx`.
@@ -326,6 +343,14 @@ src/
   - `jest.isMockFunction(setTimeout)` is **false** under modern fake timers, so track fake-timer use with your own flag.
   - Examples: `src/services/api/__tests__/base-api-test.ts`, and the timeout tests in `session-validation-test.ts`.
 - **Router tests use fake timers:** `renderRouter` calls `jest.useFakeTimers()`. In those files, `afterEach` must not `await` a real `setTimeout`; use `jest.clearAllTimers()`.
+  - **Never use `waitFor(async () => … await somePromise …)` in router tests (T28).** It caused "overlapping act()" errors and broke the *following* tests in the file, while each passed alone.
+    - To check async side effects (e.g. AsyncStorage writes), first `await act(async () => { await jest.runOnlyPendingTimersAsync(); })`, then read and assert normally. Example: `settle()` in `favourites-flow-test.tsx`.
+    - To check Home while Details is open, query with `includeHiddenElements: true`: Home stays mounted under the stack. This avoids driving `router.back()` from tests.
+- **AsyncStorage in tests (T27):** `test/jest-setup.ts` (`jest.setupFiles`, concatenated with jest-expo's) mocks it globally with the package's official in-memory mock.
+  - Reset with `await AsyncStorage.clear(); jest.clearAllMocks();` in `beforeEach`. Fail a call with `(AsyncStorage as jest.Mocked<typeof AsyncStorage>).getItem.mockRejectedValueOnce(...)`.
+  - The mock reports a stored `''` as missing (a device returns `''`), so stub `getItem` directly for that case.
+  - Every real store loads AsyncStorage through the favourites listener, so don't remove this setup.
+  - **Cold transform cache:** after a dependency change, the first full run can time out (15 s) in a few heavy suites while Jest transforms them. Re-run before investigating; warm runs must pass.
 - **SecureStore in tests:** use the shared `src/test-utils/secure-store-mock.ts` with `jest.mock('expo-secure-store', () => jest.requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock').createSecureStoreMock())` and `resetSecureStoreMock` in `beforeEach`. Any test that exercises login needs it.
 - **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
 - **Test files must be inside a `__tests__/` folder,** where Jest treats **every** `.ts(x)`/`.js` file as a test suite. A `*-test.tsx` elsewhere is silently ignored (found in T09). A non-test helper inside `__tests__/` fails with "must contain at least one test" (found in T20; the earlier note that only `*-test` files are collected was wrong).
@@ -353,6 +378,10 @@ src/
 - **Store**
   - `src/store/index.ts`: `rootReducer` (`combineReducers`), `setupStore(preloadedState?)`, types `RootState` / `PreloadedState` / `AppStore` / `AppDispatch`, and the app singleton `store` (provided in `src/app/_layout.tsx`).
   - **Add each new slice to `rootReducer`.** `RootState` is derived from it automatically.
+  - **Side effects go on the store's listener middleware (T27):**
+    - `setupStore` creates one `createListenerMiddleware()` per store (prepended) and registers feature listeners, e.g. `startFavouritesPersistence(listenerMiddleware.startListening as FavouritesStartListening)`. Add T30/T35 listeners the same way.
+    - Type them as `TypedStartListening<RootState>`; using `AppDispatch` would be circular.
+    - `setupStore` dispatches a no-op `store/initialised` so listeners also see preloaded state.
 - **Hooks**
   - `src/store/hooks.ts`: use `useAppDispatch` / `useAppSelector` only, never plain `useDispatch` / `useSelector`.
   - Selectors and slices import `RootState` as a type only.
@@ -449,7 +478,8 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - `loading` shows a spinner (`${testID}-spinner`) and blocks presses; use it while a request is pending.
   - `style` is for layout only.
 - **`IconButton`**
-  - `{ icon: IconName, accessibilityLabel (required), onPress, color?: ThemeColor, size?, disabled?, accessibilityHint?, style?, testID? }`
+  - `{ icon: IconName, accessibilityLabel (required), onPress, color?: ThemeColor, size?, disabled?, selected?, accessibilityHint?, style?, testID? }`
+  - `selected` (T28) makes it a toggle: `accessibilityState.selected` plus a filled `primary` circle (pass `color="onPrimary"`). Omit it for normal buttons. `style` may also carry a backdrop colour; the selected fill always wins.
   - Always ≥ 48×48. The label is on the Pressable; the inner `Icon` stays decorative.
 - **`TextField`**
   - `{ label, error?, secure?, containerStyle?, ...TextInputProps }`
@@ -472,6 +502,45 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
 - **`Card`** (T07)
   - `{ children, padded?, style?, testID? }`
   - Non-interactive surface (`surface` background, `Radius.md`, decorative `border`, `overflow: 'hidden'`). Wrap it in a Pressable for tappable cards.
+- **`DiscoveryCard`** (T23, `src/features/discovery/components/discovery-card.tsx`). Use it for every discovery item in Home and Favourites.
+  - `{ item: DiscoveryItem, onPress: () => void, style?, testID? = 'discovery-card' }`. Screens navigate in `onPress` (`router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`).
+  - **T28:** the `isFavourite` prop is gone. The card reads `selectIsFavourite(item.id)` itself, so it needs a Redux `Provider` (tests: a real `setupStore`).
+  - **Two sibling controls** inside an outer `View` (which gets `style`):
+    - the card `Pressable` (one `button`; label `getDiscoveryCardLabel(item, isFavourite)`, ending "In favourites" when saved);
+    - the `FavouriteButton` over the image's top-right corner.
+    - **Never nest a pressable inside the card button.** Tests: the card button is `getByTestId('discovery-card')`, the heart `getByTestId('discovery-card-favourite')`.
+  - Images use `expo-image` with `recyclingKey={item.id}` and the default disk cache. Missing or failed images show a placeholder.
+  - Test IDs: `<testID>` (card button), `-image`, `-image-fallback`, `-source`, `-video`, `-favourite` (the heart button).
+  - **Testing gotcha:** a `View` containing an `Icon` has the icon's glyph character in its text content, so `toHaveTextContent('News')` fails on the badge. Use `within(badge).getByText('News')`.
+- **`FavouriteButton`** (T28, `src/features/favourites/components/favourite-button.tsx`): `{ item, appearance?: 'plain' | 'overlay', style?, testID? }`. The only favourite control; use it everywhere (cards, Details, Favourites).
+  - It reads `selectIsFavourite` / `selectFavouritesHydrated` and dispatches `toggleFavourite(item)`. Never toggle favourites elsewhere, and never touch storage from UI.
+  - It is **disabled until hydrated**.
+  - Its label is "Add/Remove "<title>" … favourites", with `accessibilityState.selected`.
+  - `overlay` puts a dark backdrop behind the outline heart for use over images.
+- **`FavouritesList`** (T29, `src/features/favourites/components/favourites-list.tsx`): `{ onPressItem(item), onExplore(), testID? = 'favourites-list' }`, used by the thin route `(app)/(tabs)/favourites.tsx` (Details via `router.push`, Explore via `router.navigate('/')`, which switches to the Home tab).
+  - Reads only `selectFavourites` / `selectFavouritesHydrated` / `selectFavouritesReadFailed`. **No RTK Query and no network**, so it works offline. One `FlatList` in every state, like `NewsFeed`.
+  - States: not hydrated → `LoadingState` (never "No favourites yet" while a list may still load); hydrated and empty → `EmptyState` with Explore; storage read error (`persistable: false`) → "Couldn’t load your favourites" instead of the empty message.
+  - Removal is the cards' own `FavouriteButton`: the selector drops the item at once. Card test IDs are `favourites-list-card-<discovery id>` (heart: `…-favourite`).
+  - **Limitation until T34:** Details doesn't yet look up favourites, so opening a favourite offline shows Details' retryable error.
+- **`NewsFeed`** (T24, `src/features/discovery/components/news-feed.tsx`): `{ onPressItem(item), ListHeaderComponent?, testID? }`.
+  - **Always one `FlatList` (T25):** loading, error and empty are its `ListEmptyComponent`. Never render the header in a different container per state: the header would remount, and RTK Query refetches a *failed* query when it gains a new subscriber, so any query in the header (APOD) would be re-requested on news state changes.
+  - It owns the news query and its loading, error (Retry), empty and pull-to-refresh states. The route only passes navigation: `router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`.
+  - `ListHeaderComponent` is shown above the list **and** above the loading and error states. Put Home's other sections there (T25: greeting, APOD) so they don't depend on the news request.
+  - It uses RTK's state directly: `data === undefined` → loading/error; otherwise the list. Never `isFetching` alone, which would blank the cards on every refresh.
+  - **Testing pull-to-refresh:** the `RefreshControl` is the FlatList's `refreshControl` element, so RNTL's `fireEvent(list, 'refresh')` can't reach it. Call `act(async () => list.props.refreshControl.props.onRefresh())`, the handler the native control calls, and assert `refreshControl.props.refreshing`.
+- **Details (T26):**
+  - The route `src/app/(app)/discovery/[id].tsx` → `useDiscoveryItem(id)` → `DiscoveryItemView` (loading / error + Retry / not-found + Go back or Try again / ready) → `DiscoveryDetails` (presentational; add the T28 favourite action here).
+  - **Resolver rules:**
+    - Validate only with `parseDiscoveryId`. Search cached lists with `util.selectCachedArgsForQuery` (never hard-code Home's arguments). Fetch with `skipToken` unless needed, and read `currentData`, not `data`.
+    - Map 404 → `missing`, `invalidId`/`invalidDate` → `invalid-id`, `invalid-response` → `unusable` (Retry). Everything else stays a retryable `error`: a network failure is never "not found".
+  - **External links:** only via `openExternalUrl` (`src/services/browser.ts`, the only module that imports `expo-web-browser`). It accepts only `isSafeExternalUrl` (absolute HTTPS) URLs from normalised items, never from route params, and returns `'opened' | 'invalid' | 'failed'` without throwing.
+  - **Tests:** mock `expo-web-browser` with `openBrowserAsync: jest.fn()` and `WebBrowserResultType` (`OPENED/CANCEL/DISMISS/LOCKED`). Example: `src/services/__tests__/browser-test.ts`.
+  - RNTL 14's async `renderHook`/`render` already flush a resolved mocked response, so assert a loading state with a request that is still in flight.
+- **Home sections (T25):**
+  - `Greeting` (`features/profile/components/greeting.tsx`, `getGreeting(user)` → "Hello, <first name>" or "Hello").
+  - `ApodHighlight` (`features/discovery/components/apod-highlight.tsx`): its own `useGetRecentApodQuery({ days: 3 })`, the newest entry as a featured card, and compact loading / error (Retry) / empty (Check again) cards. Both go in `NewsFeed`'s header.
+  - `DiscoveryImage` (`discovery-image.tsx`) is the shared picture block (expo-image, placeholder, video marker) used by `DiscoveryCard` and the APOD highlight; reuse it for images on Details (T26).
+  - Full-area `LoadingState`/`ErrorState` use `flex: 1`, so inside a section of a scrolling screen use compact cards instead.
 - **State views** (T07, `state-views.tsx`). Use these for every loading, error and empty UI, and keep them presentational:
   - `LoadingState({ message? })`
   - `ErrorState({ message, onRetry, title?, retryLabel? })`

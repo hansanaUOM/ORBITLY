@@ -1,28 +1,22 @@
-import { useLocalSearchParams } from 'expo-router';
-import { StyleSheet } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
 
-import { ThemedText } from '@/components/themed-text';
-import { Screen } from '@/components/ui/screen';
-import { Spacing } from '@/constants/theme';
+import { DiscoveryItemView } from '@/features/discovery/components/discovery-item-view';
+import { useDiscoveryItem } from '@/features/discovery/hooks/use-discovery-item';
 
-// Placeholder (T09 navigation skeleton). Receives only the item ID; the details view is built in T26.
-export default function DiscoveryDetailsScreen() {
-  const { id } = useLocalSearchParams<'/discovery/[id]'>();
-
-  return (
-    // The stack header handles the top inset.
-    <Screen scrollable edges={['left', 'right', 'bottom']} contentStyle={styles.content}>
-      <ThemedText type="heading" accessibilityRole="header">
-        Discovery details
-      </ThemedText>
-      <ThemedText themeColor="textSecondary">{`Item ID: ${id}`}</ThemedText>
-    </Screen>
-  );
+/** Leaves Details; a deep-linked Details screen (nothing to go back to) returns to Home. */
+function goBack() {
+  if (router.canGoBack()) {
+    router.back();
+  } else {
+    router.replace('/');
+  }
 }
 
-const styles = StyleSheet.create({
-  content: {
-    paddingVertical: Spacing.four,
-    gap: Spacing.two,
-  },
-});
+// Details (T26): receives only the canonical discovery ID (`news-41423`, `apod-2026-12-13`).
+// Validation, cache lookup and fetching live in `useDiscoveryItem`; rendering in the feature.
+export default function DiscoveryDetailsScreen() {
+  const { id } = useLocalSearchParams<'/discovery/[id]'>();
+  const state = useDiscoveryItem(id);
+
+  return <DiscoveryItemView state={state} onBack={goBack} />;
+}

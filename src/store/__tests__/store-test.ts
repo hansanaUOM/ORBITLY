@@ -45,7 +45,15 @@ describe('store', () => {
     const store = setupStore();
     const state = store.getState();
 
-    expect(Object.keys(state)).toEqual(['api', 'auth']);
+    expect(Object.keys(state)).toEqual(['api', 'auth', 'favourites']);
+    // T27: no user yet, so no favourites loaded (and nothing to persist).
+    expect(state.favourites).toEqual({
+      userId: null,
+      hydrated: false,
+      persistable: true,
+      hydrationRequestId: 0,
+      entries: {},
+    });
     expect(state.auth).toEqual({ status: 'restoring', user: null }); // T15: the saved session is checked at launch
     expect(baseApi.reducerPath).toBe('api');
     expect(state.api.queries).toEqual({});

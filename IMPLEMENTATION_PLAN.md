@@ -1458,7 +1458,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 4 — Main application
 
 ## T23 — DiscoveryCard component
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; visual check in T24
 - **Objective:** Card with image (expo-image, fallback), source badge (News / APOD), title, summary (2–3 lines), date, favourite indicator.
 - **Prerequisites:** T07, T20
 - **Scope:** `features/discovery/components/discovery-card.tsx`; whole card pressable (≥48dp), accessibility label; RNTL test (renders title, fallback when `imageUrl` null, `onPress` fires).
@@ -1466,9 +1466,68 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Visible in T24.
 - **Expected outcome:** Reusable card for Home and Favourites.
+- **Outcome (T23):**
+  - **Component:** `src/features/discovery/components/discovery-card.tsx`.
+    - `DiscoveryCard({ item: DiscoveryItem, isFavourite: boolean, onPress: () => void, style?, testID? = 'discovery-card' })`. Purely presentational: no fetching, Redux, navigation or favourite toggling.
+    - Also exports `getSourceLabel(item)` and `getDiscoveryCardLabel(item, isFavourite)`.
+  - **Layout:** a `Pressable` wrapping the shared `Card` (`padded={false}`):
+    - a full-width 16:9 media area (`aspectRatio`, no fixed height)
+    - a body with a row containing the source badge and, on the right, the favourite heart
+    - the title (`heading`, 3 lines max)
+    - a meta line (`caption`, `textMuted`): news shows `publisher · date`, APOD shows only the date because the badge already says APOD
+    - the summary (`body`, `textSecondary`, 3 lines max)
+    - Tokens only; badge `Radius.sm`; pressed state `Opacity.pressed`; `minHeight: TouchTarget`.
+  - **Source badge:** Feather `file-text` + "News", or `aperture` + "APOD" (`accent` on `surfaceElevated`). APOD videos read "APOD video", and the thumbnail gets a `play` marker on an `overlay` circle.
+  - **Image (`expo-image`, already installed):**
+    - `contentFit="cover"`, default disk cache (helps offline, §3.9).
+    - `recyclingKey={item.id}`, so recycled list rows never flash the previous item's picture.
+    - `transition={{ duration: 200, skipOnCacheHit: 'all' }}`. Checked against the SDK 58 `expo-image` docs (58.0.19).
+    - Placeholder (source icon on `surfaceElevated`, same 16:9 area) when `imageUrl` is `null` or `onError` fires. The failed URL is remembered, so a reused card retries a different item's image.
+  - **Dates:** `formatDate` (existing util). News timestamps → local calendar date; APOD → calendar date. Missing or invalid → hidden with no dangling separator. Empty summary → not rendered.
+  - **Favourite indicator:** a Feather `heart` in `primary`, only when `isFavourite`. Feather has no filled heart, so the icon's presence is the signal.
+  - **Accessibility:**
+    - The whole card is one `button` with the label "`<News|APOD|APOD video>: <title>. <publisher (news)>. <date>. In favourites`" and the hint "Opens the details".
+    - The image is `accessible={false}` and the icons are decorative, so nothing is announced twice.
+    - The summary isn't in the label, to keep it short; the Details screen reads it in full.
+  - **Tests:** `src/features/discovery/components/__tests__/discovery-card-test.tsx` (24). Items come from the real API fixtures through the real normalisers.
+    - title, summary and publisher/date; 3-line limits
+    - badge for news / APOD image / APOD video; APOD date without a repeated publisher; video marker
+    - image source, `recyclingKey`, `contentFit`
+    - placeholder for `null`, after a load error, and when a failed card is reused for an item with or without an image
+    - heart shown, hidden and updated on rerender
+    - `onPress` once; one button with the exact label and hint; image and icons not separately accessible; 48 dp minimum; theme colours
+    - missing date, summary and image; an unparseable date
+  - **Mutation checks** (file restored byte-identical with `cmp`). 10 mutations, all caught after one added test:
+
+    | Breakage | Tests failed |
+    |---|---|
+    | `onPress` not wired | 1 |
+    | heart always shown | 1 |
+    | `imageUrl: null` not checked | **0 at first** → 1 after adding the "reused card with no image" test (a real bug: an empty `Image` instead of the placeholder) |
+    | load error ignored | 2 |
+    | wrong source label | 4 |
+    | no `recyclingKey` | 1 |
+    | summary not clamped | 1 |
+    | image announced separately | 1 |
+    | separator kept with a missing date | 3 |
+    | no minimum touch target | 1 |
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **651/651 (38 suites) in 3 consecutive runs**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+  - **Files:**
+    - Created: the component and its test.
+    - Modified: `CLAUDE.md` (§3.14), `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+    - **Dependencies:** none.
+  - **Limitations:**
+    - Not yet rendered by any screen, so its look on a device is first checked in T24.
+    - Jest can't show real image loading, layout or text truncation.
+  - **Next task:** T24 (Home screen: news feed). Its prerequisites (T21, T23) are COMPLETED.
 
 ## T24 — Home screen: news feed
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; **manual Expo Go check pending (user)**
 - **Objective:** Home lists news articles as cards with loading, error (retry), empty states and pull-to-refresh.
 - **Prerequisites:** T21, T23
 - **Scope:** `(app)/(tabs)/index.tsx` + `features/discovery/components/news-feed.tsx`; `FlatList` with sensible `keyExtractor`, `initialNumToRender`; card press → `router.push` to `/discovery/news-<id>`.
@@ -1476,9 +1535,67 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Open Home → loading → news cards; pull down to refresh; tap card → details route opens with the ID.
 - **Expected outcome:** Core discovery experience.
+- **Outcome (T24):**
+  - **`NewsFeed`** (`src/features/discovery/components/news-feed.tsx`): `{ onPressItem(item), ListHeaderComponent?, testID? = 'news-feed' }`.
+    - Data: `useGetNewsArticlesQuery({ limit: NEWS_FEED_LIMIT })` (= `DEFAULT_NEWS_LIMIT`, 20).
+    - **No data yet:** `ListHeaderComponent` plus `LoadingState` ("Loading space news…"), or `ErrorState` ("Couldn't load space news", the `toAppError(error).message`, Retry → `refetch()`) once the request has failed.
+      - RTK's `isError` is `status === 'rejected'`, which is false while a retry is pending, so the spinner replaces the error during Retry.
+    - **Data loaded** (even `[]`): one `FlatList`.
+      - `keyExtractor = item.id`, `initialNumToRender = 4` (tall cards), separator `Spacing.three`.
+      - `ListEmptyComponent = EmptyState` ("No space news right now / Pull down to check again."), so pull-to-refresh also works when empty.
+      - `RefreshControl` themed with `primary` / `surface`.
+      - `DiscoveryCard isFavourite={false}` (favourites are T26+).
+    - **Pull-to-refresh:** local `isRefreshing` around `await refetch()`, so only a user pull shows the spinner. Cards stay visible during the refresh, and a failed refresh keeps the last successful list (RTK keeps `data`).
+  - **Home** (`src/app/(app)/(tabs)/index.tsx`):
+    - `Screen edges={['top','left','right']}` with `NewsFeed` and a "Space news" title header.
+    - Card press → `router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`, so only the canonical ID is passed (e.g. `/discovery/news-41423`).
+    - The route already exists as the **T09 placeholder** ("Discovery details / Item ID: …"); the real Details screen is T26. Typed routes needed no workaround.
+  - **Design change during the task:** the header is also rendered above the loading and error states. Without it, Home showed only a spinner with no title while loading or offline. T25 can put the APOD section in this header, so APOD stays visible when the news fails (D6).
+  - **Existing tests updated** (the Home tab now loads news, so router tests that reach Home must not hit the network):
+    - `navigation-test.tsx`: answers news `fetch` with the real fixture; asserts the "Space news" header instead of the old placeholder text; resets the API cache inside `act`.
+    - `session-validation-flow-test.tsx`: `serve()` answers the news URL offline without recording it. The DummyJSON request lists are asserted exactly as before, and any other unexpected URL still throws.
+    - `session-restore-flow-test.tsx`: the "never answers" stub rejects non-DummyJSON requests; it still asserts exactly one auth request (`/auth/me`).
+  - **New tests:**
+    - `src/features/discovery/components/__tests__/news-feed-test.tsx` (14), real store and endpoint with mocked `fetch`:
+      - loading state (with header); request URL and limit; cards in order, no favourite heart; `keyExtractor` / `initialNumToRender`; `onPressItem` gets the item
+      - 503 → friendly error with no raw body, header kept; offline message; unusable response → error, not empty
+      - Retry → spinner while in flight → cards; Retry still offline → error again, stable
+      - empty → `EmptyState`, still a list
+      - pull-to-refresh → refetch, indicator on, cards kept, then new cards and indicator off; failed refresh keeps the cards; empty → populated
+    - `src/__tests__/home-feed-flow-test.tsx` (2), real routes:
+      - Home loads the feed
+      - pressing a card → pathname `/discovery/news-41423`, segments `(app)/discovery/[id]`, `getPathnameWithParams()` without extra params, and the T09 placeholder shows `Item ID: news-41423`
+  - **Mutation checks** (files restored byte-identical). 10 mutations, 9 caught. The tenth (error shown during Retry) was an *equivalent* mutation, so the redundant `&& !isFetching` was removed from the code instead.
+
+    | Breakage | Tests failed |
+    |---|---|
+    | Retry does nothing | 2 |
+    | pull does nothing | 3 |
+    | no refresh indicator | 1 |
+    | key from title | 1 |
+    | loading replaces cards on refresh | 1 |
+    | empty treated as loading | 2 |
+    | favourite shown | 1 |
+    | card press ignored | 2 |
+    | `sourceId` instead of the discovery ID | 2 |
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **667/667 (40 suites) in 3 consecutive runs, 0 console errors or warnings**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.3 MB, to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+  - **Files:**
+    - Created: `news-feed.tsx` and its test, `src/__tests__/home-feed-flow-test.tsx`.
+    - Modified: `src/app/(app)/(tabs)/index.tsx`, the 3 router tests above, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+    - **Dependencies:** none.
+  - **Limitations:**
+    - A refresh failure while cards are shown is silent (the cards simply stay). The non-blocking notice is T36.
+    - No offline cache yet, so a fresh offline launch shows the error state (as the plan expects); cached content comes in T35.
+    - Only the first 20 articles (no infinite scroll; not in scope).
+  - **Next task:** T25 (Home: APOD section and greeting). Its prerequisites (T22, T24) are COMPLETED, once the user's manual T24 check passes.
 
 ## T25 — Home screen: APOD section and user greeting
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; **manual Expo Go check pending (user)**
 - **Objective:** Featured "Astronomy Picture of the Day" section at the top of Home + header greeting with the user's first name.
 - **Prerequisites:** T16, T22, T24
 - **Scope:** `features/discovery/components/apod-highlight.tsx` (own loading/error/retry, independent of news); greeting "Hello, Emily"; APOD tap → `/discovery/apod-<date>`.
@@ -1486,9 +1603,83 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** See greeting and APOD (or graceful APOD error if NASA is down).
 - **Expected outcome:** Richer Home; name-in-header requirement met.
+- **Outcome (T25):**
+  - **Home layout** (`src/app/(app)/(tabs)/index.tsx`). Everything above the news cards is `NewsFeed`'s `ListHeaderComponent`, so the screen scrolls as one:
+    1. `Greeting`
+    2. `ApodHighlight`
+    3. the "Space news" heading
+    - Both news and APOD presses go through `router.push({ pathname: '/discovery/[id]', params: { id: item.id } })` (`apod-YYYY-MM-DD` / `news-<id>`). The destination is still the T09 placeholder; Details is T26.
+  - **Greeting** (`src/features/profile/components/greeting.tsx`):
+    - `getGreeting(user)` → `Hello, <firstName trimmed>`, or just `Hello` when the name is missing, blank, non-string or there's no user.
+    - Reads `selectCurrentUser` (restored offline from SecureStore), with no request. Shows only the first name, plus the tagline.
+  - **`ApodHighlight`** (`src/features/discovery/components/apod-highlight.tsx`):
+    - Its own `useGetRecentApodQuery({ days: APOD_HIGHLIGHT_DAYS /* 3 */ })`; shows `data[0]` (newest). A few days, so a skipped day or today's unpublished APOD still leaves a picture.
+    - **Featured card:** one `button` labelled "Astronomy Picture of the Day[, video]: <title>. <date>", hint "Opens the details". It shows:
+      - a 4:3 `DiscoveryImage` (placeholder for no image or a load error; play marker for videos, whose image is the still frame)
+      - a meta line "date · Video" in `accent`
+      - the title (3 lines), the summary (4 lines) and "Credit: …" (1 line)
+    - **Compact states** (cards, so Home never blanks):
+      - loading (spinner + text, `progressbar`)
+      - error ("Couldn't load the picture of the day" + `toAppError` message + **Retry** → this query's `refetch` only; `alert` role)
+      - empty `[]` ("No picture of the day yet" + **Check again**; not an error)
+  - **`DiscoveryImage`** (`src/features/discovery/components/discovery-image.tsx`, new): the image, placeholder and video-marker block **extracted from `DiscoveryCard`** (same test IDs and behaviour; the 24 DiscoveryCard tests pass unchanged), now shared with the featured APOD. `SOURCE_ICONS` moved there too.
+  - **Bug found and fixed during the task (T24 `NewsFeed` structure):**
+    - T24 rendered loading/error in a different container from the `FlatList`, so `ListHeaderComponent` **remounted** whenever the news state changed. With APOD in the header, RTK Query re-requested the failed APOD query when it gained the new subscriber, so a news event triggered an APOD request (seen in a test: 2 APOD requests before Retry).
+    - **Fix:** `NewsFeed` always renders one `FlatList`; loading, error and empty are its `ListEmptyComponent`, and the `RefreshControl` only appears once there's a result. As a side benefit, the news error/Retry scrolls with a tall header.
+    - Regression guard: forcing a remount (a state-dependent `key`) fails the "APOD Retry refetches only APOD" test.
+  - **Test-harness bug found and fixed:**
+    - In router tests, clearing fake timers after a store dispatch deleted RTK's batched store notification. The singleton store's `autoBatchEnhancer` then stayed "notification queued", and the **next** test's screen stopped updating (the store said `rejected`, the screen kept "Loading").
+    - `home-feed-flow-test.tsx`'s `afterEach` now runs `jest.runOnlyPendingTimersAsync()` inside `act` before `clearAllTimers()`.
+  - **Also fixed:** `news-feed-test.tsx` (T24) left a never-settling request whose real 15 s timeout timer kept Jest alive ("did not exit one second after…"). Unanswered requests are now rejected in cleanup; the same pattern is used in the APOD test.
+  - **Existing tests updated:** `session-validation-flow-test.tsx`'s `serve()` also answers the APOD URL offline without recording it (DummyJSON assertions unchanged). `home-feed-flow-test.tsx` was extended from 2 to 11 tests.
+  - **New shared test helper:** `src/test-utils/home-fetch.ts`
+    - `answerHomeRequests`, `isNewsListUrl`, `isApodListUrl`, `apodListResponseFor`, `apodDateFromUrl`, `jsonResponse`.
+    - APOD entries are dated as the request's `date_to`, so they pass the window check whatever the (fake) clock says.
+  - **New tests:**
+    - `apod-highlight-test.tsx` (14):
+      - loading; request URL (APOD Basic, `per_page=3`, no key); image entry (label, title, date, 4-line summary, credit, image URL); newest of several
+      - video (label, "· Video", marker, still frame); placeholder for no image and after a load error; press → `apod-<date>`
+      - 503 friendly error with no body; offline; unusable response; Retry spinner → featured; empty → notice → Check again
+      - label without a date
+    - `greeting-test.tsx` (9): the `getGreeting` table (name, trimming, blank, undefined, null, no user); heading shows only the first name; fallback without "undefined".
+    - `home-feed-flow-test.tsx` (11, real routes):
+      - header order (greeting → APOD → news); blank first name; news shown while APOD is pending
+      - news → `/discovery/news-41423`; APOD → `/discovery/apod-<date>` (ID only)
+      - APOD fails → news shown; news fails → APOD shown
+      - APOD Retry → only APOD refetched (`[1,1]→[1,2]`); news Retry → only news (`[2,1]`); pull-to-refresh → only news
+      - all offline → both errors and both Retry buttons
+  - **Mutation checks** (files restored byte-identical). 10 of 10 caught:
+
+    | Breakage | Tests failed |
+    |---|---|
+    | header remount (the bug above) | 1 |
+    | APOD Retry / Check again does nothing | 3 |
+    | oldest APOD featured | 1 |
+    | empty response not handled | 1 |
+    | APOD press ignored | 2 |
+    | video not indicated | 1 |
+    | error not an alert | 4 |
+    | APOD section missing | 9 |
+    | `sourceId` instead of the discovery ID | 2 |
+    | no name fallback | 8 |
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **699/699 (42 suites) in 3 consecutive runs, 0 console errors or warnings, 0 open-handle warnings**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.3 MB, to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+  - **Files:**
+    - Created: `apod-highlight.tsx`, `discovery-image.tsx`, `greeting.tsx`, `src/test-utils/home-fetch.ts`, `apod-highlight-test.tsx`, `greeting-test.tsx`.
+    - Modified: `src/app/(app)/(tabs)/index.tsx`, `discovery-card.tsx` (uses `DiscoveryImage`), `news-feed.tsx` (one FlatList), `news-feed-test.tsx` (no open handle), `home-feed-flow-test.tsx`, `session-validation-flow-test.tsx`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+    - **Dependencies:** none. The T21/T22 endpoints are unchanged.
+  - **Limitations:**
+    - Pull-to-refresh refreshes only the news, as specified; APOD refreshes via its Retry / Check again, or on its next mount.
+    - No offline cache yet (T35). The HTTP-cache effect from the T24 investigation also applies to APOD (`Cache-Control: max-age=60`).
+    - Real layout, image loading and scrolling must be checked on a device.
+  - **Next task:** T26 (Details screen). Its prerequisites (T21, T22, T23) are COMPLETED, once the user's manual T25 check passes.
 
 ## T26 — Details screen
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; **manual Expo Go check pending (user)**
 - **Objective:** Details screen that receives only `id`, resolves the item and displays it.
 - **Prerequisites:** T24, T25
 - **Scope:** `(app)/discovery/[id].tsx` + `features/discovery/components/discovery-details.tsx`; `parseDiscoveryId`; resolve from RTK Query cache, else fetch (`getNewsArticle` / `getApodByDate`); large image, title, date, source, full text/explanation, credit, "Read full article"/"Open on NASA" via `expo-web-browser`; loading/error/not-found states; invalid ID → not-found state.
@@ -1497,9 +1688,90 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Tap any card → full details; tap "Read full article" → in-app browser.
 - **Expected outcome:** Details requirement (minus favourite toggle).
+- **Outcome (T26):**
+  - **Route:** `src/app/(app)/discovery/[id].tsx`. The T26 prompt said `src/app/discovery/[id].tsx`, but the real route is inside the `(app)` group, so that file was updated.
+    - It stays thin: `useLocalSearchParams<'/discovery/[id]'>()` → `useDiscoveryItem(id)` → `<DiscoveryItemView state onBack />`.
+    - `onBack` uses `router.back()`, or `router.replace('/')` when nothing is underneath. The stack header's back button is always there.
+  - **Resolver** `src/features/discovery/hooks/use-discovery-item.ts` → `DiscoveryItemState` (`loading | ready{item, origin: 'cache'|'request'} | not-found{reason, retry?} | error{AppError, retry}`):
+    1. `parseDiscoveryId` (the only parser). Malformed IDs → `not-found: invalid-id` with **no request**.
+    2. `selectLocalDiscoveryItem(state, parsed)` → `selectCachedDiscoveryItem`: searches **every** cached `getNewsArticles` / `getRecentApod` entry (`util.selectCachedArgsForQuery`, whatever `limit`/`days` Home used). **T34 adds the offline feed cache and favourites in `selectLocalDiscoveryItem`**; the screen doesn't change.
+    3. Otherwise `useGetNewsArticleQuery(sourceId)` / `useGetApodByDateQuery(date)`, each skipped (`skipToken`) unless needed, so only the relevant request runs.
+    - Results come from `currentData` (never `data`), so a new route ID never shows the previous item. `DiscoveryDetails` is also keyed by item ID.
+    - **Failures:**
+      - 404 → `not-found: missing`.
+      - The endpoint's own `invalidId`/`invalidDate` (e.g. `apod-2095-01-01`, which parses but can't be a `YYMMDD` code) → `invalid-id`.
+      - `invalid-response` (date/ID mismatch, malformed body) → `not-found: unusable` **with Try again**.
+      - Everything else (offline, timeout, 5xx, 429) stays a retryable `error`. Retry calls only that item query's `refetch`.
+    - A typing bridge: `RootState['api']` is typed from the tag-less `baseApi`, so `select(args)(state)` uses a documented `as unknown as` cast to the endpoint's state type (same runtime object).
+  - **`DiscoveryDetails`** (`components/discovery-details.tsx`), presentational:
+    - `DiscoveryImage`, 16:9 for news and 4:3 for APOD. Placeholder for a missing/broken image; videos show the still frame + play marker + a note, never the page URL.
+    - Source line ("News · NASA" / "APOD" / "APOD video"), title (`title`, header role, no line limit), date, credit ("By <authors>" / "Credit: …"), the full summary/explanation (no `numberOfLines`), or "No summary is available…".
+    - **"Read full article" / "Open on NASA"** `Button` with the hint "Opens <host> in the in-app browser"; shown only for a safe URL, otherwise "No web page is available for this item."
+    - Rendered in `Screen scrollable`; T28 adds the favourite action here.
+  - **`DiscoveryItemView`** (`components/discovery-item-view.tsx`), the per-state screen body:
+    - `LoadingState` "Loading details…"
+    - `ErrorState` "Couldn't load this item" + `toAppError` message + Retry
+    - `EmptyState` "Content not found" with a reason-specific message and Go back (`invalid-id`/`missing`) or Try again (`unusable`)
+  - **In-app browser** (`src/services/browser.ts`, the only importer of `expo-web-browser`, already installed at ~58.1.0; SDK 58 docs checked):
+    - `isSafeExternalUrl`: absolute `https://` with a host, with no whitespace or control characters (so no `http:`, `javascript:`, `file:`, `intent:`, `data:`, relative or protocol-relative URLs).
+    - `openExternalUrl(url, colors)` → `'opened' | 'invalid' | 'failed'`. It never throws: a rejection or `locked` → `failed`, and iOS `cancel`/`dismiss` count as opened.
+    - Uses `toolbarColor: surface`, `controlsColor: primary`, `dismissButtonStyle: 'close'`.
+    - On failure the screen shows "Couldn't open the page. Please try again." (`alert`) and never claims success. URLs come only from the normalised item, never from route params.
+    - News `externalUrl` may be `http:` (the T20 normaliser allows it); such links get no button. Not changed in T20.
+  - **Tests (96 new; 795 total):**
+    - `src/services/__tests__/browser-test.ts` (31): safe/unsafe URL table; opened; iOS cancel/dismiss; locked → failed; rejection → failed; unsafe URLs never reach the browser.
+    - `src/features/discovery/hooks/__tests__/use-discovery-item-test.tsx` (37):
+      - 16 invalid IDs with no request, plus `apod-2095-01-01`
+      - cache hits for news (any `limit`) and APOD with no item request; the other source's list isn't used
+      - item requests for news (`/articles/41423/`) and APOD (`/apod-basic/261213`); loading in flight
+      - 404 → missing for both sources; offline/500/503/429 → error (never not-found)
+      - Retry refetches only the item URL; mismatches (other article, other date, malformed) → unusable + retry
+      - ID changes: loading rather than the old item; valid → invalid with no request; news → APOD
+    - `src/features/discovery/components/__tests__/discovery-details-test.tsx` (21):
+      - news and APOD content; full untruncated summary and title; image
+      - "Read full article" / "Open on NASA" call `openBrowserAsync` with the exact URL and options
+      - video still frame + note, never the page URL; placeholder for no image and after a load error; missing optional fields
+      - no button for null/http/javascript/intent URLs; a browser rejection shows the error without crashing; locked → error, cleared after a successful retry
+      - screen states: scrollable ready view, loading, error + Retry, not-found Go back ×2, unusable Try again
+    - `src/__tests__/details-flow-test.tsx` (7, real routes): loading then content; offline → error (not "not found") and Retry refetches only the article (news list and APOD counts unchanged); genuine 404 → not found with no Retry; 3 invalid deep links with no item request; Go back → Home.
+    - **Updated:**
+      - `home-feed-flow-test.tsx`: news/APOD presses now assert the real Details content, served from the cache with no per-item request.
+      - `navigation-test.tsx`: the deep link uses `news-41423` and asserts the article heading. Its `afterEach` now flushes RTK's batched notification (CLAUDE.md §3.11), and it uses the shared `answerHomeRequests`.
+  - **Mutation checks** (files restored byte-identical). 10 of 10 caught:
+
+    | Breakage | Tests failed |
+    |---|---|
+    | cache ignored | 5 |
+    | `data` instead of `currentData` (stale item) | 1 |
+    | 404 not mapped to not-found | 3 |
+    | network errors shown as not-found | 6 |
+    | mismatch shown as a plain error | 3 |
+    | APOD resolved through the news query | 6 |
+    | `http:` allowed | 3 |
+    | locked treated as opened | 2 |
+    | browser failure hidden | 2 |
+    | unsafe URL gets a button | 3 |
+
+    One sed mutation first matched nothing and only changed line endings, which looked like a "survivor". It was redone with a pattern that really changed the regex.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **795/795 (46 suites) in 3 consecutive runs, 0 console errors or warnings, 0 open-handle warnings**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.4 MB, to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+  - **Files:**
+    - Created: `src/services/browser.ts`, `src/features/discovery/hooks/use-discovery-item.ts`, `components/discovery-details.tsx`, `components/discovery-item-view.tsx`, plus the 4 test files above.
+    - Modified: `src/app/(app)/discovery/[id].tsx`, `navigation-test.tsx`, `home-feed-flow-test.tsx`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+    - **Dependencies:** none (`expo-web-browser` was already installed). The T21/T22 endpoints are unchanged.
+  - **Limitations:**
+    - No favourite action yet (T28).
+    - No offline sources yet (T34): offline, an item that isn't in the in-memory cache shows the network error with Retry.
+    - The Details header title is the generic "Details".
+    - The browser, its colours and real scrolling must be checked on a device.
+  - **Next task:** T27 (Favourites state and persistence). Its prerequisites are listed in its section below.
 
 ## T27 — Favourites state and persistence
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass (visible behaviour checked in T28/T29)
 - **Objective:** Favourites slice storing `DiscoveryItem` snapshots per user, persisted to AsyncStorage.
 - **Prerequisites:** T15, T20
 - **Scope:** `npx expo install @react-native-async-storage/async-storage`; `services/storage/local-storage.ts` (typed JSON get/set/remove with safe parse); `features/favourites/favourites-slice.ts` (`toggleFavourite`, `removeFavourite`, `hydrated`), selectors (`selectIsFavourite(id)`, `selectFavourites` sorted by savedAt); listener middleware saves to `orbitly.favourites.v1.<userId>` on change; hydrate after sign-in/restore. Tests: reducer add/remove/toggle, persistence called with correct key, corrupt storage → empty list.
@@ -1507,9 +1779,87 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Verified in T28/T29.
 - **Expected outcome:** Meaningful test #3 (favourites logic).
+- **Outcome (T27):**
+  - **Dependency:** `npx expo install @react-native-async-storage/async-storage` → **2.2.0**, the exact version in Expo SDK 58's `bundledNativeModules.json`. Installed into `dependencies`; no config plugin. Included in Expo Go.
+  - **Jest:** new global setup file `test/jest-setup.ts` (`package.json` → `jest.setupFiles`).
+    - It registers AsyncStorage's official in-memory mock (`@react-native-async-storage/async-storage/jest/async-storage-mock`).
+    - Checked in jest-config: project `setupFiles` are **concatenated** with jest-expo's, not replaced.
+    - Needed because every real store now loads AsyncStorage through the persistence listener.
+  - **`src/services/storage/local-storage.ts`** (the only AsyncStorage importer):
+    - `readJson(key, parse)` → `{status: 'found', value} | 'missing' | 'invalid' | 'error'`. `parse` validates untrusted data; bad JSON → `invalid`; a storage exception → `error`.
+    - `writeJson(key, value)` / `removeItem(key)` → `boolean`.
+    - Never throws or logs. Documented: never secrets.
+  - **`src/features/favourites/`:**
+    - `types.ts`: `FavouriteEntry { item: DiscoveryItem; savedAt: ISO string }`.
+    - `favourites-slice.ts`: state `{ userId, hydrated, persistable, hydrationRequestId, entries: Record<discoveryId, FavouriteEntry> }`.
+      - **Actions:** `toggleFavourite(item, savedAt?)` (`prepare` stamps `savedAt`; adds the full snapshot or removes it), `removeFavourite(id)` (no-op if not saved), and, for the listener only, `favouritesHydrationStarted`, `favouritesHydrated` and `favouritesReset`.
+      - **Rules:** entries are keyed by canonical ID, so no duplicates. Changes are ignored before hydration or with a non-canonical ID. `savedAt` never changes while an item stays saved; duplicate stored IDs keep the oldest `savedAt`. A hydration result is ignored unless its `userId` and `requestId` are the latest.
+      - **Selectors:** `selectFavourites` (items, newest `savedAt` first, ties by ID, memoised), `selectFavouriteEntries`, `selectIsFavourite(id)`, and `selectFavouritesHydrated` (hydrated **and** owner = signed-in user). All are safe (empty/false) before hydration.
+    - `favourites-storage.ts`: `favouritesStorageKey(userId)` → `orbitly.favourites.v1.<id>` (positive integer DummyJSON ID only). `parseStoredFavourites` turns a non-array into `null` (corrupt), drops invalid entries, and rebuilds each item from known fields only (ID/source/sourceId must agree, HTTPS-or-null image, known media type, valid `savedAt`).
+    - `favourites-persistence.ts`: `startFavouritesPersistence(startListening)`, registered in `setupStore` on a new per-store **listener middleware** (prepended).
+      - **Hydration** runs whenever the signed-in user ID ≠ the favourites' owner. That covers sign-in, session restore, user switch, sign-out (→ `favouritesReset`, memory only) and a store created with a preloaded user (`setupStore` dispatches a no-op `store/initialised`).
+        - A token refresh keeps the same ID, so nothing reloads.
+        - Read results: `missing`/`invalid` → empty and writable. `error` → empty in memory, `persistable: false` (the possibly intact list is never overwritten this session); the next sign-in reads again.
+      - **Writes** happen after `toggleFavourite`/`removeFavourite` only when the entries actually changed, the list is hydrated and persistable, and the owner is the signed-in user. The snapshot is taken when the write is queued.
+      - **Race protection:**
+        - Stale reads: `cancelActiveListeners` + `listenerApi.pause`, **plus** the reducer's user/request-ID guard (defence in depth).
+        - **Per-key storage queue:** operations on one key run in order. A queued write is skipped if a newer write for the same key is behind it (an older write can't land after a newer one). A read waits for that key's pending writes. Different users' keys never wait for each other.
+      - **Logout never deletes stored favourites (D9).**
+  - **Store:** `favourites` added to `rootReducer`; `setupStore` creates `createListenerMiddleware()` per store. The RTK Query and auth setup is unchanged.
+  - **Design correction during the task:** the first version used **one** storage queue per store, so user B's hydration waited behind user A's slow read or pending write. Two race tests exposed it (they hung until A's call finished). Ordering only matters per key, so the queue is now per key.
+  - **Tests (60 new; 855 total):**
+    - `local-storage-test.ts` (13): found, missing, invalid JSON / parser-rejected / wrong shape / empty string, storage error; write JSON + key; unserialisable value; write failure; remove by key (others kept), missing key, failure.
+      - The official mock reports a stored `''` as missing, so that case stubs `getItem` directly.
+    - `favourites-slice-test.ts` (23):
+      - add with full snapshot; auto `savedAt`; remove; toggle off; no duplicates; `savedAt` kept; hydration dedupe keeps the original
+      - safe remove (same state object); ignored before hydration, when signed out and for non-canonical IDs
+      - stale hydration ignored; user isolation; reset
+      - selectors: newest first, memoised, `selectIsFavourite` incl. `constructor`, safe before hydration, owner-only hydrated
+      - storage key; snapshot round-trip; corrupt → `null`; invalid entries dropped; unknown fields stripped
+    - `favourites-persistence-test.ts` (24), real stores:
+      - hydrate after sign-in, `restoreSession.fulfilled` and a preloaded store; empty user; no writes during hydration; corrupt → replaced on the next change; token refresh doesn't reload
+      - writes to the user's key; removals persisted; no write without a change; signed out → ignored, no write; a write failure keeps the state and the next change saves all
+      - logout keeps storage and restores on re-login; the **real `logOut()` thunk** clears SecureStore but keeps favourites; users isolated; direct user switch
+      - stale read (user switch, logout) ignored; a slow older write can't overwrite a newer one; rapid changes collapse (≤2 writes) to the newest list; a write pending at logout saves to that user's key only; re-login waits for the pending write
+      - unreadable storage → usable in memory, never overwritten, recovered on the next sign-in
+    - `store-test.ts` updated: root keys now include `favourites`, plus its initial state.
+  - **Mutation checks** (files restored byte-identical), caught:
+
+    | Breakage | Tests failed |
+    |---|---|
+    | `persistable` guard removed | 1 |
+    | write without a change | 1 |
+    | superseded writes kept | 1 |
+    | read not waiting for writes | 1 |
+    | no reset on sign-out | 5 |
+    | read error treated as writable | 1 |
+    | reducer request guard removed | 1 |
+    | **both** stale-read guards removed | 1 |
+    | changes allowed before hydration | 2 |
+    | oldest first | 5 |
+    | duplicate keeps the later `savedAt` | 1 |
+    | stored items not validated | 1 |
+    | corrupt JSON throws | 3 |
+
+    Removing **only** the listener cancellation fails nothing, as expected: the reducer guard alone still rejects stale reads (deliberate defence in depth).
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **855/855 (49 suites) in 3 consecutive runs, 0 console errors or warnings, 0 open-handle warnings**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.5 MB, to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+    - **Cold-cache note:** right after the install, a full run with an empty Jest transform cache (`npx jest --clearCache`) had 3 tests exceed the 15 s test timeout in `screen-test`, `login-form-test` and `discovery-details-test` (suites took 23–97 s to transform and load in parallel; no assertion failures or logs). Every warm run passed. This is the cold-run slowness first seen in T14a, not a favourites behaviour issue.
+  - **Files:**
+    - Created: `src/services/storage/local-storage.ts`, `src/features/favourites/{types,favourites-slice,favourites-storage,favourites-persistence}.ts`, `test/jest-setup.ts`, 3 test files.
+    - Modified: `src/store/index.ts`, `src/store/__tests__/store-test.ts`, `package.json` (dependency + `jest.setupFiles`), `package-lock.json`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+  - **Limitations:**
+    - Changes made while hydration is pending are ignored. T28 must disable the favourite control until `selectFavouritesHydrated`.
+    - After a read **error**, favourites aren't saved for that session (by design).
+    - No UI yet (T28/T29).
+  - **Next task:** T28 (Favourite toggle on Details + cards). Prerequisites: T23, T26, T27, all COMPLETED.
 
 ## T28 — Favourite toggle (Details + cards)
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; **manual Expo Go check pending (user)**
 - **Objective:** Heart toggle in the Details header/body and on cards.
 - **Prerequisites:** T26, T27
 - **Scope:** `features/favourites/components/favourite-button.tsx` (IconButton, `heart` filled/outline via colour, accessibility state `selected`); use in Details and DiscoveryCard.
@@ -1517,9 +1867,66 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks; RNTL test for the button.
 - **Manual verification:** Favourite an item on Details → heart filled → back to Home → card shows it; restart app → still favourited.
 - **Expected outcome:** Favourite toggle requirement met.
+- **Outcome (T28):**
+  - **`FavouriteButton`** (`src/features/favourites/components/favourite-button.tsx`): `{ item: DiscoveryItem, appearance?: 'plain' | 'overlay', style?, testID? = 'favourite-button' }`. Built on `IconButton`, using only T27's `selectIsFavourite`, `selectFavouritesHydrated` and `toggleFavourite`.
+    - **Not saved:** outline Feather `heart` (`textSecondary` plain; `text` on an `overlay` backdrop over images).
+    - **Saved:** the heart (`onPrimary`) on a filled `primary` circle, since Feather has no filled heart. Contrast: `onPrimary` on `primary` is 5.94:1.
+    - **Label:** `Add "<title>" to favourites` / `Remove "<title>" from favourites`. `accessibilityState.selected` matches. ≥ 48 dp.
+    - **Until the signed-in user's favourites are hydrated:** disabled (dimmed `Opacity.disabled`, announced as disabled, hint "Your favourites are still loading"), so a tap is never silently dropped.
+  - **`IconButton`** gained an optional `selected` prop (backward compatible): it adds `accessibilityState.selected` and the filled `primary` circle (applied after `style`, so a backdrop never hides the selected look). Without it, buttons are unchanged and announce no selected state. Its `style` doc now also allows a backdrop colour.
+  - **`DiscoveryCard`:**
+    - The `isFavourite` **prop was removed**. The card reads `selectIsFavourite` itself, so the label ("… In favourites") and the heart can't disagree.
+    - It now renders an outer `View` (receiving `style`) with **two sibling controls**: the card `Pressable` (Details, unchanged label/hint/48 dp) and `FavouriteButton appearance="overlay"` absolutely positioned over the image's top-right corner (`Spacing.two`). The heart is **not inside** the card button.
+    - The old decorative heart icon was removed. `NewsFeed` dropped its `isFavourite={false}`.
+  - **Details:** `DiscoveryDetails` shows `FavouriteButton` (plain) beside the title (`titleRow`: title block `flex: 1` + button), acting on the resolved item. It only renders for a resolved item, so loading, error and not-found show no heart.
+  - **Not changed:** T27 slice, storage and persistence (no defect found); APOD highlight (not a DiscoveryCard; its Details screen has the heart).
+  - **Tests (31 new; 886 total):**
+    - `favourite-button-test.tsx` (15), real store + T27 listener:
+      - per news and APOD: outline + "Add", saves the full item + selected fill + "Remove", removes again, ≥ 48 dp, persisted under `orbitly.favourites.v1.1`
+      - disabled/dimmed/hinted while the read is pending, a press does nothing, then enabled and selected from storage; disabled when signed out
+      - overlay backdrop vs filled; several buttons for one item stay in sync; the label helper
+    - `icon-button-test.tsx` (+4): no selected state by default; `selected` true/false announced and filled; fill wins over a backdrop.
+    - `discovery-card-test.tsx`, rewritten favourite section (6): unsaved/saved heart and card labels; the heart toggles without `onPress`; follows store changes; heart not inside the card button (2 buttons, 48 dp); overlay backdrop. The other card tests now use a real store, and the "card button" is addressed by test ID.
+    - `discovery-details-test.tsx` (+5): heart works for news and APOD beside the title (no browser call); no heart in the loading, error and not-found states. Renders wrapped in a signed-in store.
+    - `news-feed-test.tsx`: "no heart yet" → every card has an unselected heart.
+    - `src/__tests__/favourites-flow-test.tsx` (4, real routes):
+      - Details toggle selects the Home card's heart (and the "In favourites" label) immediately, checked with Home still mounted under Details, and stored
+      - Home heart toggles **without navigating**, Details agrees, and removing in Details clears Home and storage
+      - APOD favourited from Details and stored as `apod-<date>`
+      - user switch shows nothing for Michael; Emily's favourite returns after re-login; keys stay separate
+  - **Mutation checks** (files restored byte-identical). 10 of 10 caught:
+
+    | Breakage | Tests failed |
+    |---|---|
+    | enabled before hydration | 2 |
+    | selected not announced | 14 |
+    | label never changes | 6 |
+    | press does nothing | 13 |
+    | no backdrop over images | 2 |
+    | **heart nested inside the card pressable** | 1 |
+    | card label ignores favourite state | 4 |
+    | no heart on Details | 5 |
+    | `IconButton` ignores `selected` | 15 |
+    | backdrop overrides the selected fill | 1 |
+  - **Test-harness lesson (documented in CLAUDE.md):** in `renderRouter` (fake timers) tests, `waitFor(async () => … await storage …)` caused "overlapping act()" errors that broke the following tests in the file; each test passed alone. Use a `settle()` step (`act` + `jest.runOnlyPendingTimersAsync()`), then read storage. Two first guesses (`router.back()`, then a sync `act`) were wrong and reverted.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **886/886 (51 suites) in 3 consecutive runs, 0 console errors or warnings, 0 open-handle warnings**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.5 MB)
+    - `npx expo-doctor` → 20/20
+  - **Files:**
+    - Created: `favourite-button.tsx`, `favourite-button-test.tsx`, `src/__tests__/favourites-flow-test.tsx`.
+    - Modified: `src/components/ui/icon-button.tsx` (+test), `discovery-card.tsx`, `discovery-details.tsx`, `news-feed.tsx`, `discovery-card-test.tsx`, `discovery-details-test.tsx`, `news-feed-test.tsx`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+    - **Dependencies:** none.
+  - **Limitations:**
+    - The heart's position over images and its look on real pictures must be checked on a device.
+    - The featured APOD card on Home has no heart (use its Details).
+    - Before hydration the button is disabled; on a slow device this is visible briefly after launch.
+  - **Next task:** T29 (Favourites tab screen). Its prerequisites (T23, T27) are COMPLETED, and T28 provides the heart for removal.
 
 ## T29 — Favourites tab screen
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; manual check on a device REQUIRED
 - **Objective:** List saved favourites with empty state and removal.
 - **Prerequisites:** T28
 - **Scope:** `(app)/(tabs)/favourites.tsx` using DiscoveryCard; empty state with "Explore" action → Home; tap → Details.
@@ -1527,6 +1934,25 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Favourite 2 items → Favourites tab lists them → unfavourite one → disappears; empty state when none.
 - **Expected outcome:** Favourites requirements met (offline guarantee completed in Phase 5).
+- **Outcome (T29):**
+  - **`src/features/favourites/components/favourites-list.tsx` (new):** `FavouritesList({ onPressItem, onExplore, testID? })`.
+    - Reads only `selectFavourites` (newest saved first), `selectFavouritesHydrated` and the new `selectFavouritesReadFailed`. No RTK Query, no `fetch`, so it works offline.
+    - One `FlatList` (keys = canonical discovery IDs) with `DiscoveryCard`s and a "N saved items · newest first" caption.
+    - States: not hydrated → `LoadingState` ("Loading your favourites…"), never "No favourites yet"; hydrated and empty → `EmptyState` (heart, "No favourites yet", "Explore space news and astronomy pictures, then save the ones you love.", **Explore**); stored list unreadable (T27 `persistable: false`) → "Couldn’t load your favourites" + Explore.
+    - Removal is the card's own `FavouriteButton` (T28): the selector drops the item at once; no separate remove logic.
+  - **Route `(app)/(tabs)/favourites.tsx`:** thin; Details via `router.push({ pathname: '/discovery/[id]', params: { id } })`, Explore via `router.navigate('/')` (the tabs' `index` route = Home tab; Expo Router navigation docs checked).
+  - **`favourites-slice.ts`:** one additive selector, `selectFavouritesReadFailed` (hydrated for the signed-in owner and not persistable). T27 storage format, key and persistence are unchanged.
+  - **Tests (24 new; 910 total, 53 suites):**
+    - `favourites-list-test.tsx` (18): empty after hydration; a news item; an APOD item; both, newest saved first and in selector order; a new save goes to the top; hearts selected; removal immediate with order kept; last removal → empty state; removal persisted; card press → `onPressItem`; heart press never does; Explore; loading (not empty) before hydration, then the list; storage read error; user switch shows only that user's list, and nothing of the previous user while the next loads; no `fetch` and no RTK Query entry while the network is unavailable.
+    - `src/__tests__/favourites-tab-flow-test.tsx` (5, real router): list without any request; card → `/discovery/news-41423`; heart removes in place without navigating; Explore → `/` with Home's cards; last removal → empty state.
+    - `favourites-slice-test.ts` (+1): `selectFavouritesReadFailed`.
+    - `navigation-test.tsx`: "switches tabs" asserted the T09 placeholder text; it now expects the real empty state ("No favourites yet").
+    - Mutation checks: 6 deliberate breakages (no loading gate, reversed order, APOD filtered out, read error ignored, Explore a no-op, Explore to `/profile`) were each caught.
+  - **Checks:**
+    - `npm test -- --watchAll=false` → **910/910 (53 suites)** in 2 consecutive clean runs (~20 s), 0 console errors/warnings, 0 open-handle warnings. An earlier run on a heavily loaded machine (`expo start` also running; suites took 64–112 s) timed out in 10 router suites at 15 s; it passed unchanged once the load dropped. The one real failure in that run was the placeholder assertion above.
+    - `npm run lint` → exit 0; `npx tsc --noEmit` → exit 0 (one error, `ListHeaderComponent={null}`, fixed to `undefined` first); `npx expo export --platform android` → exit 0 (3.5 MB Hermes bundle, written to a scratch folder); `npx expo-doctor` → 20/20.
+  - **No dependencies added.**
+  - **Limitations:** Details doesn't yet look up favourites (T34), so opening a favourite **offline** shows Details' retryable error; the list itself works offline. The Phase 4 summary row at the top of this file was left unchanged (only this section was edited).
 
 ---
 
