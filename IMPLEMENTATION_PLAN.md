@@ -1926,7 +1926,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T29 (Favourites tab screen). Its prerequisites (T23, T27) are COMPLETED, and T28 provides the heart for removal.
 
 ## T29 — Favourites tab screen
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; manual check on a device REQUIRED
 - **Objective:** List saved favourites with empty state and removal.
 - **Prerequisites:** T28
 - **Scope:** `(app)/(tabs)/favourites.tsx` using DiscoveryCard; empty state with "Explore" action → Home; tap → Details.
@@ -1934,6 +1934,25 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Favourite 2 items → Favourites tab lists them → unfavourite one → disappears; empty state when none.
 - **Expected outcome:** Favourites requirements met (offline guarantee completed in Phase 5).
+- **Outcome (T29):**
+  - **`src/features/favourites/components/favourites-list.tsx` (new):** `FavouritesList({ onPressItem, onExplore, testID? })`.
+    - Reads only `selectFavourites` (newest saved first), `selectFavouritesHydrated` and the new `selectFavouritesReadFailed`. No RTK Query, no `fetch`, so it works offline.
+    - One `FlatList` (keys = canonical discovery IDs) with `DiscoveryCard`s and a "N saved items · newest first" caption.
+    - States: not hydrated → `LoadingState` ("Loading your favourites…"), never "No favourites yet"; hydrated and empty → `EmptyState` (heart, "No favourites yet", "Explore space news and astronomy pictures, then save the ones you love.", **Explore**); stored list unreadable (T27 `persistable: false`) → "Couldn’t load your favourites" + Explore.
+    - Removal is the card's own `FavouriteButton` (T28): the selector drops the item at once; no separate remove logic.
+  - **Route `(app)/(tabs)/favourites.tsx`:** thin; Details via `router.push({ pathname: '/discovery/[id]', params: { id } })`, Explore via `router.navigate('/')` (the tabs' `index` route = Home tab; Expo Router navigation docs checked).
+  - **`favourites-slice.ts`:** one additive selector, `selectFavouritesReadFailed` (hydrated for the signed-in owner and not persistable). T27 storage format, key and persistence are unchanged.
+  - **Tests (24 new; 910 total, 53 suites):**
+    - `favourites-list-test.tsx` (18): empty after hydration; a news item; an APOD item; both, newest saved first and in selector order; a new save goes to the top; hearts selected; removal immediate with order kept; last removal → empty state; removal persisted; card press → `onPressItem`; heart press never does; Explore; loading (not empty) before hydration, then the list; storage read error; user switch shows only that user's list, and nothing of the previous user while the next loads; no `fetch` and no RTK Query entry while the network is unavailable.
+    - `src/__tests__/favourites-tab-flow-test.tsx` (5, real router): list without any request; card → `/discovery/news-41423`; heart removes in place without navigating; Explore → `/` with Home's cards; last removal → empty state.
+    - `favourites-slice-test.ts` (+1): `selectFavouritesReadFailed`.
+    - `navigation-test.tsx`: "switches tabs" asserted the T09 placeholder text; it now expects the real empty state ("No favourites yet").
+    - Mutation checks: 6 deliberate breakages (no loading gate, reversed order, APOD filtered out, read error ignored, Explore a no-op, Explore to `/profile`) were each caught.
+  - **Checks:**
+    - `npm test -- --watchAll=false` → **910/910 (53 suites)** in 2 consecutive clean runs (~20 s), 0 console errors/warnings, 0 open-handle warnings. An earlier run on a heavily loaded machine (`expo start` also running; suites took 64–112 s) timed out in 10 router suites at 15 s; it passed unchanged once the load dropped. The one real failure in that run was the placeholder assertion above.
+    - `npm run lint` → exit 0; `npx tsc --noEmit` → exit 0 (one error, `ListHeaderComponent={null}`, fixed to `undefined` first); `npx expo export --platform android` → exit 0 (3.5 MB Hermes bundle, written to a scratch folder); `npx expo-doctor` → 20/20.
+  - **No dependencies added.**
+  - **Limitations:** Details doesn't yet look up favourites (T34), so opening a favourite **offline** shows Details' retryable error; the list itself works offline. The Phase 4 summary row at the top of this file was left unchanged (only this section was edited).
 
 ---
 

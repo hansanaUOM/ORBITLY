@@ -292,7 +292,7 @@ src/
 - **Favourites**: store a full `DiscoveryItem` snapshot (not just IDs) per user, under `orbitly.favourites.v1.<userId>`, so details render offline.
   - **Implemented (T27), `src/features/favourites/`:**
     - The slice holds only the **signed-in user's** entries (`{ item, savedAt }` keyed by discovery ID) plus `userId`, `hydrated`, `persistable` and `hydrationRequestId`.
-    - **Use:** `toggleFavourite(item)` / `removeFavourite(id)`, `selectFavourites` (newest first), `selectIsFavourite(id)`, and `selectFavouritesHydrated`. **Disable favourite controls until hydrated**: changes before then are ignored.
+    - **Use:** `toggleFavourite(item)` / `removeFavourite(id)`, `selectFavourites` (newest first), `selectIsFavourite(id)`, `selectFavouritesHydrated`, and `selectFavouritesReadFailed` (T29: stored list unreadable). **Disable favourite controls until hydrated**: changes before then are ignored.
     - Screens never read or write storage and never dispatch the hydration actions.
   - **Persistence** (`favourites-persistence.ts`, on each store's listener middleware):
     - It re-syncs whenever the signed-in user ID ≠ the favourites' owner. Logout resets memory only and **never deletes** the stored list (D9).
@@ -512,11 +512,16 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - Images use `expo-image` with `recyclingKey={item.id}` and the default disk cache. Missing or failed images show a placeholder.
   - Test IDs: `<testID>` (card button), `-image`, `-image-fallback`, `-source`, `-video`, `-favourite` (the heart button).
   - **Testing gotcha:** a `View` containing an `Icon` has the icon's glyph character in its text content, so `toHaveTextContent('News')` fails on the badge. Use `within(badge).getByText('News')`.
-- **`FavouriteButton`** (T28, `src/features/favourites/components/favourite-button.tsx`): `{ item, appearance?: 'plain' | 'overlay', style?, testID? }`. The only favourite control; use it everywhere (cards, Details, T29).
+- **`FavouriteButton`** (T28, `src/features/favourites/components/favourite-button.tsx`): `{ item, appearance?: 'plain' | 'overlay', style?, testID? }`. The only favourite control; use it everywhere (cards, Details, Favourites).
   - It reads `selectIsFavourite` / `selectFavouritesHydrated` and dispatches `toggleFavourite(item)`. Never toggle favourites elsewhere, and never touch storage from UI.
   - It is **disabled until hydrated**.
   - Its label is "Add/Remove "<title>" … favourites", with `accessibilityState.selected`.
   - `overlay` puts a dark backdrop behind the outline heart for use over images.
+- **`FavouritesList`** (T29, `src/features/favourites/components/favourites-list.tsx`): `{ onPressItem(item), onExplore(), testID? = 'favourites-list' }`, used by the thin route `(app)/(tabs)/favourites.tsx` (Details via `router.push`, Explore via `router.navigate('/')`, which switches to the Home tab).
+  - Reads only `selectFavourites` / `selectFavouritesHydrated` / `selectFavouritesReadFailed`. **No RTK Query and no network**, so it works offline. One `FlatList` in every state, like `NewsFeed`.
+  - States: not hydrated → `LoadingState` (never "No favourites yet" while a list may still load); hydrated and empty → `EmptyState` with Explore; storage read error (`persistable: false`) → "Couldn’t load your favourites" instead of the empty message.
+  - Removal is the cards' own `FavouriteButton`: the selector drops the item at once. Card test IDs are `favourites-list-card-<discovery id>` (heart: `…-favourite`).
+  - **Limitation until T34:** Details doesn't yet look up favourites, so opening a favourite offline shows Details' retryable error.
 - **`NewsFeed`** (T24, `src/features/discovery/components/news-feed.tsx`): `{ onPressItem(item), ListHeaderComponent?, testID? }`.
   - **Always one `FlatList` (T25):** loading, error and empty are its `ListEmptyComponent`. Never render the header in a different container per state: the header would remount, and RTK Query refetches a *failed* query when it gains a new subscriber, so any query in the header (APOD) would be re-requested on news state changes.
   - It owns the news query and its loading, error (Retry), empty and pull-to-refresh states. The route only passes navigation: `router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`.

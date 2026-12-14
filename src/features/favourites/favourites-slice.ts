@@ -123,3 +123,10 @@ export const selectIsFavourite = (id: string) => (state: RootState) =>
 /** True once the signed-in user's favourites are loaded (UI can enable favourite controls). */
 export const selectFavouritesHydrated = (state: RootState) =>
   state.favourites.hydrated && state.favourites.userId !== null && state.favourites.userId === state.auth.user?.id;
+
+/**
+ * True when the signed-in user's stored favourites couldn't be read this session (storage error), so
+ * an empty list doesn't mean "none saved" (T29 says so instead of "No favourites yet").
+ */
+export const selectFavouritesReadFailed = (state: RootState) =>
+  selectFavouritesHydrated(state) && !state.favourites.persistable;

@@ -10,6 +10,7 @@ import {
   selectFavouriteEntries,
   selectFavourites,
   selectFavouritesHydrated,
+  selectFavouritesReadFailed,
   selectIsFavourite,
   toggleFavourite,
   type FavouritesState,
@@ -203,6 +204,18 @@ describe('favourites selectors', () => {
     expect(selectIsFavourite(NEWS.id)(rootState(loading))).toBe(false);
     expect(selectFavouritesHydrated(rootState(loading))).toBe(false);
     expect(selectFavouritesHydrated(rootState(initial, null))).toBe(false);
+  });
+
+  it('selectFavouritesReadFailed is true only for the signed-in owner whose stored list was unreadable', () => {
+    const unreadable = favouritesReducer(
+      favouritesReducer(initial, favouritesHydrationStarted({ userId: 1, requestId: 1 })),
+      favouritesHydrated({ userId: 1, requestId: 1, entries: [], persistable: false })
+    );
+
+    expect(selectFavouritesReadFailed(rootState(unreadable, user(1)))).toBe(true);
+    expect(selectFavouritesReadFailed(rootState(unreadable, user(2)))).toBe(false);
+    expect(selectFavouritesReadFailed(rootState(state, user(1)))).toBe(false);
+    expect(selectFavouritesReadFailed(rootState(initial, null))).toBe(false);
   });
 
   it('selectFavouritesHydrated is true only for the signed-in owner', () => {

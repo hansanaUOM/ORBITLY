@@ -102,7 +102,8 @@ describe('navigation when signed in', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: /Favourites/ }));
     expect(screen).toHavePathname('/favourites');
-    expect(screen.getByText('Your saved discoveries will appear here.')).toBeOnTheScreen();
+    // The real Favourites tab (T29): this user has saved nothing yet.
+    expect(await screen.findByText('No favourites yet')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: /Profile/ }));
     expect(screen).toHavePathname('/profile');
