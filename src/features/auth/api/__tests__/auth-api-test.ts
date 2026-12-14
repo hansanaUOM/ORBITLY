@@ -8,7 +8,7 @@ import {
 } from '@/features/auth/api/auth-api';
 import { SESSION_STORAGE_KEY } from '@/features/auth/session-storage';
 import type { AuthUser } from '@/features/auth/types';
-import { baseApi } from '@/services/api/base-api';
+import { baseApi, REQUEST_TIMEOUT_MS } from '@/services/api/base-api';
 import { setupStore as setupAppStore, type AppStore } from '@/store';
 import { resetSecureStoreMock, type SecureStoreMock } from '@/test-utils/secure-store-mock';
 
@@ -426,5 +426,33 @@ describe('endpoint design', () => {
     expect(authApi.endpoints.login.useMutation).toBeDefined();
     expect(authApi.endpoints.registerUser.useMutation).toBeDefined();
     expect(authApi.endpoints.getCurrentUser.useMutation).toBeDefined();
+  });
+});
+
+describe('shared request timeout (T19)', () => {
+  it('fails a login that gets no answer with the friendly timeout error, without saving a session', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchSpy.mockImplementation(
+        (input) =>
+          new Promise<Response>((_resolve, reject) => {
+            // Like React Native's fetch: an aborted request rejects with a generic AbortError.
+            (input as Request).signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          })
+      );
+      const store = setupStore();
+
+      const pending = store.dispatch(authApi.endpoints.login.initiate({ username: 'emilys', password: PASSWORD }));
+      await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      const result = await pending;
+
+      expect('error' in result && result.error).toEqual({ status: 'TIMEOUT_ERROR', error: AuthErrorMessages.timeout });
+      expect(getAuthErrorMessage('error' in result ? result.error : undefined)).toBe(AuthErrorMessages.timeout);
+      expect(secureStore.setItemAsync).not.toHaveBeenCalled();
+      expect(store.getState().auth.status).toBe('restoring'); // the store was never signed in
+    } finally {
+      await jest.runOnlyPendingTimersAsync();
+      jest.useRealTimers();
+    }
   });
 });

@@ -47,9 +47,17 @@ Planned additions (each added in the task that first needs it, via `npx expo ins
 | API | Use | Verified facts |
 |---|---|---|
 | **DummyJSON** `https://dummyjson.com` | Auth | `POST /auth/login` body `{username, password, expiresInMins?}` → `{id, username, email, firstName, lastName, gender, image, accessToken, refreshToken}` (no `token` field). `GET /auth/me` with `Authorization: Bearer <accessToken>`. `POST /auth/refresh` body `{refreshToken, expiresInMins?}` → `{accessToken, refreshToken}`. `POST /users/add` is **simulated**: returns a new user (id 209) but **does not persist** — logging in as that user returns `{"message":"Invalid credentials"}` (tested). The `/users/add` response **echoes the password** — never log or store it. Demo login: `emilys` / `emilyspass`. |
-| **Spaceflight News API v4** `https://api.spaceflightnewsapi.net/v4` | News | `GET /articles/?limit=&offset=` → `{count, next, previous, results[]}`; article fields: `id, title, authors[{name, socials}], url, image_url, news_site, summary, published_at, updated_at, featured, launches[], events[]`. `GET /articles/{id}/` → single article (HTTP 200 tested). The HTML docs page is JS-rendered and could not be read by tooling; field list above comes from a live response. |
-| **NASA APOD** `https://api.nasa.gov/planetary/apod` | Astronomy pictures | Params: `api_key` (`DEMO_KEY` or personal key), `date`, `start_date`, `end_date`, `count` (≤25, not combinable with dates). Fields: `date, title, explanation, url, hdurl?, media_type (image/video/other), copyright?`. **On 2026-12-13 the endpoint returned HTTP 503 (upstream connect error) on repeated calls.** The `nasa/apod-api` README says the backend moved and the repo was archived 2026-12-01. The app **must not depend on APOD being available** — see Key Decision D6. |
+| **Spaceflight News API v4** `https://api.spaceflightnewsapi.net/v4` | News | `GET /articles/?limit=&offset=` → `{count, next, previous, results[]}`; article fields: `id, title, authors[{name, socials}], url, image_url, news_site, summary, published_at, updated_at, featured, launches[], events[]`. `GET /articles/{id}/` → single article (HTTP 200 tested). **Re-verified in T21 (2026-12-14):** the machine-readable OpenAPI schema at `/v4/schema/?format=json` (v4.39.1) matches these fields (all required except `featured`; `{id}` is an integer). Default order is newest first. Unknown or non-integer IDs → **404** `{detail}`. `limit` ≤ 0 is **silently replaced by the default 10**; large pages are slow (500 ≈ 12 s, 1000 → Cloudflare `text/plain` **504**). |
+| **NASA APOD Basic** `https://science.nasa.gov/wp-json/wp/v2/apod-basic` (T22; **no API key**) | Astronomy pictures | Docs: NASA's "APOD Feed And API User Guide" (`api.nasa.gov/assets/files/apod/APOD-APIs-and-RSS-info.pdf`). List `?page=&per_page=&date_from=YYMMDD&date_to=YYMMDD` → JSON **array**, newest first. Single `/{YYMMDD}` → one object. Fields: `date` (`YYYY-MM-DD`), `post_id, title, permalink, media_type (image/video/iframe), explanation, credit, copyright, alt, url (= permalink), hdurl, basic_html, basic_html_url`. The app **must not depend on APOD being available** (Key Decision D6). |
 | Le Système Solaire (optional) | Planet data | Out of scope unless explicitly approved later. |
+
+**APOD notes (verified live in T22, 2026-12-14):**
+- The old `api.nasa.gov/planetary/apod` (`api_key`, `start_date`/`end_date`, `count`) was **taken offline on 2026-12-01** (503). Don't use it, or any NASA key.
+- **Lists:** `per_page` is silently capped at 25 (30 → 25), and `per_page=0` returns 1. Without `per_page` the WordPress default is 10, so always send it. Date ranges are inclusive and can be combined with `per_page`/`page`. A reversed range or a page past the end → `200 []`. Headers `X-WP-Total` / `X-WP-TotalPages` are present.
+- **Dates:** `YYMMDD` codes read 95–99 as 1995–1999 and 00–94 as 2000–2094 (`950616`, `000101`, and the range `951230…960102` tested).
+- **Errors:** a malformed code (`2612`) or impossible date (`261299`) → **400** `rest_invalid_param`. A valid date without an entry (`950615`, a future date) → **404** `apod_basic_not_found`. A non-code path → 404 `rest_no_route`.
+- **Content:** `explanation`/`credit`/`copyright` are **HTML**. `hdurl` is the image, and for videos a `.jpg` still frame. `url` equals `permalink` (the web page). The T20 normalisers handle this; no change was needed in T22.
+- Today's APOD appears around midnight US Eastern time, so at early UTC hours the newest entry is yesterday's.
 
 ---
 
@@ -136,12 +144,67 @@ src/
 - **State** → Redux slices (auth session, favourites, connectivity, feed cache) + RTK Query cache.
 - **Persistence** → small service modules in `services/storage/` (`secure-storage.ts` for tokens, `local-storage.ts` for AsyncStorage JSON). Slices/listeners call them; components never do.
 - Base URLs live in one config module so they can later point at the Orbitly Node.js backend (§6).
+- **API configuration (T18): `src/services/config.ts`**
+  - It exports `DUMMYJSON_BASE_URL`, `SPACEFLIGHT_NEWS_BASE_URL` (`…/v4`) and `NASA_APOD_BASE_URL` (`…/wp-json/wp/v2/apod-basic`, T22). There are **no API keys**: T22 removed `NASA_API_KEY`, `NASA_DEMO_KEY`, `resolveNasaApiKey`, `EXPO_PUBLIC_NASA_API_KEY` and `.env.example`.
+  - Base URLs are absolute HTTPS URLs without a trailing slash; build URLs as `${BASE}/path`.
+  - **Every endpoint must import its URL from here, never hard-code a host.**
+  - The module has no imports, so it can't create import cycles.
+- **Environment variables:** none are used (since T22). If one is ever needed:
+  - Expo only inlines `EXPO_PUBLIC_*` values referenced **statically with dot notation** (`process.env.EXPO_PUBLIC_X`). `process.env['…']` and destructuring are not inlined.
+  - `EXPO_PUBLIC_*` values end up in the app bundle, so they are not secret. Treat an empty value from a copied template as missing.
+  - Commit a `.env.example` template with empty values; real values go in the gitignored `.env.local`.
+  - To test env-dependent config, set `process.env`, load a fresh module copy with `jest.isolateModules` + `jest.requireActual`, and restore the variable in `afterEach`.
 
 ### 3.4 Error handling
-- Every API call has a timeout and maps failures to a typed `AppError` (`network`, `timeout`, `server`, `invalid-response`, `unauthorized`, `unknown`) with a user-friendly message.
+- **Implemented (T19):**
+  - **Timeout:** every request through `baseApi` uses `fetchBaseQuery({ timeout: REQUEST_TIMEOUT_MS /* 15 s */, fetchFn: fetchPreservingTimeouts })` (`src/services/api/base-api.ts`). An expired request fails with `{ status: 'TIMEOUT_ERROR' }`.
+    - Don't set per-endpoint timeouts without a documented reason.
+    - **Don't remove `fetchPreservingTimeouts`:** React Native's `fetch` (whatwg-fetch) rejects every aborted request with `AbortError`, which RTK would report as `FETCH_ERROR`. The wrapper restores `TimeoutError` from `signal.reason`.
+  - **UI errors:** convert any `FetchBaseQueryError | SerializedError` with `toAppError(error)` (`src/services/api/app-error.ts`). It returns `{ kind, message }`, where `kind` is one of `network | timeout | unauthorized | forbidden | not-found | rate-limited | server | client | invalid-response | unknown` and `message` comes from the fixed `AppErrorMessages`.
+    - Response bodies, `CUSTOM_ERROR` text and serialized `message`/`stack` are never used.
+    - The mapper is pure: no logging, dispatching or I/O.
+  - Auth keeps its own `toSafeError`/`getAuthErrorMessage` messages (T12–T17), which are already safe. T19 deliberately didn't change them. **Session validation classifies by numeric HTTP status only**, so timeouts and network errors never sign the user out.
 - Missing/invalid fields: normalisers drop items missing required fields (`id`, `title`) and substitute safe fallbacks for optional ones (image → placeholder, summary → empty string).
 - Broken/missing images render a themed fallback (expo-image `placeholder`/`onError`).
 - Never show raw error objects or stack traces to users.
+
+### 3.4a Discovery model (T20) — `src/features/discovery/`
+- **Types** (`types.ts`):
+  - DTOs: `NewsArticleDto`, `NewsArticlesPageDto`, `ApodDto` (both formats). The app model is `DiscoveryItem`.
+  - `DiscoveryItem` fields: `id, source: 'news'|'apod', sourceId, title, summary, imageUrl: string|null, mediaType: 'article'|'image'|'video'|'other', publishedAt: string|null, sourceName, externalUrl: string|null, credit?`.
+  - Screens, slices, favourites and the cache store `DiscoveryItem`, never DTOs.
+- **IDs** (`discovery-id.ts`):
+  - Format `<source>-<sourceId>`: `news-41423` (positive safe integer, no leading zeros) and `apod-2026-12-13` (a real date ≥ 1995-06-16).
+  - Use `buildDiscoveryId` (throws on an invalid source ID, a programming error) and `parseDiscoveryId(unknown) → { source, sourceId } | null`.
+- **Normalisers** (`normalizers.ts`): `normalizeNewsArticle`, `normalizeNewsArticles(results)`, `normalizeApod` and `normalizeApodResponse` (a single entry or an array).
+  - They accept `unknown`, never throw, and drop items without a valid ID or a non-empty title. Lists skip bad entries and duplicate IDs.
+  - Text goes through `toPlainText`: tags removed, entities decoded. The UI must render text, never HTML.
+  - `imageUrl` is HTTPS only. For APOD it is always an image **file** (`isImageFileUrl`) or the `hdurl` of an image entry, and never a video, embed or page URL.
+  - An APOD video's picture is its still frame (current format) or a legacy `thumbnail_url`, otherwise `null`.
+  - The APOD `externalUrl` is `permalink`, otherwise the classic `https://apod.nasa.gov/apod/apYYMMDD.html`.
+  - An empty or invalid normalised list is **not** a success for caching (§3.9).
+
+### 3.4b Discovery API endpoints (T21) — `src/features/discovery/api/`
+- **News (`news-api.ts`):** `newsApi` = `baseApi.enhanceEndpoints({ addTagTypes: ['NewsArticle'] }).injectEndpoints(...)` (same instance as `baseApi`). Hooks: `useGetNewsArticlesQuery({ limit })`, `useGetNewsArticleQuery(sourceId)`.
+  - `getNewsArticles({ limit })` → `DiscoveryItem[]`. `limit` is clamped to 1–`MAX_NEWS_LIMIT` (100) by `toNewsLimit`; non-finite → `DEFAULT_NEWS_LIMIT` (20).
+  - `getNewsArticle(id)` takes the **news source ID** (`DiscoveryItem.sourceId`, e.g. `"41423"`, i.e. `parseDiscoveryId(routeId).sourceId`), not the app-wide `news-41423`. A malformed ID returns `INVALID_NEWS_ID_ERROR` (`CUSTOM_ERROR`, `data.code: 'invalidId'`) **without a request**. The body must be the requested article.
+- **APOD (`apod-api.ts`, T22):** `apodApi` = `baseApi.enhanceEndpoints({ addTagTypes: ['Apod'] }).injectEndpoints(...)`. Hooks: `useGetRecentApodQuery({ days })`, `useGetApodByDateQuery(date)`.
+  - `getRecentApod({ days })` → `DiscoveryItem[]`, newest first, **at most** `days` (fewer if NASA published fewer; never padded). `days` is clamped to 1–`MAX_APOD_DAYS` (25, the server's `per_page` cap); non-finite → `DEFAULT_APOD_DAYS` (7). No multi-page fetching.
+    - Request: `?date_from=<UTC today − days>&date_to=<UTC today>&per_page=<days>`. The window has one extra day because today's APOD may not be published yet; `per_page` keeps the newest `days`. Dates come from `Date.now()` in **UTC**, not the device time zone (`recentApodWindow`, `recentApodUrl`). Tests mock `Date.now`.
+    - Entries outside the window are dropped, then sorted newest first and limited to `days`.
+  - `getApodByDate(date)` takes `YYYY-MM-DD` (`DiscoveryItem.sourceId` / `parseDiscoveryId(routeId).sourceId`). The URL is `/{YYMMDD}`. Dates that aren't real APOD dates (≥ 1995-06-16, real calendar date, ≤ 2094 so `YYMMDD` can express them) → `INVALID_APOD_DATE_ERROR` (`CUSTOM_ERROR`, `data.code: 'invalidDate'`) **without a request**. The body must be that date's entry.
+  - `toApodDateCode(date)` is the only `YYYY-MM-DD` → `YYMMDD` conversion; don't hand-roll another.
+  - Tags: `Apod:LIST` (also on failure) + `Apod:<item.id>`; single `Apod:apod-<date>` (also on failure). Use `apodApi.util` for tag operations.
+- **Shared error helpers (`src/services/api/query-errors.ts`, T22):** `toSafeQueryError(error, meta, message)` and `invalidResponseError(meta, message)` implement the rules below. Use them in new `queryFn` endpoints. `news-api.ts` still has private copies (`toNewsError`, its own `invalidResponseError`) because T22 had to leave the news endpoints unchanged; switching it over is a safe follow-up refactor, guarded by its tests.
+- **Pattern for discovery endpoints:**
+  - Use a `queryFn` that calls the provided `baseQuery`, not `query` + `transformResponse`. A throw from `transformResponse` is `console.error`-ed by RTK and becomes a `SerializedError` (→ `unknown`).
+  - A 2xx body that fails validation → `{ status: 'PARSING_ERROR', originalStatus, data: '', error }` so `toAppError` gives `invalid-response`.
+  - HTTP errors keep their numeric status with `data: null` (bodies dropped). A non-JSON **error** body (Cloudflare 5xx is `text/plain`) makes `fetchBaseQuery` report `PARSING_ERROR`; restore its `originalStatus` so it maps to `server`, not `invalid-response`.
+  - **Empty vs. invalid lists:** a valid response with zero entries is `data: []` (UI empty state; the feed cache must still never store it, §3.9). A non-empty list in which no entry normalises is an `invalid-response` error, never an empty success.
+- **Tags:** list queries provide `{ type: 'NewsArticle', id: 'LIST' }` (also on failure) plus one `{ type, id: item.id }` per item. `getNewsArticle` provides `{ type, id: 'news-<id>' }` (also on failure). To refetch the feed, `dispatch(newsApi.util.invalidateTags([{ type: 'NewsArticle', id: 'LIST' }]))`.
+  - Use `newsApi.util` (not `baseApi.util`) for tag operations: `baseApi`'s type doesn't know tag types added with `enhanceEndpoints`, so `tsc` rejects them.
+- These endpoints are **queries** (arguments contain no secrets), so they are not in `SENSITIVE_ENDPOINTS`.
+- **Live checks in Jest:** the jest-expo environment's `fetch` is Expo's native-backed implementation and can't reach the network under Node (`Response.slice` TypeError). The automated suite must stay mocked anyway. A temporary live check must back `fetch` with Node's `https` module and be deleted afterwards.
 
 ### 3.5 Forms & validation
 - Validation is **pure functions** in `features/auth/validation.ts`, unit-tested, no form library unless a task justifies it.
@@ -179,7 +242,7 @@ src/
   - Stack screen with header (Details): `['left','right','bottom']`
   - Auth screens (no header or tabs): all edges
 - **Details route param:** `id` is a string `"<source>-<sourceId>"` (e.g. `news-41418`, `apod-2026-12-01`).
-  - Read it with `useLocalSearchParams<'/discovery/[id]'>()` (typed by route) and parse it with a typed helper (T20).
+  - Read it with `useLocalSearchParams<'/discovery/[id]'>()` (typed by route) and parse it with `parseDiscoveryId` (`features/discovery/discovery-id.ts`), which returns `null` for anything malformed. Build IDs with `buildDiscoveryId`.
   - Navigate with typed hrefs, e.g. `router.push({ pathname: '/discovery/[id]', params: { id } })`.
 - **Typed routes:**
   - The route types live in `.expo/types/router.d.ts`, which is generated by the **dev server** and gitignored. After adding, renaming or removing a route, regenerate it before `npm run typecheck`, or the route types are stale and too loose.
@@ -257,10 +320,16 @@ src/
   - **If they launch with a saved session, they must also stub `fetch`,** because the background `/auth/me` check (T17) runs after the restore. Otherwise the test calls the real DummyJSON. Stub it offline (`mockRejectedValue(new TypeError('Network request failed'))`) or answer by URL. Example: `src/__tests__/session-validation-flow-test.tsx`.
   - To simulate a fresh launch on the shared `store`, dispatch `restoreSession.pending('test-launch', undefined)`.
   - Mock `expo-splash-screen` (`preventAutoHideAsync`, `hide`, `hideAsync`) to assert splash behaviour. Example: `src/__tests__/session-restore-flow-test.tsx`.
+- **Timeout tests (T19):**
+  - Use `jest.useFakeTimers()` and a `fetch` mock that rejects with `new DOMException('Aborted', 'AbortError')` when `request.signal` aborts, like React Native. Then `await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)`.
+  - Restore with `runOnlyPendingTimersAsync()` + `useRealTimers()` **before** any `afterEach` that awaits a real `setTimeout`, or it hangs.
+  - `jest.isMockFunction(setTimeout)` is **false** under modern fake timers, so track fake-timer use with your own flag.
+  - Examples: `src/services/api/__tests__/base-api-test.ts`, and the timeout tests in `session-validation-test.ts`.
 - **Router tests use fake timers:** `renderRouter` calls `jest.useFakeTimers()`. In those files, `afterEach` must not `await` a real `setTimeout`; use `jest.clearAllTimers()`.
 - **SecureStore in tests:** use the shared `src/test-utils/secure-store-mock.ts` with `jest.mock('expo-secure-store', () => jest.requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock').createSecureStoreMock())` and `resetSecureStoreMock` in `beforeEach`. Any test that exercises login needs it.
 - **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
-- **Test files must be inside a `__tests__/` folder.** jest-expo only collects `*-test.ts(x)` files there; a `*-test.tsx` file elsewhere is silently ignored (found in T09).
+- **Test files must be inside a `__tests__/` folder,** where Jest treats **every** `.ts(x)`/`.js` file as a test suite. A `*-test.tsx` elsewhere is silently ignored (found in T09). A non-test helper inside `__tests__/` fails with "must contain at least one test" (found in T20; the earlier note that only `*-test` files are collected was wrong).
+  - Put shared fixtures in a sibling `__fixtures__/` folder, e.g. `src/features/discovery/__fixtures__/api-responses.ts`, or in `src/test-utils/`.
 - Write tests in TypeScript (`*-test.ts` / `*-test.tsx`). ESLint relies on the TypeScript compiler for undefined-name checks, so Jest globals need no imports. A `.js` test would need ESLint Jest globals.
 - **`transformIgnorePatterns` (T08):**
   - `package.json` overrides jest-expo's list, and a custom value **replaces** the preset's list rather than merging with it.
@@ -290,6 +359,7 @@ src/
 - **RTK Query**
   - Add endpoints with `baseApi.injectEndpoints({ endpoints: (build) => ({...}) })` in `features/<feature>/api/*.ts`, and export the generated hooks from there.
   - Use absolute URLs from config (D11). Validate and normalise responses in `transformResponse` (§3.7).
+  - The shared 15 s timeout and `toAppError` apply to every endpoint (§3.4).
   - Don't create a second `createApi`.
 - **Not in the store:** tokens and passwords (§5). Slices may hold the non-secret user profile.
 - **Secrets and RTK Query (T12):**
@@ -321,7 +391,7 @@ src/
 - **Auth API (T12, `src/features/auth/api/auth-api.ts`):**
   - Hooks `useLoginMutation`, `useRegisterUserMutation` and `useGetCurrentUserMutation`.
   - Errors are `FetchBaseQueryError`: `{ status: number, data: { message } }` or `{ status: 'FETCH_ERROR' | 'TIMEOUT_ERROR' | 'CUSTOM_ERROR', error }`. Show `data.message` or `error` to the user.
-  - The local `DUMMYJSON_BASE_URL` moves to the central config in T18.
+  - URLs come from `DUMMYJSON_BASE_URL` in `@/services/config` (T18).
 - **Auth slice (T09, T15; `src/features/auth/auth-slice.ts`):**
   - State `{ status: 'restoring' | 'signedOut' | 'signedIn' | 'restoreFailed', user: AuthUser | null }`. The **initial status is `restoring`**.
   - `restoreSession()` (`features/auth/session-restore.ts`) is dispatched once by the root layout.
@@ -433,7 +503,7 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
 ## 5. Security rules
 - **Never** store auth tokens in AsyncStorage, MMKV, Redux-persisted storage, or logs.
 - **Never** store passwords anywhere (not even in SecureStore); clear password fields from state after submit; never log the `/users/add` response.
-- Never commit secrets. `.env*.local` is already gitignored. The NASA key is read from `EXPO_PUBLIC_NASA_API_KEY` (falls back to `DEMO_KEY`). **`EXPO_PUBLIC_*` values are embedded in the app bundle and are not secret** — acceptable for a free, rate-limited NASA key, and documented as such. Real secrets will move server-side with the future backend.
+- Never commit secrets. `.env*.local` is already gitignored. The app uses no API keys (T22 removed the NASA key: the APOD Basic API needs none). **`EXPO_PUBLIC_*` values are embedded in the app bundle and are not secret**, so never put real secrets there. Real secrets belong server-side with the future backend.
 - Validate and handle all external API responses (§3.7).
 - Use only HTTPS endpoints.
 
@@ -496,5 +566,6 @@ Never claim something works unless it was verified. Clearly separate checks Clau
 | D7 | JS `Tabs` (expo-router) replace template `NativeTabs` to render Feather icons. | Applied (T09) |
 | D8 | Dark, space-themed palette is the default (`#0B0D17` background); light palette with identical keys kept for a possible dark-mode-toggle bonus. `userInterfaceStyle: "dark"`; `useTheme()` always returns the dark palette. | **Approved** (applied in T04) |
 | D9 | Favourites stored per user ID and kept on logout (only the session is cleared). | Proposed |
+| D12 | NASA APOD uses the **APOD Basic API** (`science.nasa.gov/wp-json/wp/v2/apod-basic`, no key) because `api.nasa.gov/planetary/apod` was retired on 2026-12-01. All NASA key configuration (`EXPO_PUBLIC_NASA_API_KEY`, `DEMO_KEY` fallback, `.env.example`) was removed. | **Approved** by the user (T22 prompt); applied in T22 |
 | D11 | One RTK Query `baseApi` (`reducerPath: 'api'`) whose `fetchBaseQuery()` has **no `baseUrl`**; every injected endpoint uses an **absolute https URL** from the central config (T18). RTK Query keeps absolute URLs unchanged (verified in `joinUrls`). | Applied (T08) |
 | D10 | App identity. **Display name `"Orbitly"` — APPROVED and applied (T03).** Slug change `ORBITLY` → `orbitly` — **NOT approved; slug stays `ORBITLY`** pending a separate decision. Scheme stays `orbitly`. No bundle/package identifiers are set in `app.json`; don't add or change them without approval. | Partially approved (name only) |

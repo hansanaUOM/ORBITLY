@@ -40,6 +40,8 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Secure session storage service (Keychain / Keystore via `expo-secure-store`; not yet used by login) | Implemented |
 | Session restore on launch (offline, splash kept until checked, retry on storage errors) | Implemented |
 | Logout: deletes the saved session from SecureStore first, then signs out and clears the API cache; stays signed in with a retry if deletion fails | Implemented |
+| Spaceflight News API layer: latest articles and single article by ID (RTK Query; validated, normalised to `DiscoveryItem`, typed errors) | Implemented (not yet used by a screen) |
+| NASA APOD API layer (APOD Basic API, no key): recent pictures and one picture by date (RTK Query; validated, normalised, typed errors) | Implemented (not yet used by a screen) |
 | Home: spaceflight news cards + NASA Astronomy Picture of the Day | Planned |
 | Loading, error (with retry) and empty states | Planned |
 | Details screen (loaded by ID) with external "read more" link | Planned |
@@ -84,7 +86,7 @@ Orbitly is designed to work **offline-first**:
 | Navigation | Expo Router (file-based, built on React Navigation), protected routes, JS tabs, typed routes | Implemented |
 | Images | `expo-image` | Installed |
 | Animation | `react-native-reanimated` 4 | Installed |
-| State / data fetching | Redux Toolkit 2 + RTK Query, React Redux 9 | Store foundation implemented; endpoints and slices planned |
+| State / data fetching | Redux Toolkit 2 + RTK Query, React Redux 9 | Store, auth endpoints, shared 15 s request timeout and `AppError` mapping implemented; discovery endpoints planned |
 | Secure storage | `expo-secure-store` | Implemented (session storage service) |
 | Local storage | `@react-native-async-storage/async-storage` | Planned |
 | Connectivity | `@react-native-community/netinfo` | Planned |
@@ -98,11 +100,11 @@ Orbitly is designed to work **offline-first**:
 |---|---|---|
 | [DummyJSON](https://dummyjson.com/docs/auth) | Login (`/auth/login`), current user (`/auth/me`), token refresh, simulated registration (`/users/add`) | None |
 | [Spaceflight News API v4](https://api.spaceflightnewsapi.net/v4/docs/) | Space news articles (`/v4/articles/`, `/v4/articles/{id}/`) | None |
-| [NASA APOD](https://api.nasa.gov/) | Astronomy Picture of the Day (`/planetary/apod`) | `DEMO_KEY` or a free personal key |
+| [NASA APOD Basic API](https://api.nasa.gov/assets/files/apod/APOD-APIs-and-RSS-info.pdf) | Astronomy Picture of the Day (`science.nasa.gov/wp-json/wp/v2/apod-basic`: recent list by date range, one entry by date) | None |
 
 API responses are validated and normalised into a single `DiscoveryItem` app model, so screens don't depend on the response format of any particular API.
 
-> ⚠️ On 2026-12-13, the NASA APOD endpoint returned HTTP 503 during development checks. Orbitly treats APOD as a separate section with its own error and cache handling, so the news feed keeps working if APOD is unavailable.
+> ⚠️ NASA retired the original APOD API (`api.nasa.gov/planetary/apod`) on 1 December 2026; it returned HTTP 503 during development checks. Orbitly uses NASA's replacement **APOD Basic** JSON API, which needs no API key. APOD is still a separate section with its own error and cache handling, so the news feed keeps working if APOD is unavailable.
 
 ## Architecture
 
@@ -127,12 +129,18 @@ Current:
 ```
 src/
   app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
+  features/discovery/ types.ts (DTOs + DiscoveryItem), discovery-id.ts (news-41423 / apod-2026-12-13),
+                  normalizers.ts (validate + normalise news and APOD), __fixtures__/ (real API responses),
+                  api/news-api.ts, api/apod-api.ts (Spaceflight News and NASA APOD RTK Query endpoints)
   features/auth/  auth-slice.ts, types.ts (auth status, user profile, Session), validation.ts (form rules),
                   session-storage.ts (save/load/clear session in SecureStore),
                   session-restore.ts (launch restore), session-validation.ts (online check + refresh),
                   logout.ts + use-logout.ts (logout),
                   auth-parsers.ts (runtime validation), api/auth-api.ts (DummyJSON endpoints)
   features/profile/ components/profile-details.tsx, profile-avatar.tsx (Profile tab UI)
+  services/config.ts  API base URLs (no API keys needed)
+  services/api/     base-api.ts (single RTK Query API, 15 s timeout), app-error.ts (toAppError → { kind, message }),
+                  query-errors.ts (safe endpoint errors)
   services/storage/ secure-storage.ts (thin expo-secure-store wrapper)
   components/     themed-text.tsx, themed-view.tsx
     ui/           icon, button, icon-button, text-field, screen, card, state-views (+ __tests__/)
@@ -238,6 +246,7 @@ Access/refresh tokens and a minimal profile are stored **only** in `expo-secure-
 - The store is provided to the whole app in `src/app/_layout.tsx`.
 - `src/services/api/base-api.ts` is the single RTK Query API. Features add their endpoints to it with `injectEndpoints`.
 - **Auth endpoints (`src/features/auth/api/auth-api.ts`):** `login`, `registerUser` and `getCurrentUser` are RTK Query **mutations**. RTK Query keeps a query's arguments in Redux state, and these endpoints take passwords or tokens. Each one validates the DummyJSON response and returns only the user's profile. Tokens from the login response stay inside the request handler (they go to SecureStore from T13), and server error bodies are replaced with safe messages.
+- **Spaceflight News endpoints (`src/features/discovery/api/news-api.ts`):** `getNewsArticles({ limit })` and `getNewsArticle(id)` are RTK Query **queries** that return `DiscoveryItem`s, never raw API objects. A response that doesn't match the API contract is reported as an error ("unexpected response"), not as an empty list. Malformed articles are skipped. Every result is tagged (`NewsArticle`: `LIST` plus one tag per article), so the feed and an article can be refetched by invalidating their tags.
 - The base query has no fixed base URL. Orbitly calls three different hosts (DummyJSON, Spaceflight News, NASA), so each endpoint uses a full URL from one config module. Pointing a feature at a future Orbitly backend only means changing those URLs.
 
 **Design (feature slices and endpoints are added in later tasks):** **Redux Toolkit** with **RTK Query**:
@@ -276,7 +285,6 @@ The session is stored as one validated JSON entry (`orbitly.session`). Corrupt d
 
 - Node.js LTS (developed with Node 22.19.0, npm 10.9.3)
 - An Android emulator, iOS simulator (macOS), or a physical device with **Expo Go**
-- Optional: a free NASA API key from <https://api.nasa.gov/>
 
 ### Install
 
@@ -286,16 +294,13 @@ cd ORBITLY
 npm install
 ```
 
-### Environment configuration (planned, task T18)
+### Environment configuration
 
-The NASA key will be read from `EXPO_PUBLIC_NASA_API_KEY`. If it isn't set, the app falls back to NASA's rate-limited `DEMO_KEY`.
+**No environment variables or API keys are needed.** All API base URLs live in one module, `src/services/config.ts`. DummyJSON, the Spaceflight News API and NASA's APOD Basic API are all public.
 
-```bash
-# .env.local (gitignored)
-EXPO_PUBLIC_NASA_API_KEY=your_key_here
-```
+Earlier versions read an optional NASA key from `EXPO_PUBLIC_NASA_API_KEY`. The APOD Basic API that replaced NASA's retired APOD endpoint needs no key, so that variable and `.env.example` were removed in T22. If you still have a `.env.local` from before, you can delete it.
 
-> `EXPO_PUBLIC_*` variables are bundled into the app and are **not secret**. That is acceptable for a free NASA key. Real secrets belong on a backend.
+> If a variable is added in future: Expo inlines `EXPO_PUBLIC_*` values into the app's JavaScript bundle, so they are **not secret**. Real secrets belong on a backend.
 
 ### Run
 
@@ -336,6 +341,11 @@ npx jest src/utils            # run tests in one folder
 - `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
 - `src/features/auth/components/__tests__/login-form-test.tsx`: Login form. Covers inline validation (empty submit), exact credentials sent, the session saved before sign-in, the loading state, friendly errors (wrong password, network, SecureStore failure), the password cleared after each attempt, and no logging
 - `src/__tests__/login-flow-test.tsx`: end-to-end sign-in through the real routes, ending on the Home tabs
+- `src/features/discovery/__tests__/normalizers-test.ts`, `discovery-id-test.ts`: normalising real Spaceflight News and NASA APOD responses (current HTML format and legacy format) into one `DiscoveryItem` model. Covers missing images becoming `null`, items without a title being dropped, APOD videos never using a video or page URL as the image, safe fallbacks, malformed data never crashing, and discovery ID round-trips and rejection
+- `src/features/discovery/api/__tests__/news-api-test.ts`: Spaceflight News endpoints with a stubbed `fetch`. Covers request URLs and limit clamping, normalisation of real responses, malformed articles skipped, a genuinely empty page vs. an invalid one, mismatched or malformed article IDs, HTTP / network / timeout errors mapped to app errors without keeping response bodies, cache tags and refetching, and use of the shared `baseApi`
+- `src/features/discovery/api/__tests__/apod-api-test.ts`: NASA APOD Basic endpoints with a stubbed `fetch`. Covers `YYYY-MM-DD` ↔ `YYMMDD` date codes, the UTC date range and the 25-entry cap, real image and video entries (a video's page URL is never used as an image), sorting and limiting, malformed or out-of-range entries, a genuinely empty list vs. an invalid one, the requested date matching the response, invalid dates rejected without a request, HTTP / non-JSON / network / timeout errors, cache tags and refetching, and an APOD outage not affecting the news endpoints
+- `src/services/api/__tests__/app-error-test.ts`, `base-api-test.ts`: error mapping (network, timeout, parsing, HTTP 401/403/404/429/4xx/5xx, serialized and unexpected errors, never exposing bodies or stack traces), the shared timeout including React Native's abort behaviour, and requests to all three API hosts
+- `src/services/__tests__/config-test.ts`: central API URLs (HTTPS, no trailing slash, the APOD Basic API, no API keys)
 - `src/features/auth/__tests__/session-validation-test.ts`, `src/__tests__/session-validation-flow-test.tsx`: online session check (valid token, refresh after 401, logout after a rejected refresh token, offline / timeout / 5xx / save failures keeping the session, logout and login races, no requests without a session or after a normal login) and the `refreshSession` endpoint. `session-storage-test.ts` covers write ordering and `replaceSession`
 - `src/features/auth/__tests__/session-restore-test.ts`, `src/__tests__/session-restore-flow-test.tsx`: session restoration on launch. Covers a saved session leading to the tabs (offline, no tokens in Redux), no session leading to Login, no screen flashing while restoring, the splash hidden exactly once, storage failures leading to a retry screen (not Login) followed by a successful retry, and the safety timeout
 - `src/features/auth/components/__tests__/register-form-test.tsx`, `src/__tests__/registration-flow-test.tsx`, `src/features/auth/__tests__/registration-notice-test.ts`: registration validation, the exact request, the simulated-registration notice and pre-filled username on Login, no passwords in navigation state, no sign-in or session, friendly API errors, and no stale or forged notices
@@ -380,6 +390,7 @@ An optional Maestro E2E flow is planned in T38.
 6. **Dark-first design (approved).** A space app reads best on a deep-space background, so dark is the default and the only active theme. The palette is fixed in code, so it is dark even in Expo Go, where `userInterfaceStyle` isn't applied. A matching light palette exists for an optional theme toggle later.
 7. **Honest simulated registration (approved).** DummyJSON can't create real accounts, so after registering, Orbitly returns to Login with the username filled in and an informational notice explaining the limitation. It doesn't pretend the account exists or sign the user in automatically. A future Orbitly backend would replace this with real accounts.
 8. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
+9. **NASA's APOD Basic API instead of the retired APOD API (approved).** `api.nasa.gov/planetary/apod` went offline on 1 December 2026. Its replacement (`science.nasa.gov/wp-json/wp/v2/apod-basic`) needs no API key, so Orbitly has no NASA key configuration at all. Requests use NASA's legacy `YYMMDD` date codes, and at most 25 entries per request.
 
 *(Decisions are tracked in `CLAUDE.md` §10 and may be refined during development.)*
 

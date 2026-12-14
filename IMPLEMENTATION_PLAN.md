@@ -1159,7 +1159,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 3 — State management & API layer
 
 ## T18 — Environment configuration and NASA API key
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass. **NASA key parts superseded by T22:** `NASA_APOD_URL`, `NASA_API_KEY`, `NASA_DEMO_KEY`, `resolveNasaApiKey`, `EXPO_PUBLIC_NASA_API_KEY` and `.env.example` were removed when APOD moved to the key-less APOD Basic API. The outcome below is kept as history.
 - **Objective:** Central config for API base URLs and the NASA key.
 - **Prerequisites:** T08
 - **Scope:** `src/services/config.ts` (`DUMMYJSON_BASE_URL`, `SPACEFLIGHT_NEWS_BASE_URL`, `NASA_APOD_URL`, `NASA_API_KEY = process.env.EXPO_PUBLIC_NASA_API_KEY ?? 'DEMO_KEY'`); `.env.example` with `EXPO_PUBLIC_NASA_API_KEY=`; verify Expo SDK 58 env-variable docs. Update README environment section.
@@ -1167,9 +1167,34 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Create `.env.local` with a personal key, restart Metro, confirm (later in T22) requests use it.
 - **Expected outcome:** Base URLs swappable for the future backend.
+- **Outcome (T18):**
+  - **`src/services/config.ts`** (no imports):
+    - `DUMMYJSON_BASE_URL = 'https://dummyjson.com'`
+    - `SPACEFLIGHT_NEWS_BASE_URL = 'https://api.spaceflightnewsapi.net/v4'` (live `GET /articles/?limit=1` → 200 on 2026-12-14)
+    - `NASA_APOD_URL = 'https://api.nasa.gov/planetary/apod'` (still **503** with `DEMO_KEY` on 2026-12-14, so D6 stands)
+    - `NASA_DEMO_KEY`
+    - `NASA_API_KEY = resolveNasaApiKey(process.env.EXPO_PUBLIC_NASA_API_KEY)`
+  - **Deviation from the plan's `?? 'DEMO_KEY'`:** a blank value also falls back, because a copied `.env.example` gives `""`, and `??` would keep it and break every APOD request. A configured key is trimmed.
+  - **Expo SDK 58 docs checked:**
+    - Variables must be read with static dot notation to be inlined. The value is inlined into the bundle, so it isn't secret.
+    - The docs say a changed value needs a **full reload** (not necessarily a restart); the README recommends `npx expo start --clear` as the reliable option.
+  - **`auth-api.ts`** imports `DUMMYJSON_BASE_URL` from config; the local constant is removed. Endpoints and behaviour are unchanged: the existing tests assert the literal URLs for `/auth/login`, `/users/add`, `/auth/me` and `/auth/refresh`.
+  - **`.env.example`** was created with an empty `EXPO_PUBLIC_NASA_API_KEY=` and comments. `.env*.local` was already gitignored (`git check-ignore` confirms `.env.local`), and `.env.example` is not ignored. No `.env.local` was created.
+  - **Tests:** `src/services/__tests__/config-test.ts` (10): URLs, HTTPS and no trailing slash; the env key is used; fallback when undefined, empty or blank; trimming; a `resolveNasaApiKey` table. Each env test uses `jest.isolateModules` and restores the variable in `afterEach`.
+    - **Mutation checks:** plain `??` → 4 failed; env ignored → 2 failed (reverted, file byte-identical).
+  - **Bundle check:** `EXPO_PUBLIC_NASA_API_KEY=orbitly-temp-bundle-check npx expo export --platform android` (a dummy value, set for that one command only). The value was found inlined in the Hermes bundle, with no `EXPO_PUBLIC_NASA_API_KEY` reference left, and the export was deleted afterwards. Without the variable, the bundle contains `DEMO_KEY`.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **330/330 (31 suites) in 2 consecutive runs**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.3 MB)
+    - `npx expo-doctor` → 20/20
+    - `NASA_API_KEY` isn't used anywhere outside `config.ts`; no `console.*` in app code.
+  - **Files:** created `src/services/config.ts`, `src/services/__tests__/config-test.ts`, `.env.example`; modified `src/features/auth/api/auth-api.ts`, `README.md`, `CLAUDE.md`, `IMPLEMENTATION_PLAN.md`. **Dependencies:** none.
+  - **Next task:** T19 (API base query: timeouts and error mapping). Its prerequisite (T18) is COMPLETED.
 
 ## T19 — API base query: timeouts and error mapping
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass
 - **Objective:** Shared base query with timeout and a typed `AppError` mapper.
 - **Prerequisites:** T18
 - **Scope:** `services/api/app-error.ts` (`toAppError(FetchBaseQueryError | SerializedError)` → `{ kind, message }`), timeout via `fetchBaseQuery({ timeout })`, used by `baseApi`. Unit tests for mapping (FETCH_ERROR, TIMEOUT_ERROR, PARSING_ERROR, 401, 5xx).
@@ -1177,9 +1202,59 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Not applicable (pure logic).
 - **Expected outcome:** Consistent error UX.
+- **Outcome (T19):**
+  - **Timeout:** `baseApi` uses `fetchBaseQuery({ timeout: REQUEST_TIMEOUT_MS, fetchFn: fetchPreservingTimeouts })`. The RTK 2.16 `timeout` option (checked in the installed source and the docs) aborts the request through a signal with a `TimeoutError` reason.
+    - **15 s:** slow mobile networks and occasionally slow DummyJSON/NASA responses, while still failing fast enough for the offline-first fallback to cached content.
+    - There's one value for all endpoints, and no `baseUrl`, so absolute URLs to all three hosts work (tested).
+  - **Finding: timeouts on React Native.** RN 0.88's `fetch` is whatwg-fetch, which rejects every aborted request with `DOMException('Aborted', 'AbortError')`. RTK only reports `TIMEOUT_ERROR` for errors named `TimeoutError`, so **on a device every timeout would have been reported as `FETCH_ERROR`**.
+    - `fetchPreservingTimeouts` rethrows a `TimeoutError` when the request's signal was aborted with a timeout reason. RN 0.88's own `AbortSignal` supports `reason`.
+    - Other aborts and network errors pass through unchanged.
+  - **`src/services/api/app-error.ts`:**
+    - `toAppError(FetchBaseQueryError | SerializedError)` → `{ kind, message }`, with fixed `AppErrorMessages`.
+    - **Mapping:**
+      - `FETCH_ERROR` → network; `TIMEOUT_ERROR` and HTTP 408 → timeout; `PARSING_ERROR` → invalid-response.
+      - 401 → unauthorized; 403 → forbidden; 404/410 → not-found; 429 → rate-limited; 5xx → server; other 4xx → client.
+      - `CUSTOM_ERROR` → unknown (its text isn't trusted).
+      - `SerializedError` → unknown, or timeout when `name === 'TimeoutError'`. Its message and stack are never used.
+      - Malformed or unknown values → unknown.
+    - The `switch` is exhaustive at compile time (`never`). The mapper is pure, with no imports beyond types.
+  - **Auth (T13–T17) unchanged:**
+    - `toSafeError` already maps `TIMEOUT_ERROR` to `AuthErrorMessages.timeout`.
+    - T17 classifies by numeric status only, so timeouts on `/auth/me` and `/auth/refresh` keep the session (now tested with the real 15 s timeout).
+    - 401/403 refresh rejections still go through `logOut()` (existing tests).
+    - No request bodies, paths, SecureStore ordering or compare-and-replace logic changed.
+  - **Tests (48 new, 378 total):**
+    - `app-error-test.ts` (34): every variant; HTTP 401/403/404/410/408/429/400/409/422/5xx/302/0/600; serialized errors with and without fields; unexpected values; messages never contain the body, tokens, URLs or stack.
+    - `base-api-test.ts` (11): timeout fires at exactly 15 s for both RN-style and standard fetch; a real network failure stays `FETCH_ERROR`; success; HTTP and parsing errors go through `toAppError`; three hosts unchanged; 4 wrapper unit tests.
+    - `session-validation-test.ts` (+2): `/auth/me` timeout → kept; `/auth/refresh` timeout → kept with the old session.
+    - `auth-api-test.ts` (+1): login timeout → friendly timeout error, nothing saved.
+  - **Mutation checks** (reverted; files byte-identical afterwards):
+
+    | Breakage | Tests failed |
+    |---|---|
+    | no fetch wrapper | 2 |
+    | no timeout | 5 |
+    | 401 → server | 1 |
+    | parsing error exposes the body | 2 |
+    | serialized message exposed | 2 |
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **378/378 (33 suites) in 3 consecutive runs**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.3 MB)
+    - `npx expo-doctor` → 20/20
+    - No `console.*` in app code; the only `signedOut()` dispatch is in `logOut()`.
+  - **Files:**
+    - Created: `src/services/api/app-error.ts`, `src/services/api/__tests__/app-error-test.ts`, `src/services/api/__tests__/base-api-test.ts`.
+    - Modified: `src/services/api/base-api.ts`, `src/features/auth/__tests__/session-validation-test.ts`, `src/features/auth/api/__tests__/auth-api-test.ts`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`.
+    - **Dependencies:** none.
+  - **Limitations:**
+    - The RN timeout fix is verified against the installed RN and whatwg-fetch source plus simulated tests, not on a device. A real request needs a slow network to observe.
+    - No UI uses `toAppError` yet (from T22).
+  - **Next task:** T20 (discovery domain model and normalisers). Its prerequisite (T02) is COMPLETED.
 
 ## T20 — Discovery domain model and normalisers
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass
 - **Objective:** `DiscoveryItem` app model + DTO types + type guards + normalisers for news and APOD.
 - **Why:** Different APIs → one card/details model; safe handling of missing fields.
 - **Prerequisites:** T02
@@ -1188,9 +1263,61 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Not applicable (pure logic).
 - **Expected outcome:** Meaningful test #2 (normalisation).
+- **Outcome (T20):**
+  - **API shapes re-verified live (2026-12-14):**
+    - Spaceflight News `GET /v4/articles/` → 200, with exactly the fields in §1.2. The raw bytes are correct UTF-8; garbled text seen in a console was a Windows cp1252 display artefact, not API data.
+    - **APOD:** `api.nasa.gov/planetary/apod` still answers **503**.
+      - `nasa/apod-api` (README, home page, commits `db0ea9d`/`9f9e4f5`): since 2026-09-10 it only passes requests through to `science.nasa.gov/wp-json/wp/v2/apod-basic/`, which **"will be taken offline on December 1, 2026"**.
+      - The new feed answers **200** without a key and uses a **new format**:
+        - HTML in `explanation`/`credit`/`copyright`
+        - `hdurl` = image (for videos, a still frame); raw `url` = `permalink` (a page)
+        - new fields `post_id, permalink, alt, credit, basic_html, basic_html_url`
+        - `media_type` `image | video | iframe`
+      - The pass-through set `url = hdurl`. Legacy responses (the README before the change) used `url` = standard image or video embed, with plain text.
+  - **Files created:**
+    - `src/features/discovery/types.ts`: the DTOs (`NewsArticleDto`, `NewsArticlesPageDto`, `ApodDto` covering both formats), `DiscoveryItem`, `DiscoverySource`, `DiscoveryMediaType`.
+    - `src/features/discovery/discovery-id.ts`
+    - `src/features/discovery/normalizers.ts`
+    - `src/features/discovery/__fixtures__/api-responses.ts`: real responses. Spaceflight News page with 2 articles; current-format APOD image and video entries (only `basic_html` omitted); the legacy README `count=` example with 5 entries, including a real messy title ending in `\r\nCredit:`.
+    - Tests: `src/features/discovery/__tests__/normalizers-test.ts`, `discovery-id-test.ts`.
+  - **Model decisions** (the plan didn't fix these types):
+    - `mediaType` is `'article' | 'image' | 'video' | 'other'`; `iframe` and unknown types become `other`.
+    - `publishedAt` and `externalUrl` are `string | null` rather than invented values.
+    - `credit` holds APOD credit/copyright as plain text with its "Image Credit:" label removed, or the news authors.
+    - `sourceName` falls back to `Spaceflight News`, or is `NASA APOD`.
+  - **ID format** `<source>-<sourceId>` (kept from CLAUDE.md §3.6), with strict per-source validation: news is a positive safe integer with no leading zeros; APOD is a real calendar date ≥ 1995-06-16. Unknown or wrong-case prefixes, extra text and impossible dates are rejected.
+  - **Image rules:**
+    - News: any HTTPS `image_url`, since CDN paths often lack an extension.
+    - APOD image: `url` if it is an image file (legacy), otherwise an HTTPS `hdurl`.
+    - APOD video/other: only an image **file** from `thumbnail_url`, `hdurl` or `url`, so YouTube embeds and pages are never used. In the current format a video gets its still frame.
+  - **Tests (115 new, 493 total):** real-fixture mapping for news, current and pass-through APOD image/video, and legacy APOD; missing or invalid images → `null`; missing, blank, markup-only or non-string titles → dropped; invalid IDs and dates → dropped; fallbacks; HTML/entity decoding; deduplication; 12 malformed-input "never throws" cases; ID round-trips, cross-source distinctness and 26 malformed IDs.
+  - **Mutation checks** (reverted; files byte-identical afterwards):
+
+    | Breakage | Tests failed |
+    |---|---|
+    | HTTP news images accepted | 1 |
+    | video URL used as the image | 4 |
+    | empty title allowed | 7 |
+    | parse accepts unknown sources | **0 at first** → 3 after adding unknown-prefix + valid-date cases |
+    | no calendar check | 6 |
+    | raw HTML summary | 2 |
+    | page URL used as the image | 2 |
+  - **Fix during the task:** the first fixture file lived in `__tests__/`, and Jest ran it as an empty suite. It moved to `__fixtures__/`, and the incorrect CLAUDE.md note from T09 was corrected.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **493/493 (35 suites) in 3 consecutive runs**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.3 MB)
+    - `npx expo-doctor` → 20/20
+  - **Dependencies:** none. No app code outside `features/discovery` changed.
+  - **For T22 (not changed here):**
+    - `NASA_APOD_URL` (T18) points at a retired endpoint, and the T22 plan (`start_date`/`end_date`, `api_key`, 429) describes the old API.
+    - T22 must decide, with the user, whether to switch to `https://science.nasa.gov/wp-json/wp/v2/apod-basic/`, which needs no key and makes `EXPO_PUBLIC_NASA_API_KEY` unnecessary.
+    - The normalisers already accept that feed.
+  - **Next task:** T21 (Spaceflight News API endpoints). Its prerequisites (T19, T20) are COMPLETED.
 
 ## T21 — Spaceflight News API endpoints
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks and a live API check pass
 - **Objective:** RTK Query `getNewsArticles({ limit })` and `getNewsArticle(id)`.
 - **Prerequisites:** T19, T20
 - **Scope:** `features/discovery/api/news-api.ts`; `transformResponse` validates + normalises; invalid/empty → error. Tags for refetch. Re-check live response before coding.
@@ -1198,16 +1325,133 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Verified when Home uses it (T24).
 - **Expected outcome:** News data layer.
+- **Outcome (T21):**
+  - **API re-verified (2026-12-14):**
+    - Live: `GET /v4/articles/?limit=3` → 200; `GET /v4/articles/41423/` → 200; `/articles/999999999/` and `/articles/abc/` → **404** `{detail}`.
+    - OpenAPI schema (`/v4/schema/?format=json`, v4.39.1): list params include `limit`, `offset` (≤ 10,000), `ordering`, `search`…; `{id}` is an integer; `Article` and `PaginatedArticleList` match the T20 DTOs exactly. **No T20 change was needed.**
+    - `limit=0` and `limit=-1` silently return the default 10. `limit=500` took ~12 s; `limit=1000` returned a Cloudflare `text/plain` **504**.
+  - **Implemented** `src/features/discovery/api/news-api.ts`:
+    - `getNewsArticles({ limit })` → `GET ${SPACEFLIGHT_NEWS_BASE_URL}/articles/?limit=N` → `DiscoveryItem[]`. `toNewsLimit` clamps to 1–100 (non-finite → 20).
+    - `getNewsArticle(id)` → `GET …/articles/{id}/` → `DiscoveryItem`. `id` is the news source ID (`"41423"`), validated with `isValidSourceId` before any request; the body must be that article.
+    - Both use a `queryFn` around the shared `baseQuery` (15 s timeout kept), injected into `baseApi` via `enhanceEndpoints({ addTagTypes: ['NewsArticle'] })`. Hooks `useGetNewsArticlesQuery`, `useGetNewsArticleQuery`.
+    - Errors: invalid 2xx bodies → `PARSING_ERROR` (→ `invalid-response`); HTTP errors keep their status, bodies dropped; non-JSON 4xx/5xx bodies restored to their HTTP status (→ `server` for the Cloudflare 504); malformed ID → `INVALID_NEWS_ID_ERROR`, no request.
+    - Tags: list → `NewsArticle:LIST` + `NewsArticle:<item.id>`; article → `NewsArticle:news-<id>`; both also on failure.
+  - **Deviation from the plan's "invalid/empty → error":** a valid page with `results: []` returns `[]`, so Home's required empty state (T24) is reachable. A non-empty page in which no article normalises, or any body that isn't a page, is an `invalid-response` error. The feed cache (T35) must still never store an empty list (§3.9). Easy to flip if the user prefers.
+  - **Why `queryFn`:** checked in RTK 2.16's `buildThunks.ts`: a throw from `transformResponse` is `console.error`-ed and rejects with a `SerializedError` (→ `unknown`).
+  - **Tests:** `src/features/discovery/api/__tests__/news-api-test.ts` (53): shared `baseApi` instance and `api` slice; hooks; URL and method; 6 limit-clamping cases; real-fixture normalisation; cache reuse; malformed articles skipped and deduplicated; genuine empty page → `[]`; all-malformed page and 6 invalid bodies → `invalid-response`; captive-portal HTML; single URL, normalisation, 5 invalid bodies (incl. a different article), 8 malformed IDs with no request; per endpoint: HTTP 404/429/500/503, non-JSON 504, network, 15 s timeout; tags (provided, on failure, refetch after invalidation).
+  - **Mutation checks** (file restored byte-identical with `cmp`):
 
-## T22 — NASA APOD API endpoints (resilient)
-- **Status:** NOT STARTED
-- **Objective:** RTK Query `getRecentApod({ days })` (via `start_date`/`end_date`) and `getApodByDate(date)`.
-- **Prerequisites:** T19, T20
-- **Scope:** `features/discovery/api/apod-api.ts`; **first re-check whether APOD is reachable** (`curl`). If still returning 503, implement against the documented contract, ensure failures degrade gracefully, and report it. Handle `media_type: 'video'` (no image → fallback/thumbnail) and rate-limit 429.
-- **Acceptance criteria:** Failure produces a typed `AppError` without crashing; standard checks pass.
-- **Checks:** standard checks.
-- **Manual verification:** Verified in T25.
+    | Breakage | Tests failed |
+    |---|---|
+    | all-malformed page treated as empty | 1 |
+    | non-JSON 5xx reported as invalid response | 2 |
+    | list tags without item IDs | 1 |
+    | no ID validation | 8 |
+    | any article accepted as the requested one | 1 |
+    | HTTP error body kept | 8 |
+    | no upper limit clamp | 1 |
+  - **Live verification (temporary Jest test, deleted afterwards):** through the real store and endpoints, `limit: 5` → 5 items `news-41423 … news-41419`, all with the required fields; `getNewsArticle('41423')` equal to the list's first item; `'999999999'` → `{ status: 404, data: null }`. The jest-expo `fetch` can't reach the network (Expo's native-backed fetch), so only that check backed `fetch` with Node's `https`.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **546/546 (36 suites) in 3 consecutive runs**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+  - **Files:** created `src/features/discovery/api/news-api.ts`, `src/features/discovery/api/__tests__/news-api-test.ts`; modified `CLAUDE.md` (§1.2, new §3.4b), `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`. **Dependencies:** none.
+  - **Limitations:** no screen uses the endpoints yet (T24); the endpoints aren't in the app bundle until then. Only the first page is fetched (no `offset` pagination; not in scope).
+  - **For T22 (not changed here):** `api.nasa.gov/planetary/apod` and the T22 plan's `start_date`/`end_date`/`api_key` still describe the retired API; the endpoint decision remains open. Follow §3.4b's `queryFn` / error / empty-list pattern.
+  - **Next task:** T22 (NASA APOD endpoints). Its prerequisites (T19, T20) are COMPLETED; it first needs the user's APOD endpoint decision.
+
+## T22 — NASA APOD API endpoints (APOD Basic API)
+- **Status:** COMPLETED (2026-12-14) — automated checks and a live API check pass
+- **Objective:** RTK Query `getRecentApod({ days })` (APOD Basic date range + `per_page`) and `getApodByDate(date)` (`/{YYMMDD}`), on NASA's replacement **APOD Basic API** `https://science.nasa.gov/wp-json/wp/v2/apod-basic` (no API key).
+- **Prerequisites:** T19, T20 (and T21's endpoint pattern)
+- **Scope:**
+  - `features/discovery/api/apod-api.ts`, using the T20 normalisers.
+  - Migrate `services/config.ts` from the retired `api.nasa.gov/planetary/apod` to the APOD Basic base URL, and remove all NASA key configuration (`NASA_API_KEY`, `NASA_DEMO_KEY`, `resolveNasaApiKey`, `EXPO_PUBLIC_NASA_API_KEY`, `.env.example`).
+  - Strict `YYYY-MM-DD` validation and `YYMMDD` conversion; `per_page` ≤ 25; videos never use a video/page URL as an image.
+  - HTTP 404/429/5xx, non-JSON pages, network and timeout failures as typed errors.
+- **Acceptance criteria:** Failure produces a typed `AppError` without crashing; an APOD failure doesn't affect news or auth; standard checks pass.
+- **Checks:** standard checks + temporary live check.
+- **Manual verification:** Verified in T25 (APOD section on Home).
 - **Expected outcome:** APOD data layer that tolerates outages.
+- **Outcome (T22):**
+  - **Contract verified (2026-12-14):**
+    - Sources: NASA's "APOD Feed And API User Guide" PDF (linked from api.nasa.gov) and live requests.
+    - Matches the guide:
+      - list `?page=&per_page=` and `?date_from=YYMMDD&date_to=YYMMDD` → JSON array, newest first
+      - single `/{YYMMDD}` → object
+      - `per_page` capped at 25; no key
+    - **Not in the guide, found live:**
+      - `per_page=30` silently returns 25, and `per_page=0` returns 1. The default page size is 10, so `per_page` is always sent.
+      - Ranges are inclusive and can be combined with `per_page`; a reversed range → `200 []`.
+      - `YYMMDD` maps 95–99 → 19xx and 00 → 2000.
+      - Impossible date (`261299`) or malformed code → **400**; no entry (`950615`, `270101`) → **404** `apod_basic_not_found`.
+      - Video `hdurl` is a `.jpg` still frame and `url` is the page.
+  - **No T20 change needed:** the normalisers already handle the current format (inspected and confirmed live).
+  - **Implemented:**
+    - `getRecentApod({ days })`
+      - `days` is clamped to 1–25 (non-finite → 7).
+      - Request: `?date_from=<UTC today − days>&date_to=<UTC today>&per_page=<days>`. The window has one extra day because today's APOD isn't published until ~05:00 UTC.
+      - Entries outside the window are dropped; the rest are sorted newest first and limited to `days`. Fewer entries are returned as-is, never padded.
+      - `[]` → `[]`. Non-array, or a non-empty array with no usable entry → `invalid-response`.
+    - `getApodByDate(date)`
+      - Strict date validation (real date, ≥ 1995-06-16, ≤ 2094) via `toApodDateCode`; an invalid date returns `INVALID_APOD_DATE_ERROR` with no request.
+      - URL `/{YYMMDD}`. The response's date must equal the requested date.
+    - Tags: `Apod:LIST` + `Apod:<item.id>`, and `Apod:apod-<date>`, both also on failure.
+    - `src/services/api/query-errors.ts` (new): `toSafeQueryError` / `invalidResponseError` generalise T21's private helpers. HTTP errors keep their status with the body dropped; a non-JSON 4xx/5xx page keeps its status; an invalid 2xx body → `PARSING_ERROR` → `invalid-response`. `news-api.ts` was left unchanged as instructed and still has its own copies (follow-up refactor suggested).
+  - **Config:**
+    - `NASA_APOD_URL` → `NASA_APOD_BASE_URL`. Removed `NASA_DEMO_KEY`, `resolveNasaApiKey` and `NASA_API_KEY`.
+    - Deleted `.env.example`, since its only entry was the NASA key.
+    - Updated `config-test.ts` (the 7 env/key tests are gone; it now asserts that only the 3 URLs are exported) and `base-api-test.ts` (APOD host). Corrected the stale "NASA DEMO_KEY" comment in `app-error.ts`.
+  - **Tests:** `src/features/discovery/api/__tests__/apod-api-test.ts` (88):
+    - shared `baseApi`, hooks, and an APOD outage not affecting news in the same store
+    - 6 date conversions, 11 rejected dates, UTC window incl. month/year boundary
+    - exact list URL, 8 `days` clamps
+    - real image and video normalisation with no HTML left; sorting and limiting; fewer entries not padded; malformed/duplicate/out-of-range entries skipped; empty `[]`; all-unusable and out-of-range-only → invalid; 5 invalid bodies; invalid JSON and an HTML 200
+    - media: video `.mp4` hdurl, missing hdurl, iframe embed → `imageUrl: null`; image without hdurl; missing optional fields
+    - single: URL, 1990s/2000s codes, normalisation, date mismatch, 5 invalid bodies, 9 invalid dates with no request
+    - per endpoint: HTTP 404/400/429/500/503, text 504 and HTML 502, network, 15 s timeout
+    - tags: provided, on failure, LIST refetch only the list, date tag refetches both
+  - **Mutation checks** (files restored byte-identical with `cmp`). 13 mutations, all caught after one test fix:
+
+    | Breakage | Tests failed |
+    |---|---|
+    | 4-digit year in code | 18 |
+    | window without the extra day | 12 |
+    | no 2094 limit | 2 |
+    | any date accepted as the requested one | 1 |
+    | all-unusable list treated as empty | 2 |
+    | no window filter | 2 |
+    | no `days` cap on results | **0 at first** → 1 after fixing the test (its entries were outside the window, so the filter hid the cap) |
+    | oldest first | 4 |
+    | no 25 cap | 2 |
+    | list tags without item IDs | 2 |
+    | no date validation | 9 |
+    | non-JSON 5xx reported as invalid | 5 |
+    | HTTP body kept | 10 |
+  - **Live verification** (temporary Jest test with Node `https`, deleted afterwards):
+    - `?date_from=261207&date_to=261214&per_page=7` → 7 entries `apod-2026-12-13 … 2026-12-07` (incl. the 12-09 video), all images HTTPS image files
+    - `/261213` → image with the `.jpg` `hdurl`, permalink, plain-text summary and credit
+    - `/261209` → video with its `.jpg` still frame, not the page
+    - `/261231` → `{ status: 404, data: null }`
+    - `1995-06-15` → rejected locally, no request
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **627/627 (37 suites) in 3 consecutive runs** (546 + 88 new − 7 removed key tests)
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+  - **Files:**
+    - Created: `src/features/discovery/api/apod-api.ts`, `src/features/discovery/api/__tests__/apod-api-test.ts`, `src/services/api/query-errors.ts`.
+    - Modified: `src/services/config.ts`, `src/services/__tests__/config-test.ts`, `src/services/api/__tests__/base-api-test.ts`, `src/services/api/app-error.ts` (comment only), `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+    - Deleted: `.env.example`.
+    - **Dependencies:** none.
+  - **Limitations:**
+    - At most 25 entries (one request); no multi-page fetching.
+    - "Today" comes from the device clock (in UTC). A badly wrong clock shifts the window, and before 1995 or after 2094 it gives `INVALID_APOD_DATE_ERROR`.
+    - No screen uses the endpoints yet (T25).
+  - **Next task:** T23 (DiscoveryCard component). Its prerequisites (T07, T20) are COMPLETED.
 
 ---
 
