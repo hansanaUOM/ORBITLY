@@ -47,7 +47,7 @@ Planned additions (each added in the task that first needs it, via `npx expo ins
 | API | Use | Verified facts |
 |---|---|---|
 | **DummyJSON** `https://dummyjson.com` | Auth | `POST /auth/login` body `{username, password, expiresInMins?}` → `{id, username, email, firstName, lastName, gender, image, accessToken, refreshToken}` (no `token` field). `GET /auth/me` with `Authorization: Bearer <accessToken>`. `POST /auth/refresh` body `{refreshToken, expiresInMins?}` → `{accessToken, refreshToken}`. `POST /users/add` is **simulated**: returns a new user (id 209) but **does not persist** — logging in as that user returns `{"message":"Invalid credentials"}` (tested). The `/users/add` response **echoes the password** — never log or store it. Demo login: `emilys` / `emilyspass`. |
-| **Spaceflight News API v4** `https://api.spaceflightnewsapi.net/v4` | News | `GET /articles/?limit=&offset=` → `{count, next, previous, results[]}`; article fields: `id, title, authors[{name, socials}], url, image_url, news_site, summary, published_at, updated_at, featured, launches[], events[]`. `GET /articles/{id}/` → single article (HTTP 200 tested). The HTML docs page is JS-rendered and could not be read by tooling; field list above comes from a live response. |
+| **Spaceflight News API v4** `https://api.spaceflightnewsapi.net/v4` | News | `GET /articles/?limit=&offset=` → `{count, next, previous, results[]}`; article fields: `id, title, authors[{name, socials}], url, image_url, news_site, summary, published_at, updated_at, featured, launches[], events[]`. `GET /articles/{id}/` → single article (HTTP 200 tested). **Re-verified in T21 (2026-12-14):** the machine-readable OpenAPI schema at `/v4/schema/?format=json` (v4.39.1) matches these fields (all required except `featured`; `{id}` is an integer). Default order is newest first. Unknown or non-integer IDs → **404** `{detail}`. `limit` ≤ 0 is **silently replaced by the default 10**; large pages are slow (500 ≈ 12 s, 1000 → Cloudflare `text/plain` **504**). |
 | **NASA APOD** `https://api.nasa.gov/planetary/apod` | Astronomy pictures | Params: `api_key` (`DEMO_KEY` or personal key), `date`, `start_date`, `end_date`, `count` (≤25, not combinable with dates). Fields: `date, title, explanation, url, hdurl?, media_type (image/video/other), copyright?`. **Still HTTP 503 on 2026-12-13/14; retired (see the APOD note below the table).** The app **must not depend on APOD being available** (Key Decision D6). |
 | Le Système Solaire (optional) | Planet data | Out of scope unless explicitly approved later. |
 
@@ -182,6 +182,20 @@ src/
   - An APOD video's picture is its still frame (current format) or a legacy `thumbnail_url`, otherwise `null`.
   - The APOD `externalUrl` is `permalink`, otherwise the classic `https://apod.nasa.gov/apod/apYYMMDD.html`.
   - An empty or invalid normalised list is **not** a success for caching (§3.9).
+
+### 3.4b Discovery API endpoints (T21) — `src/features/discovery/api/`
+- **News (`news-api.ts`):** `newsApi` = `baseApi.enhanceEndpoints({ addTagTypes: ['NewsArticle'] }).injectEndpoints(...)` (same instance as `baseApi`). Hooks: `useGetNewsArticlesQuery({ limit })`, `useGetNewsArticleQuery(sourceId)`.
+  - `getNewsArticles({ limit })` → `DiscoveryItem[]`. `limit` is clamped to 1–`MAX_NEWS_LIMIT` (100) by `toNewsLimit`; non-finite → `DEFAULT_NEWS_LIMIT` (20).
+  - `getNewsArticle(id)` takes the **news source ID** (`DiscoveryItem.sourceId`, e.g. `"41423"`, i.e. `parseDiscoveryId(routeId).sourceId`), not the app-wide `news-41423`. A malformed ID returns `INVALID_NEWS_ID_ERROR` (`CUSTOM_ERROR`, `data.code: 'invalidId'`) **without a request**. The body must be the requested article.
+- **Pattern for discovery endpoints (follow it in T22):**
+  - Use a `queryFn` that calls the provided `baseQuery`, not `query` + `transformResponse`. A throw from `transformResponse` is `console.error`-ed by RTK and becomes a `SerializedError` (→ `unknown`).
+  - A 2xx body that fails validation → `{ status: 'PARSING_ERROR', originalStatus, data: '', error }` so `toAppError` gives `invalid-response`.
+  - HTTP errors keep their numeric status with `data: null` (bodies dropped). A non-JSON **error** body (Cloudflare 5xx is `text/plain`) makes `fetchBaseQuery` report `PARSING_ERROR`; restore its `originalStatus` so it maps to `server`, not `invalid-response`.
+  - **Empty vs. invalid lists:** a valid response with zero entries is `data: []` (UI empty state; the feed cache must still never store it, §3.9). A non-empty list in which no entry normalises is an `invalid-response` error, never an empty success.
+- **Tags:** list queries provide `{ type: 'NewsArticle', id: 'LIST' }` (also on failure) plus one `{ type, id: item.id }` per item. `getNewsArticle` provides `{ type, id: 'news-<id>' }` (also on failure). To refetch the feed, `dispatch(newsApi.util.invalidateTags([{ type: 'NewsArticle', id: 'LIST' }]))`.
+  - Use `newsApi.util` (not `baseApi.util`) for tag operations: `baseApi`'s type doesn't know tag types added with `enhanceEndpoints`, so `tsc` rejects them.
+- These endpoints are **queries** (arguments contain no secrets), so they are not in `SENSITIVE_ENDPOINTS`.
+- **Live checks in Jest:** the jest-expo environment's `fetch` is Expo's native-backed implementation and can't reach the network under Node (`Response.slice` TypeError). The automated suite must stay mocked anyway. A temporary live check must back `fetch` with Node's `https` module and be deleted afterwards.
 
 ### 3.5 Forms & validation
 - Validation is **pure functions** in `features/auth/validation.ts`, unit-tested, no form library unless a task justifies it.

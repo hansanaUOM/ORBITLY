@@ -40,6 +40,7 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Secure session storage service (Keychain / Keystore via `expo-secure-store`; not yet used by login) | Implemented |
 | Session restore on launch (offline, splash kept until checked, retry on storage errors) | Implemented |
 | Logout: deletes the saved session from SecureStore first, then signs out and clears the API cache; stays signed in with a retry if deletion fails | Implemented |
+| Spaceflight News API layer: latest articles and single article by ID (RTK Query; validated, normalised to `DiscoveryItem`, typed errors) | Implemented (not yet used by a screen) |
 | Home: spaceflight news cards + NASA Astronomy Picture of the Day | Planned |
 | Loading, error (with retry) and empty states | Planned |
 | Details screen (loaded by ID) with external "read more" link | Planned |
@@ -128,7 +129,8 @@ Current:
 src/
   app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
   features/discovery/ types.ts (DTOs + DiscoveryItem), discovery-id.ts (news-41423 / apod-2026-12-13),
-                  normalizers.ts (validate + normalise news and APOD), __fixtures__/ (real API responses)
+                  normalizers.ts (validate + normalise news and APOD), __fixtures__/ (real API responses),
+                  api/news-api.ts (Spaceflight News RTK Query endpoints)
   features/auth/  auth-slice.ts, types.ts (auth status, user profile, Session), validation.ts (form rules),
                   session-storage.ts (save/load/clear session in SecureStore),
                   session-restore.ts (launch restore), session-validation.ts (online check + refresh),
@@ -242,6 +244,7 @@ Access/refresh tokens and a minimal profile are stored **only** in `expo-secure-
 - The store is provided to the whole app in `src/app/_layout.tsx`.
 - `src/services/api/base-api.ts` is the single RTK Query API. Features add their endpoints to it with `injectEndpoints`.
 - **Auth endpoints (`src/features/auth/api/auth-api.ts`):** `login`, `registerUser` and `getCurrentUser` are RTK Query **mutations**. RTK Query keeps a query's arguments in Redux state, and these endpoints take passwords or tokens. Each one validates the DummyJSON response and returns only the user's profile. Tokens from the login response stay inside the request handler (they go to SecureStore from T13), and server error bodies are replaced with safe messages.
+- **Spaceflight News endpoints (`src/features/discovery/api/news-api.ts`):** `getNewsArticles({ limit })` and `getNewsArticle(id)` are RTK Query **queries** that return `DiscoveryItem`s, never raw API objects. A response that doesn't match the API contract is reported as an error ("unexpected response"), not as an empty list. Malformed articles are skipped. Every result is tagged (`NewsArticle`: `LIST` plus one tag per article), so the feed and an article can be refetched by invalidating their tags.
 - The base query has no fixed base URL. Orbitly calls three different hosts (DummyJSON, Spaceflight News, NASA), so each endpoint uses a full URL from one config module. Pointing a feature at a future Orbitly backend only means changing those URLs.
 
 **Design (feature slices and endpoints are added in later tasks):** **Redux Toolkit** with **RTK Query**:
@@ -350,6 +353,7 @@ npx jest src/utils            # run tests in one folder
 - `src/features/auth/components/__tests__/login-form-test.tsx`: Login form. Covers inline validation (empty submit), exact credentials sent, the session saved before sign-in, the loading state, friendly errors (wrong password, network, SecureStore failure), the password cleared after each attempt, and no logging
 - `src/__tests__/login-flow-test.tsx`: end-to-end sign-in through the real routes, ending on the Home tabs
 - `src/features/discovery/__tests__/normalizers-test.ts`, `discovery-id-test.ts`: normalising real Spaceflight News and NASA APOD responses (current HTML format and legacy format) into one `DiscoveryItem` model. Covers missing images becoming `null`, items without a title being dropped, APOD videos never using a video or page URL as the image, safe fallbacks, malformed data never crashing, and discovery ID round-trips and rejection
+- `src/features/discovery/api/__tests__/news-api-test.ts`: Spaceflight News endpoints with a stubbed `fetch`. Covers request URLs and limit clamping, normalisation of real responses, malformed articles skipped, a genuinely empty page vs. an invalid one, mismatched or malformed article IDs, HTTP / network / timeout errors mapped to app errors without keeping response bodies, cache tags and refetching, and use of the shared `baseApi`
 - `src/services/api/__tests__/app-error-test.ts`, `base-api-test.ts`: error mapping (network, timeout, parsing, HTTP 401/403/404/429/4xx/5xx, serialized and unexpected errors, never exposing bodies or stack traces), the shared timeout including React Native's abort behaviour, and requests to all three API hosts
 - `src/services/__tests__/config-test.ts`: central API URLs, and the NASA key read from `EXPO_PUBLIC_NASA_API_KEY` with a `DEMO_KEY` fallback when it's missing or empty
 - `src/features/auth/__tests__/session-validation-test.ts`, `src/__tests__/session-validation-flow-test.tsx`: online session check (valid token, refresh after 401, logout after a rejected refresh token, offline / timeout / 5xx / save failures keeping the session, logout and login races, no requests without a session or after a normal login) and the `refreshSession` endpoint. `session-storage-test.ts` covers write ordering and `replaceSession`

@@ -1317,7 +1317,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T21 (Spaceflight News API endpoints). Its prerequisites (T19, T20) are COMPLETED.
 
 ## T21 — Spaceflight News API endpoints
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks and a live API check pass
 - **Objective:** RTK Query `getNewsArticles({ limit })` and `getNewsArticle(id)`.
 - **Prerequisites:** T19, T20
 - **Scope:** `features/discovery/api/news-api.ts`; `transformResponse` validates + normalises; invalid/empty → error. Tags for refetch. Re-check live response before coding.
@@ -1325,6 +1325,42 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Verified when Home uses it (T24).
 - **Expected outcome:** News data layer.
+- **Outcome (T21):**
+  - **API re-verified (2026-12-14):**
+    - Live: `GET /v4/articles/?limit=3` → 200; `GET /v4/articles/41423/` → 200; `/articles/999999999/` and `/articles/abc/` → **404** `{detail}`.
+    - OpenAPI schema (`/v4/schema/?format=json`, v4.39.1): list params include `limit`, `offset` (≤ 10,000), `ordering`, `search`…; `{id}` is an integer; `Article` and `PaginatedArticleList` match the T20 DTOs exactly. **No T20 change was needed.**
+    - `limit=0` and `limit=-1` silently return the default 10. `limit=500` took ~12 s; `limit=1000` returned a Cloudflare `text/plain` **504**.
+  - **Implemented** `src/features/discovery/api/news-api.ts`:
+    - `getNewsArticles({ limit })` → `GET ${SPACEFLIGHT_NEWS_BASE_URL}/articles/?limit=N` → `DiscoveryItem[]`. `toNewsLimit` clamps to 1–100 (non-finite → 20).
+    - `getNewsArticle(id)` → `GET …/articles/{id}/` → `DiscoveryItem`. `id` is the news source ID (`"41423"`), validated with `isValidSourceId` before any request; the body must be that article.
+    - Both use a `queryFn` around the shared `baseQuery` (15 s timeout kept), injected into `baseApi` via `enhanceEndpoints({ addTagTypes: ['NewsArticle'] })`. Hooks `useGetNewsArticlesQuery`, `useGetNewsArticleQuery`.
+    - Errors: invalid 2xx bodies → `PARSING_ERROR` (→ `invalid-response`); HTTP errors keep their status, bodies dropped; non-JSON 4xx/5xx bodies restored to their HTTP status (→ `server` for the Cloudflare 504); malformed ID → `INVALID_NEWS_ID_ERROR`, no request.
+    - Tags: list → `NewsArticle:LIST` + `NewsArticle:<item.id>`; article → `NewsArticle:news-<id>`; both also on failure.
+  - **Deviation from the plan's "invalid/empty → error":** a valid page with `results: []` returns `[]`, so Home's required empty state (T24) is reachable. A non-empty page in which no article normalises, or any body that isn't a page, is an `invalid-response` error. The feed cache (T35) must still never store an empty list (§3.9). Easy to flip if the user prefers.
+  - **Why `queryFn`:** checked in RTK 2.16's `buildThunks.ts`: a throw from `transformResponse` is `console.error`-ed and rejects with a `SerializedError` (→ `unknown`).
+  - **Tests:** `src/features/discovery/api/__tests__/news-api-test.ts` (53): shared `baseApi` instance and `api` slice; hooks; URL and method; 6 limit-clamping cases; real-fixture normalisation; cache reuse; malformed articles skipped and deduplicated; genuine empty page → `[]`; all-malformed page and 6 invalid bodies → `invalid-response`; captive-portal HTML; single URL, normalisation, 5 invalid bodies (incl. a different article), 8 malformed IDs with no request; per endpoint: HTTP 404/429/500/503, non-JSON 504, network, 15 s timeout; tags (provided, on failure, refetch after invalidation).
+  - **Mutation checks** (file restored byte-identical with `cmp`):
+
+    | Breakage | Tests failed |
+    |---|---|
+    | all-malformed page treated as empty | 1 |
+    | non-JSON 5xx reported as invalid response | 2 |
+    | list tags without item IDs | 1 |
+    | no ID validation | 8 |
+    | any article accepted as the requested one | 1 |
+    | HTTP error body kept | 8 |
+    | no upper limit clamp | 1 |
+  - **Live verification (temporary Jest test, deleted afterwards):** through the real store and endpoints, `limit: 5` → 5 items `news-41423 … news-41419`, all with the required fields; `getNewsArticle('41423')` equal to the list's first item; `'999999999'` → `{ status: 404, data: null }`. The jest-expo `fetch` can't reach the network (Expo's native-backed fetch), so only that check backed `fetch` with Node's `https`.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **546/546 (36 suites) in 3 consecutive runs**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+  - **Files:** created `src/features/discovery/api/news-api.ts`, `src/features/discovery/api/__tests__/news-api-test.ts`; modified `CLAUDE.md` (§1.2, new §3.4b), `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`. **Dependencies:** none.
+  - **Limitations:** no screen uses the endpoints yet (T24); the endpoints aren't in the app bundle until then. Only the first page is fetched (no `offset` pagination; not in scope).
+  - **For T22 (not changed here):** `api.nasa.gov/planetary/apod` and the T22 plan's `start_date`/`end_date`/`api_key` still describe the retired API; the endpoint decision remains open. Follow §3.4b's `queryFn` / error / empty-list pattern.
+  - **Next task:** T22 (NASA APOD endpoints). Its prerequisites (T19, T20) are COMPLETED; it first needs the user's APOD endpoint decision.
 
 ## T22 — NASA APOD API endpoints (resilient)
 - **Status:** NOT STARTED
