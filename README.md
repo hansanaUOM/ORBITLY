@@ -46,7 +46,7 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Home: Spaceflight News feed (cards, loading, error with Retry, empty state, pull-to-refresh; tapping a card opens its details route by ID) | Implemented |
 | Home: "Hello, <first name>" greeting and a featured NASA Astronomy Picture of the Day (own loading, error with Retry, and empty state; independent of the news feed; tapping it opens its details route by ID) | Implemented |
 | Loading, error (with retry) and empty states | Implemented on Home (news feed) |
-| Details screen (loaded by ID) with external "read more" link | Planned |
+| Details screen (loaded by ID only; from the cache when possible, otherwise fetched): full content, image or placeholder, video still frame, "Read full article" / "Open on NASA" in the in-app browser (HTTPS links only), loading / retryable error / not-found states | Implemented |
 | Favourites: add/remove, dedicated tab, persisted per user | Planned |
 | Offline banner, cached feed, offline favourites, auto-refresh on reconnect | Planned |
 | Profile tab: name, username, email, avatar with fallback icon | Implemented |
@@ -133,6 +133,8 @@ src/
   app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
   features/discovery/ components/news-feed.tsx (Home news list: loading/error/empty/pull-to-refresh),
                   components/apod-highlight.tsx (featured APOD), components/discovery-image.tsx (shared picture),
+                  components/discovery-details.tsx + discovery-item-view.tsx (Details), hooks/use-discovery-item.ts
+                  (ID → item: cache first, then fetch),
                   types.ts (DTOs + DiscoveryItem), discovery-id.ts (news-41423 / apod-2026-12-13),
                   normalizers.ts (validate + normalise news and APOD), __fixtures__/ (real API responses),
                   api/news-api.ts, api/apod-api.ts (Spaceflight News and NASA APOD RTK Query endpoints),
@@ -144,6 +146,7 @@ src/
                   auth-parsers.ts (runtime validation), api/auth-api.ts (DummyJSON endpoints)
   features/profile/ components/profile-details.tsx, profile-avatar.tsx (Profile tab UI)
   services/config.ts  API base URLs (no API keys needed)
+  services/browser.ts in-app browser (expo-web-browser), HTTPS-only link check
   services/api/     base-api.ts (single RTK Query API, 15 s timeout), app-error.ts (toAppError → { kind, message }),
                   query-errors.ts (safe endpoint errors)
   services/storage/ secure-storage.ts (thin expo-secure-store wrapper)
@@ -362,6 +365,7 @@ npx jest src/utils            # run tests in one folder
 - `src/features/auth/__tests__/validation-test.ts`: Login and Registration form validation. Covers required fields, whitespace-only input, username length 3–30, email format, password minimum (registration only), confirmation match, no password trimming, and no input mutation
 - `src/features/discovery/components/__tests__/news-feed-test.tsx`: the Home news feed with the real store and a stubbed `fetch`. Covers loading, cards, a friendly error with no raw body, Retry (including still offline), the empty state, and pull-to-refresh keeping the cards (including a failed refresh)
 - `src/features/discovery/components/__tests__/apod-highlight-test.tsx`, `src/features/profile/components/__tests__/greeting-test.tsx`: the featured APOD (image, video still frame, placeholder, date, credit, compact loading / error with Retry / empty states, press with the `apod-<date>` ID) and the first-name greeting (no "undefined" when the name is missing)
+- `src/features/discovery/hooks/__tests__/use-discovery-item-test.tsx`, `src/features/discovery/components/__tests__/discovery-details-test.tsx`, `src/services/__tests__/browser-test.ts`, `src/__tests__/details-flow-test.tsx`: the Details screen. Covers ID validation with no request for invalid IDs, cache reuse vs. fetching, 404 → not found vs. offline → retryable error, mismatched responses, no stale item when the ID changes, full news and APOD content, video handling, and the in-app browser (HTTPS only, failures reported without crashing)
 - `src/__tests__/home-feed-flow-test.tsx`: the real Home route. Covers greeting → APOD → news order, news and APOD navigation by ID only, and **independence**: either source failing leaves the other visible, and APOD Retry, news Retry and pull-to-refresh each refetch only their own request
 - `src/__tests__/navigation-test.tsx`: renders the real routes with Expo Router's `renderRouter`. Covers the signed-out flow (Login/Register, deep links redirected to Login), the signed-in flow (tabs, tab switching, Details with its ID) and returning to Login on sign-out
 

@@ -1679,7 +1679,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T26 (Details screen). Its prerequisites (T21, T22, T23) are COMPLETED, once the user's manual T25 check passes.
 
 ## T26 — Details screen
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; **manual Expo Go check pending (user)**
 - **Objective:** Details screen that receives only `id`, resolves the item and displays it.
 - **Prerequisites:** T24, T25
 - **Scope:** `(app)/discovery/[id].tsx` + `features/discovery/components/discovery-details.tsx`; `parseDiscoveryId`; resolve from RTK Query cache, else fetch (`getNewsArticle` / `getApodByDate`); large image, title, date, source, full text/explanation, credit, "Read full article"/"Open on NASA" via `expo-web-browser`; loading/error/not-found states; invalid ID → not-found state.
@@ -1688,6 +1688,87 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Tap any card → full details; tap "Read full article" → in-app browser.
 - **Expected outcome:** Details requirement (minus favourite toggle).
+- **Outcome (T26):**
+  - **Route:** `src/app/(app)/discovery/[id].tsx`. The T26 prompt said `src/app/discovery/[id].tsx`, but the real route is inside the `(app)` group, so that file was updated.
+    - It stays thin: `useLocalSearchParams<'/discovery/[id]'>()` → `useDiscoveryItem(id)` → `<DiscoveryItemView state onBack />`.
+    - `onBack` uses `router.back()`, or `router.replace('/')` when nothing is underneath. The stack header's back button is always there.
+  - **Resolver** `src/features/discovery/hooks/use-discovery-item.ts` → `DiscoveryItemState` (`loading | ready{item, origin: 'cache'|'request'} | not-found{reason, retry?} | error{AppError, retry}`):
+    1. `parseDiscoveryId` (the only parser). Malformed IDs → `not-found: invalid-id` with **no request**.
+    2. `selectLocalDiscoveryItem(state, parsed)` → `selectCachedDiscoveryItem`: searches **every** cached `getNewsArticles` / `getRecentApod` entry (`util.selectCachedArgsForQuery`, whatever `limit`/`days` Home used). **T34 adds the offline feed cache and favourites in `selectLocalDiscoveryItem`**; the screen doesn't change.
+    3. Otherwise `useGetNewsArticleQuery(sourceId)` / `useGetApodByDateQuery(date)`, each skipped (`skipToken`) unless needed, so only the relevant request runs.
+    - Results come from `currentData` (never `data`), so a new route ID never shows the previous item. `DiscoveryDetails` is also keyed by item ID.
+    - **Failures:**
+      - 404 → `not-found: missing`.
+      - The endpoint's own `invalidId`/`invalidDate` (e.g. `apod-2095-01-01`, which parses but can't be a `YYMMDD` code) → `invalid-id`.
+      - `invalid-response` (date/ID mismatch, malformed body) → `not-found: unusable` **with Try again**.
+      - Everything else (offline, timeout, 5xx, 429) stays a retryable `error`. Retry calls only that item query's `refetch`.
+    - A typing bridge: `RootState['api']` is typed from the tag-less `baseApi`, so `select(args)(state)` uses a documented `as unknown as` cast to the endpoint's state type (same runtime object).
+  - **`DiscoveryDetails`** (`components/discovery-details.tsx`), presentational:
+    - `DiscoveryImage`, 16:9 for news and 4:3 for APOD. Placeholder for a missing/broken image; videos show the still frame + play marker + a note, never the page URL.
+    - Source line ("News · NASA" / "APOD" / "APOD video"), title (`title`, header role, no line limit), date, credit ("By <authors>" / "Credit: …"), the full summary/explanation (no `numberOfLines`), or "No summary is available…".
+    - **"Read full article" / "Open on NASA"** `Button` with the hint "Opens <host> in the in-app browser"; shown only for a safe URL, otherwise "No web page is available for this item."
+    - Rendered in `Screen scrollable`; T28 adds the favourite action here.
+  - **`DiscoveryItemView`** (`components/discovery-item-view.tsx`), the per-state screen body:
+    - `LoadingState` "Loading details…"
+    - `ErrorState` "Couldn't load this item" + `toAppError` message + Retry
+    - `EmptyState` "Content not found" with a reason-specific message and Go back (`invalid-id`/`missing`) or Try again (`unusable`)
+  - **In-app browser** (`src/services/browser.ts`, the only importer of `expo-web-browser`, already installed at ~58.1.0; SDK 58 docs checked):
+    - `isSafeExternalUrl`: absolute `https://` with a host, with no whitespace or control characters (so no `http:`, `javascript:`, `file:`, `intent:`, `data:`, relative or protocol-relative URLs).
+    - `openExternalUrl(url, colors)` → `'opened' | 'invalid' | 'failed'`. It never throws: a rejection or `locked` → `failed`, and iOS `cancel`/`dismiss` count as opened.
+    - Uses `toolbarColor: surface`, `controlsColor: primary`, `dismissButtonStyle: 'close'`.
+    - On failure the screen shows "Couldn't open the page. Please try again." (`alert`) and never claims success. URLs come only from the normalised item, never from route params.
+    - News `externalUrl` may be `http:` (the T20 normaliser allows it); such links get no button. Not changed in T20.
+  - **Tests (96 new; 795 total):**
+    - `src/services/__tests__/browser-test.ts` (31): safe/unsafe URL table; opened; iOS cancel/dismiss; locked → failed; rejection → failed; unsafe URLs never reach the browser.
+    - `src/features/discovery/hooks/__tests__/use-discovery-item-test.tsx` (37):
+      - 16 invalid IDs with no request, plus `apod-2095-01-01`
+      - cache hits for news (any `limit`) and APOD with no item request; the other source's list isn't used
+      - item requests for news (`/articles/41423/`) and APOD (`/apod-basic/261213`); loading in flight
+      - 404 → missing for both sources; offline/500/503/429 → error (never not-found)
+      - Retry refetches only the item URL; mismatches (other article, other date, malformed) → unusable + retry
+      - ID changes: loading rather than the old item; valid → invalid with no request; news → APOD
+    - `src/features/discovery/components/__tests__/discovery-details-test.tsx` (21):
+      - news and APOD content; full untruncated summary and title; image
+      - "Read full article" / "Open on NASA" call `openBrowserAsync` with the exact URL and options
+      - video still frame + note, never the page URL; placeholder for no image and after a load error; missing optional fields
+      - no button for null/http/javascript/intent URLs; a browser rejection shows the error without crashing; locked → error, cleared after a successful retry
+      - screen states: scrollable ready view, loading, error + Retry, not-found Go back ×2, unusable Try again
+    - `src/__tests__/details-flow-test.tsx` (7, real routes): loading then content; offline → error (not "not found") and Retry refetches only the article (news list and APOD counts unchanged); genuine 404 → not found with no Retry; 3 invalid deep links with no item request; Go back → Home.
+    - **Updated:**
+      - `home-feed-flow-test.tsx`: news/APOD presses now assert the real Details content, served from the cache with no per-item request.
+      - `navigation-test.tsx`: the deep link uses `news-41423` and asserts the article heading. Its `afterEach` now flushes RTK's batched notification (CLAUDE.md §3.11), and it uses the shared `answerHomeRequests`.
+  - **Mutation checks** (files restored byte-identical). 10 of 10 caught:
+
+    | Breakage | Tests failed |
+    |---|---|
+    | cache ignored | 5 |
+    | `data` instead of `currentData` (stale item) | 1 |
+    | 404 not mapped to not-found | 3 |
+    | network errors shown as not-found | 6 |
+    | mismatch shown as a plain error | 3 |
+    | APOD resolved through the news query | 6 |
+    | `http:` allowed | 3 |
+    | locked treated as opened | 2 |
+    | browser failure hidden | 2 |
+    | unsafe URL gets a button | 3 |
+
+    One sed mutation first matched nothing and only changed line endings, which looked like a "survivor". It was redone with a pattern that really changed the regex.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **795/795 (46 suites) in 3 consecutive runs, 0 console errors or warnings, 0 open-handle warnings**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.4 MB, to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+  - **Files:**
+    - Created: `src/services/browser.ts`, `src/features/discovery/hooks/use-discovery-item.ts`, `components/discovery-details.tsx`, `components/discovery-item-view.tsx`, plus the 4 test files above.
+    - Modified: `src/app/(app)/discovery/[id].tsx`, `navigation-test.tsx`, `home-feed-flow-test.tsx`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+    - **Dependencies:** none (`expo-web-browser` was already installed). The T21/T22 endpoints are unchanged.
+  - **Limitations:**
+    - No favourite action yet (T28).
+    - No offline sources yet (T34): offline, an item that isn't in the in-memory cache shows the network error with Retry.
+    - The Details header title is the generic "Details".
+    - The browser, its colours and real scrolling must be checked on a device.
+  - **Next task:** T27 (Favourites state and persistence). Its prerequisites are listed in its section below.
 
 ## T27 — Favourites state and persistence
 - **Status:** NOT STARTED

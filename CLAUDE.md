@@ -290,7 +290,7 @@ src/
 - **Feed cache**: after an RTK Query endpoint fulfils with a **valid, non-empty** normalised list, write `{ items, savedAt, version }` to AsyncStorage under a versioned key (e.g. `orbitly.feedCache.v1.news`). Writes happen **only** on success. Rejected/invalid responses never touch the cache.
 - **Hydration**: on launch, load the cache into a `feedCache` slice. Screens show live RTK Query data when available, otherwise the cached list plus a "last updated" note.
 - **Favourites**: store a full `DiscoveryItem` snapshot (not just IDs) per user, under `orbitly.favourites.v1.<userId>`, so details render offline.
-- **Details offline**: look up the item from RTK Query cache → feed cache → favourites before fetching.
+- **Details offline**: look up the item from RTK Query cache → feed cache → favourites before fetching. **T26:** the lookup lives in `selectLocalDiscoveryItem(state, parsed)` (`features/discovery/hooks/use-discovery-item.ts`). T34 adds the feed-cache and favourites sources **there**, after the RTK Query lists; `useDiscoveryItem` and the Details screen need no change.
 - **Reconnect**: on offline→online transition, refetch discovery queries (via RTK Query `setupListeners` custom handler + `refetchOnReconnect`, or an explicit refetch — decided in T35).
 - Images: rely on `expo-image` disk caching (`cachePolicy="disk"` or the default) for previously viewed images; images never seen online can't be shown offline (show fallback).
 
@@ -491,6 +491,14 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - `ListHeaderComponent` is shown above the list **and** above the loading and error states. Put Home's other sections there (T25: greeting, APOD) so they don't depend on the news request.
   - It uses RTK's state directly: `data === undefined` → loading/error; otherwise the list. Never `isFetching` alone, which would blank the cards on every refresh.
   - **Testing pull-to-refresh:** the `RefreshControl` is the FlatList's `refreshControl` element, so RNTL's `fireEvent(list, 'refresh')` can't reach it. Call `act(async () => list.props.refreshControl.props.onRefresh())`, the handler the native control calls, and assert `refreshControl.props.refreshing`.
+- **Details (T26):**
+  - The route `src/app/(app)/discovery/[id].tsx` → `useDiscoveryItem(id)` → `DiscoveryItemView` (loading / error + Retry / not-found + Go back or Try again / ready) → `DiscoveryDetails` (presentational; add the T28 favourite action here).
+  - **Resolver rules:**
+    - Validate only with `parseDiscoveryId`. Search cached lists with `util.selectCachedArgsForQuery` (never hard-code Home's arguments). Fetch with `skipToken` unless needed, and read `currentData`, not `data`.
+    - Map 404 → `missing`, `invalidId`/`invalidDate` → `invalid-id`, `invalid-response` → `unusable` (Retry). Everything else stays a retryable `error`: a network failure is never "not found".
+  - **External links:** only via `openExternalUrl` (`src/services/browser.ts`, the only module that imports `expo-web-browser`). It accepts only `isSafeExternalUrl` (absolute HTTPS) URLs from normalised items, never from route params, and returns `'opened' | 'invalid' | 'failed'` without throwing.
+  - **Tests:** mock `expo-web-browser` with `openBrowserAsync: jest.fn()` and `WebBrowserResultType` (`OPENED/CANCEL/DISMISS/LOCKED`). Example: `src/services/__tests__/browser-test.ts`.
+  - RNTL 14's async `renderHook`/`render` already flush a resolved mocked response, so assert a loading state with a request that is still in flight.
 - **Home sections (T25):**
   - `Greeting` (`features/profile/components/greeting.tsx`, `getGreeting(user)` → "Hello, <first name>" or "Hello").
   - `ApodHighlight` (`features/discovery/components/apod-highlight.tsx`): its own `useGetRecentApodQuery({ days: 3 })`, the newest entry as a featured card, and compact loading / error (Retry) / empty (Check again) cards. Both go in `NewsFeed`'s header.

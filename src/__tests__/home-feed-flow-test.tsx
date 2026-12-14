@@ -113,8 +113,10 @@ describe('navigation', () => {
     expect(screen).toHavePathname('/discovery/news-41423');
     expect(screen).toHaveSegments(['(app)', 'discovery', '[id]']);
     expect(router.getPathnameWithParams()).toBe('/discovery/news-41423');
-    // The details route is still the T09 placeholder (the real details screen is T26).
-    expect(screen.getByText('Item ID: news-41423')).toBeOnTheScreen();
+    // T26: Details shows the article straight from Home's cached list (no extra request).
+    expect(await screen.findByRole('header', { name: NEWS_TITLE })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Read full article' })).toBeOnTheScreen();
+    expect(requestedUrls().filter((url) => url.includes('/articles/41423/'))).toEqual([]);
   });
 
   it('opens /discovery/apod-<date> with only the canonical discovery ID when the APOD is pressed', async () => {
@@ -126,7 +128,11 @@ describe('navigation', () => {
 
     expect(screen).toHavePathname(`/discovery/apod-${date}`);
     expect(router.getPathnameWithParams()).toBe(`/discovery/apod-${date}`);
-    expect(screen.getByText(`Item ID: apod-${date}`)).toBeOnTheScreen();
+    // T26: Details shows the APOD from the cached highlight query (no per-date request).
+    expect(await screen.findByRole('header', { name: APOD_TITLE })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Open on NASA' })).toBeOnTheScreen();
+    expect(apodRequests()).toBe(1);
+    expect(requestedUrls().filter((url) => /apod-basic\/\d{6}$/.test(url))).toEqual([]);
   });
 });
 
