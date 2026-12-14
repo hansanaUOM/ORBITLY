@@ -1985,7 +1985,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Limitations:** no UI yet; real-device behaviour is checked in T31. iOS doesn't deliver NetInfo events while the app is in the background (NetInfo README); the next foreground event updates the state.
 
 ## T31 — Offline banner
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; manual check on a device REQUIRED
 - **Objective:** Visible banner when offline ("You're offline — showing saved content").
 - **Prerequisites:** T30, T07
 - **Scope:** `features/offline/components/offline-banner.tsx` (warning colour token, `wifi-off` icon, `accessibilityLiveRegion="polite"` / `accessibilityRole="alert"`); shown in the `(app)` layout above content on all tabs. RNTL test: renders only when offline.
@@ -1993,6 +1993,19 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Toggle airplane mode → banner appears within a few seconds → turn off → banner disappears.
 - **Expected outcome:** Offline requirement 3 met.
+- **Outcome (T31):**
+  - **`src/features/offline/components/offline-banner.tsx` (new):** `OfflineBanner({ testID? = 'offline-banner' })` reads `useIsOnline()` and renders only for `false`; `true` and `null` render nothing (no space). Exported `OFFLINE_BANNER_MESSAGE` = "You're offline — showing saved content".
+    - Styling: `SafeAreaView` (`top`/`left`/`right` edges) on `surfaceElevated` with a `warning` bottom border (`BorderWidth.default`); a row centred at `MaxContentWidth` with `Spacing.three`/`Spacing.two` padding, a 20 dp `wifi-off` `Icon` and `label` text, both `warning` (≥ 4.5:1 on `surfaceElevated` per the palette contract). No new colours.
+    - Accessibility: one `accessible` view, `accessibilityRole="alert"`, `accessibilityLiveRegion="polite"`, label = message; the icon is decorative (not announced separately). iOS has no live regions, so the banner calls `AccessibilityInfo.announceForAccessibility(message)` once each time it appears.
+  - **`src/app/(app)/_layout.tsx`:** `OfflineBanner` above the existing `(app)` Stack (same screens and options), inside a themed `flex: 1` View, so it appears on Home, Favourites, Profile and Details and never overlays content or the tab bar. The Stack is wrapped in an always-mounted nested `SafeAreaProvider`: react-native-safe-area-context 5.11.1 computes a provider's insets from its own frame (Android `getSafeAreaInsets` overlap, iOS `safeAreaInsets`; checked in the installed source), so headers and screens under a visible banner don't add the status-bar inset a second time, and nothing remounts when the banner toggles.
+  - Auth, navigation structure, tabs, T30 mapping/listener, RTK Query and API endpoints unchanged.
+  - **Tests (13 new; 959 total, 59 suites):**
+    - `offline-banner-test.tsx` (7): exact message offline; nothing (empty tree) online and unknown; `warning` text/icon/border on `surfaceElevated`; `wifi-off` glyph; single polite alert labelled with the message, icon hidden; iOS announcement once per appearance; appears/disappears with Redux state.
+    - `src/__tests__/offline-banner-flow-test.tsx` (6, real router): exactly one banner on `/`, `/favourites`, `/profile`, `/discovery/news-41423` while offline; on Profile it is hidden for unknown/online, shows when offline and hides again on reconnect without leaving the screen; none on Login.
+    - Mutation check: rendering for `null` as well (`!isOnline`) fails 2 tests.
+  - **Checks (actual):** `npm test -- --watchAll=false` → **959/959, 59 suites** (first full run; no timeouts). `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (scratch folder). `npx expo-doctor` → 20/20. During development one assertion was wrong (a Feather icon renders as glyph text, not a `name` prop) and was rewritten as in `icon-test.tsx`.
+  - **No dependencies added.**
+  - **Limitations:** the banner is only a connectivity indicator; Home's news/APOD error states still show offline until the cached feed (T32/T33). Safe-area spacing and real NetInfo timing can only be checked on a device.
 
 ## T32 — Feed cache persistence (write-on-success only)
 - **Status:** NOT STARTED
