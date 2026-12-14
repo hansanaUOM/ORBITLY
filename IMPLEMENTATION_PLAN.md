@@ -1771,7 +1771,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T27 (Favourites state and persistence). Its prerequisites are listed in its section below.
 
 ## T27 — Favourites state and persistence
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass (visible behaviour checked in T28/T29)
 - **Objective:** Favourites slice storing `DiscoveryItem` snapshots per user, persisted to AsyncStorage.
 - **Prerequisites:** T15, T20
 - **Scope:** `npx expo install @react-native-async-storage/async-storage`; `services/storage/local-storage.ts` (typed JSON get/set/remove with safe parse); `features/favourites/favourites-slice.ts` (`toggleFavourite`, `removeFavourite`, `hydrated`), selectors (`selectIsFavourite(id)`, `selectFavourites` sorted by savedAt); listener middleware saves to `orbitly.favourites.v1.<userId>` on change; hydrate after sign-in/restore. Tests: reducer add/remove/toggle, persistence called with correct key, corrupt storage → empty list.
@@ -1779,6 +1779,84 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Verified in T28/T29.
 - **Expected outcome:** Meaningful test #3 (favourites logic).
+- **Outcome (T27):**
+  - **Dependency:** `npx expo install @react-native-async-storage/async-storage` → **2.2.0**, the exact version in Expo SDK 58's `bundledNativeModules.json`. Installed into `dependencies`; no config plugin. Included in Expo Go.
+  - **Jest:** new global setup file `test/jest-setup.ts` (`package.json` → `jest.setupFiles`).
+    - It registers AsyncStorage's official in-memory mock (`@react-native-async-storage/async-storage/jest/async-storage-mock`).
+    - Checked in jest-config: project `setupFiles` are **concatenated** with jest-expo's, not replaced.
+    - Needed because every real store now loads AsyncStorage through the persistence listener.
+  - **`src/services/storage/local-storage.ts`** (the only AsyncStorage importer):
+    - `readJson(key, parse)` → `{status: 'found', value} | 'missing' | 'invalid' | 'error'`. `parse` validates untrusted data; bad JSON → `invalid`; a storage exception → `error`.
+    - `writeJson(key, value)` / `removeItem(key)` → `boolean`.
+    - Never throws or logs. Documented: never secrets.
+  - **`src/features/favourites/`:**
+    - `types.ts`: `FavouriteEntry { item: DiscoveryItem; savedAt: ISO string }`.
+    - `favourites-slice.ts`: state `{ userId, hydrated, persistable, hydrationRequestId, entries: Record<discoveryId, FavouriteEntry> }`.
+      - **Actions:** `toggleFavourite(item, savedAt?)` (`prepare` stamps `savedAt`; adds the full snapshot or removes it), `removeFavourite(id)` (no-op if not saved), and, for the listener only, `favouritesHydrationStarted`, `favouritesHydrated` and `favouritesReset`.
+      - **Rules:** entries are keyed by canonical ID, so no duplicates. Changes are ignored before hydration or with a non-canonical ID. `savedAt` never changes while an item stays saved; duplicate stored IDs keep the oldest `savedAt`. A hydration result is ignored unless its `userId` and `requestId` are the latest.
+      - **Selectors:** `selectFavourites` (items, newest `savedAt` first, ties by ID, memoised), `selectFavouriteEntries`, `selectIsFavourite(id)`, and `selectFavouritesHydrated` (hydrated **and** owner = signed-in user). All are safe (empty/false) before hydration.
+    - `favourites-storage.ts`: `favouritesStorageKey(userId)` → `orbitly.favourites.v1.<id>` (positive integer DummyJSON ID only). `parseStoredFavourites` turns a non-array into `null` (corrupt), drops invalid entries, and rebuilds each item from known fields only (ID/source/sourceId must agree, HTTPS-or-null image, known media type, valid `savedAt`).
+    - `favourites-persistence.ts`: `startFavouritesPersistence(startListening)`, registered in `setupStore` on a new per-store **listener middleware** (prepended).
+      - **Hydration** runs whenever the signed-in user ID ≠ the favourites' owner. That covers sign-in, session restore, user switch, sign-out (→ `favouritesReset`, memory only) and a store created with a preloaded user (`setupStore` dispatches a no-op `store/initialised`).
+        - A token refresh keeps the same ID, so nothing reloads.
+        - Read results: `missing`/`invalid` → empty and writable. `error` → empty in memory, `persistable: false` (the possibly intact list is never overwritten this session); the next sign-in reads again.
+      - **Writes** happen after `toggleFavourite`/`removeFavourite` only when the entries actually changed, the list is hydrated and persistable, and the owner is the signed-in user. The snapshot is taken when the write is queued.
+      - **Race protection:**
+        - Stale reads: `cancelActiveListeners` + `listenerApi.pause`, **plus** the reducer's user/request-ID guard (defence in depth).
+        - **Per-key storage queue:** operations on one key run in order. A queued write is skipped if a newer write for the same key is behind it (an older write can't land after a newer one). A read waits for that key's pending writes. Different users' keys never wait for each other.
+      - **Logout never deletes stored favourites (D9).**
+  - **Store:** `favourites` added to `rootReducer`; `setupStore` creates `createListenerMiddleware()` per store. The RTK Query and auth setup is unchanged.
+  - **Design correction during the task:** the first version used **one** storage queue per store, so user B's hydration waited behind user A's slow read or pending write. Two race tests exposed it (they hung until A's call finished). Ordering only matters per key, so the queue is now per key.
+  - **Tests (60 new; 855 total):**
+    - `local-storage-test.ts` (13): found, missing, invalid JSON / parser-rejected / wrong shape / empty string, storage error; write JSON + key; unserialisable value; write failure; remove by key (others kept), missing key, failure.
+      - The official mock reports a stored `''` as missing, so that case stubs `getItem` directly.
+    - `favourites-slice-test.ts` (23):
+      - add with full snapshot; auto `savedAt`; remove; toggle off; no duplicates; `savedAt` kept; hydration dedupe keeps the original
+      - safe remove (same state object); ignored before hydration, when signed out and for non-canonical IDs
+      - stale hydration ignored; user isolation; reset
+      - selectors: newest first, memoised, `selectIsFavourite` incl. `constructor`, safe before hydration, owner-only hydrated
+      - storage key; snapshot round-trip; corrupt → `null`; invalid entries dropped; unknown fields stripped
+    - `favourites-persistence-test.ts` (24), real stores:
+      - hydrate after sign-in, `restoreSession.fulfilled` and a preloaded store; empty user; no writes during hydration; corrupt → replaced on the next change; token refresh doesn't reload
+      - writes to the user's key; removals persisted; no write without a change; signed out → ignored, no write; a write failure keeps the state and the next change saves all
+      - logout keeps storage and restores on re-login; the **real `logOut()` thunk** clears SecureStore but keeps favourites; users isolated; direct user switch
+      - stale read (user switch, logout) ignored; a slow older write can't overwrite a newer one; rapid changes collapse (≤2 writes) to the newest list; a write pending at logout saves to that user's key only; re-login waits for the pending write
+      - unreadable storage → usable in memory, never overwritten, recovered on the next sign-in
+    - `store-test.ts` updated: root keys now include `favourites`, plus its initial state.
+  - **Mutation checks** (files restored byte-identical), caught:
+
+    | Breakage | Tests failed |
+    |---|---|
+    | `persistable` guard removed | 1 |
+    | write without a change | 1 |
+    | superseded writes kept | 1 |
+    | read not waiting for writes | 1 |
+    | no reset on sign-out | 5 |
+    | read error treated as writable | 1 |
+    | reducer request guard removed | 1 |
+    | **both** stale-read guards removed | 1 |
+    | changes allowed before hydration | 2 |
+    | oldest first | 5 |
+    | duplicate keeps the later `savedAt` | 1 |
+    | stored items not validated | 1 |
+    | corrupt JSON throws | 3 |
+
+    Removing **only** the listener cancellation fails nothing, as expected: the reducer guard alone still rejects stale reads (deliberate defence in depth).
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **855/855 (49 suites) in 3 consecutive runs, 0 console errors or warnings, 0 open-handle warnings**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.5 MB, to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+    - **Cold-cache note:** right after the install, a full run with an empty Jest transform cache (`npx jest --clearCache`) had 3 tests exceed the 15 s test timeout in `screen-test`, `login-form-test` and `discovery-details-test` (suites took 23–97 s to transform and load in parallel; no assertion failures or logs). Every warm run passed. This is the cold-run slowness first seen in T14a, not a favourites behaviour issue.
+  - **Files:**
+    - Created: `src/services/storage/local-storage.ts`, `src/features/favourites/{types,favourites-slice,favourites-storage,favourites-persistence}.ts`, `test/jest-setup.ts`, 3 test files.
+    - Modified: `src/store/index.ts`, `src/store/__tests__/store-test.ts`, `package.json` (dependency + `jest.setupFiles`), `package-lock.json`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+  - **Limitations:**
+    - Changes made while hydration is pending are ignored. T28 must disable the favourite control until `selectFavouritesHydrated`.
+    - After a read **error**, favourites aren't saved for that session (by design).
+    - No UI yet (T28/T29).
+  - **Next task:** T28 (Favourite toggle on Details + cards). Prerequisites: T23, T26, T27, all COMPLETED.
 
 ## T28 — Favourite toggle (Details + cards)
 - **Status:** NOT STARTED

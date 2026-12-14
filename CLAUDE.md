@@ -39,7 +39,7 @@ Planned additions (each added in the task that first needs it, via `npx expo ins
 | `@react-native-vector-icons/feather` 14 (see §3.6) | Feather icons — **installed** | T05 |
 | `@reduxjs/toolkit` 2.16, `react-redux` 9.3 | State management + RTK Query — **installed** | T08 |
 | `expo-secure-store` ~58.0.4 | Keychain/Keystore token storage — **installed** (config plugin kept for Android backup rules) | T11 |
-| `@react-native-async-storage/async-storage` | Non-secret local persistence (favourites, feed cache) | T27 |
+| `@react-native-async-storage/async-storage` 2.2.0 (SDK 58 pin) | Non-secret local persistence (favourites, feed cache) — **installed** | T27 |
 | `@react-native-community/netinfo` | Connectivity monitoring | T30 |
 
 ### 1.2 External APIs (verified 2026-12-13 — re-verify before implementing)
@@ -290,6 +290,16 @@ src/
 - **Feed cache**: after an RTK Query endpoint fulfils with a **valid, non-empty** normalised list, write `{ items, savedAt, version }` to AsyncStorage under a versioned key (e.g. `orbitly.feedCache.v1.news`). Writes happen **only** on success. Rejected/invalid responses never touch the cache.
 - **Hydration**: on launch, load the cache into a `feedCache` slice. Screens show live RTK Query data when available, otherwise the cached list plus a "last updated" note.
 - **Favourites**: store a full `DiscoveryItem` snapshot (not just IDs) per user, under `orbitly.favourites.v1.<userId>`, so details render offline.
+  - **Implemented (T27), `src/features/favourites/`:**
+    - The slice holds only the **signed-in user's** entries (`{ item, savedAt }` keyed by discovery ID) plus `userId`, `hydrated`, `persistable` and `hydrationRequestId`.
+    - **Use:** `toggleFavourite(item)` / `removeFavourite(id)`, `selectFavourites` (newest first), `selectIsFavourite(id)`, and `selectFavouritesHydrated`. **Disable favourite controls until hydrated**: changes before then are ignored.
+    - Screens never read or write storage and never dispatch the hydration actions.
+  - **Persistence** (`favourites-persistence.ts`, on each store's listener middleware):
+    - It re-syncs whenever the signed-in user ID ≠ the favourites' owner. Logout resets memory only and **never deletes** the stored list (D9).
+    - It writes only real changes by the hydrated, persistable owner.
+    - Storage operations go through a **per-key queue**: in order, superseded writes skipped, reads wait for that key's pending writes.
+    - A read **error** → `persistable: false` for the session, so a possibly intact list is never overwritten.
+  - **New stored data must use `services/storage/local-storage.ts`** (`readJson(key, parse)` with a validating `parse`, `writeJson`, `removeItem`). It never throws, and it never stores secrets.
 - **Details offline**: look up the item from RTK Query cache → feed cache → favourites before fetching. **T26:** the lookup lives in `selectLocalDiscoveryItem(state, parsed)` (`features/discovery/hooks/use-discovery-item.ts`). T34 adds the feed-cache and favourites sources **there**, after the RTK Query lists; `useDiscoveryItem` and the Details screen need no change.
 - **Reconnect**: on offline→online transition, refetch discovery queries (via RTK Query `setupListeners` custom handler + `refetchOnReconnect`, or an explicit refetch — decided in T35).
 - Images: rely on `expo-image` disk caching (`cachePolicy="disk"` or the default) for previously viewed images; images never seen online can't be shown offline (show fallback).
@@ -333,6 +343,11 @@ src/
   - `jest.isMockFunction(setTimeout)` is **false** under modern fake timers, so track fake-timer use with your own flag.
   - Examples: `src/services/api/__tests__/base-api-test.ts`, and the timeout tests in `session-validation-test.ts`.
 - **Router tests use fake timers:** `renderRouter` calls `jest.useFakeTimers()`. In those files, `afterEach` must not `await` a real `setTimeout`; use `jest.clearAllTimers()`.
+- **AsyncStorage in tests (T27):** `test/jest-setup.ts` (`jest.setupFiles`, concatenated with jest-expo's) mocks it globally with the package's official in-memory mock.
+  - Reset with `await AsyncStorage.clear(); jest.clearAllMocks();` in `beforeEach`. Fail a call with `(AsyncStorage as jest.Mocked<typeof AsyncStorage>).getItem.mockRejectedValueOnce(...)`.
+  - The mock reports a stored `''` as missing (a device returns `''`), so stub `getItem` directly for that case.
+  - Every real store loads AsyncStorage through the favourites listener, so don't remove this setup.
+  - **Cold transform cache:** after a dependency change, the first full run can time out (15 s) in a few heavy suites while Jest transforms them. Re-run before investigating; warm runs must pass.
 - **SecureStore in tests:** use the shared `src/test-utils/secure-store-mock.ts` with `jest.mock('expo-secure-store', () => jest.requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock').createSecureStoreMock())` and `resetSecureStoreMock` in `beforeEach`. Any test that exercises login needs it.
 - **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
 - **Test files must be inside a `__tests__/` folder,** where Jest treats **every** `.ts(x)`/`.js` file as a test suite. A `*-test.tsx` elsewhere is silently ignored (found in T09). A non-test helper inside `__tests__/` fails with "must contain at least one test" (found in T20; the earlier note that only `*-test` files are collected was wrong).
@@ -360,6 +375,10 @@ src/
 - **Store**
   - `src/store/index.ts`: `rootReducer` (`combineReducers`), `setupStore(preloadedState?)`, types `RootState` / `PreloadedState` / `AppStore` / `AppDispatch`, and the app singleton `store` (provided in `src/app/_layout.tsx`).
   - **Add each new slice to `rootReducer`.** `RootState` is derived from it automatically.
+  - **Side effects go on the store's listener middleware (T27):**
+    - `setupStore` creates one `createListenerMiddleware()` per store (prepended) and registers feature listeners, e.g. `startFavouritesPersistence(listenerMiddleware.startListening as FavouritesStartListening)`. Add T30/T35 listeners the same way.
+    - Type them as `TypedStartListening<RootState>`; using `AppDispatch` would be circular.
+    - `setupStore` dispatches a no-op `store/initialised` so listeners also see preloaded state.
 - **Hooks**
   - `src/store/hooks.ts`: use `useAppDispatch` / `useAppSelector` only, never plain `useDispatch` / `useSelector`.
   - Selectors and slices import `RootState` as a type only.
