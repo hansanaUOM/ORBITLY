@@ -8,6 +8,7 @@ import { restoreSession } from '@/features/auth/session-restore';
 import { SESSION_STORAGE_KEY } from '@/features/auth/session-storage';
 import type { AuthUser, Session } from '@/features/auth/types';
 import { baseApi } from '@/services/api/base-api';
+import { DUMMYJSON_BASE_URL } from '@/services/config';
 import { store } from '@/store';
 import { resetSecureStoreMock, type SecureStoreMock } from '@/test-utils/secure-store-mock';
 
@@ -104,13 +105,16 @@ describe('session restoration on launch', () => {
     // The network never answers: restoration must not depend on it.
     let failRequest: () => void = () => undefined;
     const statusAtRequest: string[] = [];
-    fetchSpy.mockImplementation(
-      () =>
-        new Promise((_resolve, reject) => {
-          statusAtRequest.push(store.getState().auth.status);
-          failRequest = () => reject(new TypeError('Network request failed'));
-        })
-    );
+    fetchSpy.mockImplementation((input) => {
+      // Since T24 Home also loads the news feed; it fails offline and isn't part of this check.
+      if (!(input as Request).url.startsWith(DUMMYJSON_BASE_URL)) {
+        return Promise.reject(new TypeError('Network request failed'));
+      }
+      return new Promise((_resolve, reject) => {
+        statusAtRequest.push(store.getState().auth.status);
+        failRequest = () => reject(new TypeError('Network request failed'));
+      });
+    });
 
     await renderRouter('./src/app');
 
@@ -119,9 +123,11 @@ describe('session restoration on launch', () => {
     expect(splash.hide).toHaveBeenCalledTimes(1);
     // The restore itself made no request; the only one is T17's background /auth/me check, which
     // starts after the user is already signed in.
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const authUrls = fetchSpy.mock.calls
+      .map(([input]) => (input as Request).url)
+      .filter((url) => url.startsWith(DUMMYJSON_BASE_URL));
+    expect(authUrls).toEqual(['https://dummyjson.com/auth/me']);
     expect(statusAtRequest).toEqual(['signedIn']);
-    expect((fetchSpy.mock.calls[0][0] as Request).url).toBe('https://dummyjson.com/auth/me');
     expect(JSON.stringify(store.getState())).not.toContain(ACCESS_TOKEN);
 
     await act(async () => failRequest()); // offline: the session is kept

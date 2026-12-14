@@ -1527,7 +1527,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T24 (Home screen: news feed). Its prerequisites (T21, T23) are COMPLETED.
 
 ## T24 — Home screen: news feed
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; **manual Expo Go check pending (user)**
 - **Objective:** Home lists news articles as cards with loading, error (retry), empty states and pull-to-refresh.
 - **Prerequisites:** T21, T23
 - **Scope:** `(app)/(tabs)/index.tsx` + `features/discovery/components/news-feed.tsx`; `FlatList` with sensible `keyExtractor`, `initialNumToRender`; card press → `router.push` to `/discovery/news-<id>`.
@@ -1535,6 +1535,64 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Open Home → loading → news cards; pull down to refresh; tap card → details route opens with the ID.
 - **Expected outcome:** Core discovery experience.
+- **Outcome (T24):**
+  - **`NewsFeed`** (`src/features/discovery/components/news-feed.tsx`): `{ onPressItem(item), ListHeaderComponent?, testID? = 'news-feed' }`.
+    - Data: `useGetNewsArticlesQuery({ limit: NEWS_FEED_LIMIT })` (= `DEFAULT_NEWS_LIMIT`, 20).
+    - **No data yet:** `ListHeaderComponent` plus `LoadingState` ("Loading space news…"), or `ErrorState` ("Couldn't load space news", the `toAppError(error).message`, Retry → `refetch()`) once the request has failed.
+      - RTK's `isError` is `status === 'rejected'`, which is false while a retry is pending, so the spinner replaces the error during Retry.
+    - **Data loaded** (even `[]`): one `FlatList`.
+      - `keyExtractor = item.id`, `initialNumToRender = 4` (tall cards), separator `Spacing.three`.
+      - `ListEmptyComponent = EmptyState` ("No space news right now / Pull down to check again."), so pull-to-refresh also works when empty.
+      - `RefreshControl` themed with `primary` / `surface`.
+      - `DiscoveryCard isFavourite={false}` (favourites are T26+).
+    - **Pull-to-refresh:** local `isRefreshing` around `await refetch()`, so only a user pull shows the spinner. Cards stay visible during the refresh, and a failed refresh keeps the last successful list (RTK keeps `data`).
+  - **Home** (`src/app/(app)/(tabs)/index.tsx`):
+    - `Screen edges={['top','left','right']}` with `NewsFeed` and a "Space news" title header.
+    - Card press → `router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`, so only the canonical ID is passed (e.g. `/discovery/news-41423`).
+    - The route already exists as the **T09 placeholder** ("Discovery details / Item ID: …"); the real Details screen is T26. Typed routes needed no workaround.
+  - **Design change during the task:** the header is also rendered above the loading and error states. Without it, Home showed only a spinner with no title while loading or offline. T25 can put the APOD section in this header, so APOD stays visible when the news fails (D6).
+  - **Existing tests updated** (the Home tab now loads news, so router tests that reach Home must not hit the network):
+    - `navigation-test.tsx`: answers news `fetch` with the real fixture; asserts the "Space news" header instead of the old placeholder text; resets the API cache inside `act`.
+    - `session-validation-flow-test.tsx`: `serve()` answers the news URL offline without recording it. The DummyJSON request lists are asserted exactly as before, and any other unexpected URL still throws.
+    - `session-restore-flow-test.tsx`: the "never answers" stub rejects non-DummyJSON requests; it still asserts exactly one auth request (`/auth/me`).
+  - **New tests:**
+    - `src/features/discovery/components/__tests__/news-feed-test.tsx` (14), real store and endpoint with mocked `fetch`:
+      - loading state (with header); request URL and limit; cards in order, no favourite heart; `keyExtractor` / `initialNumToRender`; `onPressItem` gets the item
+      - 503 → friendly error with no raw body, header kept; offline message; unusable response → error, not empty
+      - Retry → spinner while in flight → cards; Retry still offline → error again, stable
+      - empty → `EmptyState`, still a list
+      - pull-to-refresh → refetch, indicator on, cards kept, then new cards and indicator off; failed refresh keeps the cards; empty → populated
+    - `src/__tests__/home-feed-flow-test.tsx` (2), real routes:
+      - Home loads the feed
+      - pressing a card → pathname `/discovery/news-41423`, segments `(app)/discovery/[id]`, `getPathnameWithParams()` without extra params, and the T09 placeholder shows `Item ID: news-41423`
+  - **Mutation checks** (files restored byte-identical). 10 mutations, 9 caught. The tenth (error shown during Retry) was an *equivalent* mutation, so the redundant `&& !isFetching` was removed from the code instead.
+
+    | Breakage | Tests failed |
+    |---|---|
+    | Retry does nothing | 2 |
+    | pull does nothing | 3 |
+    | no refresh indicator | 1 |
+    | key from title | 1 |
+    | loading replaces cards on refresh | 1 |
+    | empty treated as loading | 2 |
+    | favourite shown | 1 |
+    | card press ignored | 2 |
+    | `sourceId` instead of the discovery ID | 2 |
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **667/667 (40 suites) in 3 consecutive runs, 0 console errors or warnings**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.3 MB, to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+  - **Files:**
+    - Created: `news-feed.tsx` and its test, `src/__tests__/home-feed-flow-test.tsx`.
+    - Modified: `src/app/(app)/(tabs)/index.tsx`, the 3 router tests above, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+    - **Dependencies:** none.
+  - **Limitations:**
+    - A refresh failure while cards are shown is silent (the cards simply stay). The non-blocking notice is T36.
+    - No offline cache yet, so a fresh offline launch shows the error state (as the plan expects); cached content comes in T35.
+    - Only the first 20 articles (no infinite scroll; not in scope).
+  - **Next task:** T25 (Home: APOD section and greeting). Its prerequisites (T22, T24) are COMPLETED, once the user's manual T24 check passes.
 
 ## T25 — Home screen: APOD section and user greeting
 - **Status:** NOT STARTED

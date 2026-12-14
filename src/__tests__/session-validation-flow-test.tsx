@@ -7,6 +7,7 @@ import { restoreSession } from '@/features/auth/session-restore';
 import { SESSION_STORAGE_KEY } from '@/features/auth/session-storage';
 import type { AuthUser, Session } from '@/features/auth/types';
 import { baseApi } from '@/services/api/base-api';
+import { SPACEFLIGHT_NEWS_BASE_URL } from '@/services/config';
 import { store } from '@/store';
 import { resetSecureStoreMock, type SecureStoreMock } from '@/test-utils/secure-store-mock';
 
@@ -43,11 +44,18 @@ const json = (body: unknown, status = 200) =>
 
 let fetchSpy: jest.SpiedFunction<typeof fetch>;
 
-/** Answers by URL; returns the list of requested URLs (in order). */
+/**
+ * Answers by URL; returns the list of requested auth URLs (in order). Since T24 the Home tab also
+ * loads the news feed: that request is answered (offline) but not recorded, because these tests are
+ * about the session check's DummyJSON requests. Any other unexpected request still fails the test.
+ */
 function serve(routes: Record<string, () => Response | Promise<Response>>) {
   const urls: string[] = [];
   fetchSpy.mockImplementation(async (input) => {
     const { url } = input as Request;
+    if (url.startsWith(`${SPACEFLIGHT_NEWS_BASE_URL}/articles/`)) {
+      throw new TypeError('Network request failed');
+    }
     urls.push(url);
     const respond = routes[url];
     if (!respond) {

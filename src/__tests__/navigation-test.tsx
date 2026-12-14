@@ -2,7 +2,9 @@ import { act, fireEvent } from '@testing-library/react-native';
 import { renderRouter, screen } from 'expo-router/testing-library';
 
 import { signedIn, signedOut } from '@/features/auth/auth-slice';
+import { newsArticlesPage } from '@/features/discovery/__fixtures__/api-responses';
 import type { AuthUser } from '@/features/auth/types';
+import { baseApi } from '@/services/api/base-api';
 import { store } from '@/store';
 
 // Renders the real route files in src/app (including the root layout, its Redux Provider and the
@@ -59,15 +61,29 @@ describe('navigation when signed out', () => {
 });
 
 describe('navigation when signed in', () => {
+  let fetchSpy: jest.SpiedFunction<typeof fetch>;
+
   beforeEach(() => {
+    // Since T24 Home loads the news feed: answer it with a real response, never the network.
+    fetchSpy = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(JSON.stringify(newsArticlesPage), { status: 200 }));
     store.dispatch(signedIn(user));
+  });
+
+  afterEach(async () => {
+    // Runs before RNTL's unmount, so the reset re-renders Home: keep it inside act().
+    await act(() => {
+      store.dispatch(baseApi.util.resetApiState());
+    });
+    fetchSpy.mockRestore();
   });
 
   it('opens the Home tab and shows the Home, Favourites and Profile tabs', async () => {
     await renderRouter(APP_DIR);
 
     expect(screen).toHavePathname('/');
-    expect(screen.getByText('Explore Beyond the Ordinary.')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Space news' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: /Home/ })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: /Favourites/ })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: /Profile/ })).toBeOnTheScreen();
@@ -98,7 +114,7 @@ describe('navigation when signed in', () => {
     expect(screen).toHaveSegments(['(app)', 'discovery', '[id]']);
     expect(screen.getByText('Item ID: news-1')).toBeOnTheScreen();
     // The (tabs) anchor sits underneath, so Back returns to the app instead of leaving it.
-    expect(screen.getByText('Explore Beyond the Ordinary.', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByText('Space news', { includeHiddenElements: true })).toBeTruthy();
   });
 
   it('returns to Login when the user signs out (guard flips)', async () => {

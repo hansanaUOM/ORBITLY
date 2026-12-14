@@ -43,8 +43,9 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Spaceflight News API layer: latest articles and single article by ID (RTK Query; validated, normalised to `DiscoveryItem`, typed errors) | Implemented (not yet used by a screen) |
 | NASA APOD API layer (APOD Basic API, no key): recent pictures and one picture by date (RTK Query; validated, normalised, typed errors) | Implemented (not yet used by a screen) |
 | Discovery card: image with placeholder, News/APOD badge, title, date, summary, favourite heart, one accessible button (not yet used by a screen) | Implemented |
-| Home: spaceflight news cards + NASA Astronomy Picture of the Day | Planned |
-| Loading, error (with retry) and empty states | Planned |
+| Home: Spaceflight News feed (cards, loading, error with Retry, empty state, pull-to-refresh; tapping a card opens its details route by ID) | Implemented |
+| Home: NASA Astronomy Picture of the Day section and greeting | Planned |
+| Loading, error (with retry) and empty states | Implemented on Home (news feed) |
 | Details screen (loaded by ID) with external "read more" link | Planned |
 | Favourites: add/remove, dedicated tab, persisted per user | Planned |
 | Offline banner, cached feed, offline favourites, auto-refresh on reconnect | Planned |
@@ -130,7 +131,8 @@ Current:
 ```
 src/
   app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
-  features/discovery/ types.ts (DTOs + DiscoveryItem), discovery-id.ts (news-41423 / apod-2026-12-13),
+  features/discovery/ components/news-feed.tsx (Home news list: loading/error/empty/pull-to-refresh),
+                  types.ts (DTOs + DiscoveryItem), discovery-id.ts (news-41423 / apod-2026-12-13),
                   normalizers.ts (validate + normalise news and APOD), __fixtures__/ (real API responses),
                   api/news-api.ts, api/apod-api.ts (Spaceflight News and NASA APOD RTK Query endpoints),
                   components/discovery-card.tsx (card for Home and Favourites)
@@ -357,6 +359,7 @@ npx jest src/utils            # run tests in one folder
 - `src/features/auth/api/__tests__/auth-api-test.ts`: DummyJSON login, registration and current-user endpoints with a stubbed `fetch`. Covers request URLs, bodies and headers, conversion to a safe profile, Redux state containing no tokens or passwords, invalid responses, and safe error messages
 - `src/features/auth/__tests__/session-storage-test.ts`: secure session storage. Covers the save/load round trip, corrupt or invalid data being deleted, missing or invalid tokens and user fields, no password stored, native storage failures reported rather than treated as "signed out", and no logging
 - `src/features/auth/__tests__/validation-test.ts`: Login and Registration form validation. Covers required fields, whitespace-only input, username length 3–30, email format, password minimum (registration only), confirmation match, no password trimming, and no input mutation
+- `src/features/discovery/components/__tests__/news-feed-test.tsx`, `src/__tests__/home-feed-flow-test.tsx`: the Home news feed with the real store and a stubbed `fetch`. Covers loading, cards, a friendly error with no raw body, Retry (including still offline), the empty state, pull-to-refresh keeping the cards (including a failed refresh), and a card press opening `/discovery/news-<id>` with only the ID
 - `src/__tests__/navigation-test.tsx`: renders the real routes with Expo Router's `renderRouter`. Covers the signed-out flow (Login/Register, deep links redirected to Login), the signed-in flow (tabs, tab switching, Details with its ID) and returning to Login on sign-out
 
 Test files live in `__tests__/` folders. jest-expo only picks up `*-test.ts(x)` files there.

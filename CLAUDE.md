@@ -317,6 +317,8 @@ src/
   - The store now starts in `restoring`.
   - Component tests for screens that only appear after restoration use `setupStore({ auth: { status: 'signedOut', user: null } })`, or `signedIn` as needed.
   - Router tests that render the real root layout must mock SecureStore (it's read on launch).
+  - **Since T24, any router test that reaches the Home tab must stub `fetch` for the news feed** (`GET ${SPACEFLIGHT_NEWS_BASE_URL}/articles/?limit=20`). Answer it with `newsArticlesPage` from the discovery fixtures, or reject it offline. Otherwise Jest's Expo `fetch` runs and RTK logs an unhandled error. Tests that assert exact auth requests should ignore or skip the news URL instead of loosening their auth assertions (see `session-validation-flow-test.tsx`'s `serve()`).
+  - **Resetting the shared store while a screen is mounted:** a nested `afterEach` runs before RNTL's unmount, so wrap `store.dispatch(baseApi.util.resetApiState())` in `await act(...)` there to avoid "not wrapped in act" errors.
   - **If they launch with a saved session, they must also stub `fetch`,** because the background `/auth/me` check (T17) runs after the restore. Otherwise the test calls the real DummyJSON. Stub it offline (`mockRejectedValue(new TypeError('Network request failed'))`) or answer by URL. Example: `src/__tests__/session-validation-flow-test.tsx`.
   - To simulate a fresh launch on the shared `store`, dispatch `restoreSession.pending('test-launch', undefined)`.
   - Mock `expo-splash-screen` (`preventAutoHideAsync`, `hide`, `hideAsync`) to assert splash behaviour. Example: `src/__tests__/session-restore-flow-test.tsx`.
@@ -478,6 +480,11 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - Images use `expo-image` with `recyclingKey={item.id}` and the default disk cache. Missing or failed images show a placeholder.
   - Test IDs: `<testID>`, `-image`, `-image-fallback`, `-source`, `-video`, `-favourite` (an icon, so query it with `{ includeHiddenElements: true }`).
   - **Testing gotcha:** a `View` containing an `Icon` has the icon's glyph character in its text content, so `toHaveTextContent('News')` fails on the badge. Use `within(badge).getByText('News')`.
+- **`NewsFeed`** (T24, `src/features/discovery/components/news-feed.tsx`): `{ onPressItem(item), ListHeaderComponent?, testID? }`.
+  - It owns the news query and its loading, error (Retry), empty and pull-to-refresh states. The route only passes navigation: `router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`.
+  - `ListHeaderComponent` is shown above the list **and** above the loading and error states. Put Home's other sections there (T25: greeting, APOD) so they don't depend on the news request.
+  - It uses RTK's state directly: `data === undefined` → loading/error; otherwise the list. Never `isFetching` alone, which would blank the cards on every refresh.
+  - **Testing pull-to-refresh:** the `RefreshControl` is the FlatList's `refreshControl` element, so RNTL's `fireEvent(list, 'refresh')` can't reach it. Call `act(async () => list.props.refreshControl.props.onRefresh())`, the handler the native control calls, and assert `refreshControl.props.refreshing`.
 - **State views** (T07, `state-views.tsx`). Use these for every loading, error and empty UI, and keep them presentational:
   - `LoadingState({ message? })`
   - `ErrorState({ message, onRetry, title?, retryLabel? })`
