@@ -48,7 +48,8 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Loading, error (with retry) and empty states | Implemented on Home (news feed) |
 | Details screen (loaded by ID only; from the cache when possible, otherwise fetched): full content, image or placeholder, video still frame, "Read full article" / "Open on NASA" in the in-app browser (HTTPS links only), loading / retryable error / not-found states | Implemented |
 | Favourites data layer: per-user Redux state with full item snapshots, saved to AsyncStorage, restored after sign-in or app restart, kept on logout | Implemented (no UI yet) |
-| Favourites: toggle on cards/Details and a dedicated tab | Planned |
+| Favourite toggle: a heart on every news card and on the Details screen (news and APOD), updating everywhere at once and saved per user | Implemented |
+| Favourites tab | Planned |
 | Offline banner, cached feed, offline favourites, auto-refresh on reconnect | Planned |
 | Profile tab: name, username, email, avatar with fallback icon | Implemented |
 | Space-themed design tokens (colours, spacing, radii, typography), dark by default | Implemented |
@@ -149,7 +150,8 @@ src/
   services/config.ts  API base URLs (no API keys needed)
   services/browser.ts in-app browser (expo-web-browser), HTTPS-only link check
   services/storage/ local-storage.ts (typed JSON in AsyncStorage, never secrets)
-  features/favourites/ favourites-slice.ts (state + selectors), favourites-persistence.ts (per-user save/restore),
+  features/favourites/ components/favourite-button.tsx (heart toggle), favourites-slice.ts (state + selectors),
+                  favourites-persistence.ts (per-user save/restore),
                   favourites-storage.ts (key + validation of stored data)
   services/api/     base-api.ts (single RTK Query API, 15 s timeout), app-error.ts (toAppError → { kind, message }),
                   query-errors.ts (safe endpoint errors)
@@ -377,6 +379,7 @@ npx jest src/utils            # run tests in one folder
 - `src/features/discovery/components/__tests__/apod-highlight-test.tsx`, `src/features/profile/components/__tests__/greeting-test.tsx`: the featured APOD (image, video still frame, placeholder, date, credit, compact loading / error with Retry / empty states, press with the `apod-<date>` ID) and the first-name greeting (no "undefined" when the name is missing)
 - `src/features/discovery/hooks/__tests__/use-discovery-item-test.tsx`, `src/features/discovery/components/__tests__/discovery-details-test.tsx`, `src/services/__tests__/browser-test.ts`, `src/__tests__/details-flow-test.tsx`: the Details screen. Covers ID validation with no request for invalid IDs, cache reuse vs. fetching, 404 → not found vs. offline → retryable error, mismatched responses, no stale item when the ID changes, full news and APOD content, video handling, and the in-app browser (HTTPS only, failures reported without crashing)
 - `src/services/storage/__tests__/local-storage-test.ts`, `src/features/favourites/__tests__/favourites-slice-test.ts`, `favourites-persistence-test.ts`: favourites. Covers adding, removing and toggling full snapshots, no duplicates, newest-first order, per-user storage keys, restore after sign-in and session restore, keeping favourites on logout (including the real logout), corrupt or unreadable storage, and race conditions (slow reads after a user switch, slow or overlapping writes)
+- `src/features/favourites/components/__tests__/favourite-button-test.tsx`, `src/__tests__/favourites-flow-test.tsx`: the favourite heart. Covers saved and unsaved looks and labels, the selected state, 48 dp, disabled until favourites load, saving and removing full snapshots, cards and Details staying in sync, the card heart never opening Details, and per-user favourites across logout and login
 - `src/__tests__/home-feed-flow-test.tsx`: the real Home route. Covers greeting → APOD → news order, news and APOD navigation by ID only, and **independence**: either source failing leaves the other visible, and APOD Retry, news Retry and pull-to-refresh each refetch only their own request
 - `src/__tests__/navigation-test.tsx`: renders the real routes with Expo Router's `renderRouter`. Covers the signed-out flow (Login/Register, deep links redirected to Login), the signed-in flow (tabs, tab switching, Details with its ID) and returning to Login on sign-out
 

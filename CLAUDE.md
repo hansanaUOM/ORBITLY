@@ -343,6 +343,9 @@ src/
   - `jest.isMockFunction(setTimeout)` is **false** under modern fake timers, so track fake-timer use with your own flag.
   - Examples: `src/services/api/__tests__/base-api-test.ts`, and the timeout tests in `session-validation-test.ts`.
 - **Router tests use fake timers:** `renderRouter` calls `jest.useFakeTimers()`. In those files, `afterEach` must not `await` a real `setTimeout`; use `jest.clearAllTimers()`.
+  - **Never use `waitFor(async () => … await somePromise …)` in router tests (T28).** It caused "overlapping act()" errors and broke the *following* tests in the file, while each passed alone.
+    - To check async side effects (e.g. AsyncStorage writes), first `await act(async () => { await jest.runOnlyPendingTimersAsync(); })`, then read and assert normally. Example: `settle()` in `favourites-flow-test.tsx`.
+    - To check Home while Details is open, query with `includeHiddenElements: true`: Home stays mounted under the stack. This avoids driving `router.back()` from tests.
 - **AsyncStorage in tests (T27):** `test/jest-setup.ts` (`jest.setupFiles`, concatenated with jest-expo's) mocks it globally with the package's official in-memory mock.
   - Reset with `await AsyncStorage.clear(); jest.clearAllMocks();` in `beforeEach`. Fail a call with `(AsyncStorage as jest.Mocked<typeof AsyncStorage>).getItem.mockRejectedValueOnce(...)`.
   - The mock reports a stored `''` as missing (a device returns `''`), so stub `getItem` directly for that case.
@@ -475,7 +478,8 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - `loading` shows a spinner (`${testID}-spinner`) and blocks presses; use it while a request is pending.
   - `style` is for layout only.
 - **`IconButton`**
-  - `{ icon: IconName, accessibilityLabel (required), onPress, color?: ThemeColor, size?, disabled?, accessibilityHint?, style?, testID? }`
+  - `{ icon: IconName, accessibilityLabel (required), onPress, color?: ThemeColor, size?, disabled?, selected?, accessibilityHint?, style?, testID? }`
+  - `selected` (T28) makes it a toggle: `accessibilityState.selected` plus a filled `primary` circle (pass `color="onPrimary"`). Omit it for normal buttons. `style` may also carry a backdrop colour; the selected fill always wins.
   - Always ≥ 48×48. The label is on the Pressable; the inner `Icon` stays decorative.
 - **`TextField`**
   - `{ label, error?, secure?, containerStyle?, ...TextInputProps }`
@@ -499,11 +503,20 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - `{ children, padded?, style?, testID? }`
   - Non-interactive surface (`surface` background, `Radius.md`, decorative `border`, `overflow: 'hidden'`). Wrap it in a Pressable for tappable cards.
 - **`DiscoveryCard`** (T23, `src/features/discovery/components/discovery-card.tsx`). Use it for every discovery item in Home and Favourites.
-  - `{ item: DiscoveryItem, isFavourite: boolean, onPress: () => void, style?, testID? = 'discovery-card' }`. Presentational: screens pass the favourite state (from the favourites selectors, T26+) and navigate in `onPress` (`router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`).
-  - The whole card is one `button`; its label comes from `getDiscoveryCardLabel(item, isFavourite)`. Don't nest other pressables (such as a favourite toggle) inside it: that breaks the single-button accessibility. Put toggles on the Details screen or beside the card.
+  - `{ item: DiscoveryItem, onPress: () => void, style?, testID? = 'discovery-card' }`. Screens navigate in `onPress` (`router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`).
+  - **T28:** the `isFavourite` prop is gone. The card reads `selectIsFavourite(item.id)` itself, so it needs a Redux `Provider` (tests: a real `setupStore`).
+  - **Two sibling controls** inside an outer `View` (which gets `style`):
+    - the card `Pressable` (one `button`; label `getDiscoveryCardLabel(item, isFavourite)`, ending "In favourites" when saved);
+    - the `FavouriteButton` over the image's top-right corner.
+    - **Never nest a pressable inside the card button.** Tests: the card button is `getByTestId('discovery-card')`, the heart `getByTestId('discovery-card-favourite')`.
   - Images use `expo-image` with `recyclingKey={item.id}` and the default disk cache. Missing or failed images show a placeholder.
-  - Test IDs: `<testID>`, `-image`, `-image-fallback`, `-source`, `-video`, `-favourite` (an icon, so query it with `{ includeHiddenElements: true }`).
+  - Test IDs: `<testID>` (card button), `-image`, `-image-fallback`, `-source`, `-video`, `-favourite` (the heart button).
   - **Testing gotcha:** a `View` containing an `Icon` has the icon's glyph character in its text content, so `toHaveTextContent('News')` fails on the badge. Use `within(badge).getByText('News')`.
+- **`FavouriteButton`** (T28, `src/features/favourites/components/favourite-button.tsx`): `{ item, appearance?: 'plain' | 'overlay', style?, testID? }`. The only favourite control; use it everywhere (cards, Details, T29).
+  - It reads `selectIsFavourite` / `selectFavouritesHydrated` and dispatches `toggleFavourite(item)`. Never toggle favourites elsewhere, and never touch storage from UI.
+  - It is **disabled until hydrated**.
+  - Its label is "Add/Remove "<title>" … favourites", with `accessibilityState.selected`.
+  - `overlay` puts a dark backdrop behind the outline heart for use over images.
 - **`NewsFeed`** (T24, `src/features/discovery/components/news-feed.tsx`): `{ onPressItem(item), ListHeaderComponent?, testID? }`.
   - **Always one `FlatList` (T25):** loading, error and empty are its `ListEmptyComponent`. Never render the header in a different container per state: the header would remount, and RTK Query refetches a *failed* query when it gains a new subscriber, so any query in the header (APOD) would be re-requested on news state changes.
   - It owns the news query and its loading, error (Retry), empty and pull-to-refresh states. The route only passes navigation: `router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`.

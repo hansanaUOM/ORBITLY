@@ -59,7 +59,7 @@ export function NewsFeed({ onPressItem, ListHeaderComponent, testID = 'news-feed
   };
 
   const renderItem: ListRenderItem<DiscoveryItem> = ({ item }) => (
-    <DiscoveryCard item={item} isFavourite={false} onPress={() => onPressItem(item)} />
+    <DiscoveryCard item={item} onPress={() => onPressItem(item)} />
   );
 
   let emptyState;

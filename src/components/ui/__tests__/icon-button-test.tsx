@@ -55,4 +55,36 @@ describe('IconButton', () => {
     await fireEvent.press(button);
     expect(onPress).not.toHaveBeenCalled();
   });
+
+  it('is not a toggle by default: no selected state is announced', async () => {
+    await render(<IconButton icon="x" accessibilityLabel="Close" onPress={jest.fn()} />);
+
+    expect(screen.getByRole('button', { name: 'Close' }).props.accessibilityState).toEqual({ disabled: false });
+  });
+
+  it.each([true, false])('announces selected=%p for a toggle and fills the circle only when selected', async (selected) => {
+    await render(<IconButton icon="heart" accessibilityLabel="Favourite" onPress={jest.fn()} selected={selected} />);
+
+    const button = screen.getByRole('button', { name: 'Favourite' });
+    expect(button.props.accessibilityState).toEqual({ disabled: false, selected });
+    if (selected) {
+      expect(button).toHaveStyle({ backgroundColor: palette.primary });
+    } else {
+      expect(button).not.toHaveStyle({ backgroundColor: palette.primary });
+    }
+  });
+
+  it('keeps the selected fill even when a backdrop colour is passed', async () => {
+    await render(
+      <IconButton
+        icon="heart"
+        accessibilityLabel="Favourite"
+        onPress={jest.fn()}
+        selected
+        style={{ backgroundColor: palette.overlay }}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: 'Favourite' })).toHaveStyle({ backgroundColor: palette.primary });
+  });
 });

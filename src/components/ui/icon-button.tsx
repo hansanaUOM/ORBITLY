@@ -14,8 +14,14 @@ export type IconButtonProps = {
   /** Icon size in dp. The touch area is always at least `TouchTarget` (48 dp). */
   size?: number;
   disabled?: boolean;
+  /**
+   * For toggle buttons (e.g. favourite): announced as selected and drawn as a filled `primary`
+   * circle (pass an icon `color` that contrasts with it, such as `onPrimary`). `undefined` (default)
+   * means the button is not a toggle, so no selected state is announced.
+   */
+  selected?: boolean;
   accessibilityHint?: string;
-  /** Layout only (margins, positioning). */
+  /** Layout (margins, positioning), or a backdrop colour for an icon drawn over an image. */
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
@@ -27,6 +33,7 @@ export function IconButton({
   color = 'text',
   size,
   disabled = false,
+  selected,
   accessibilityHint,
   style,
   testID,
@@ -40,13 +47,15 @@ export function IconButton({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled }}
+      accessibilityState={selected === undefined ? { disabled } : { disabled, selected }}
       testID={testID}
       style={({ pressed }) => [
         styles.base,
         pressed && { backgroundColor: theme.surfaceElevated },
-        disabled && styles.disabled,
         style,
+        // After `style`: a selected toggle is always the filled circle, whatever backdrop is passed.
+        selected && { backgroundColor: theme.primary },
+        disabled && styles.disabled,
       ]}>
       {/* Decorative: the Pressable carries the label, so the icon isn't announced twice. */}
       <Icon name={icon} size={size} color={color} />

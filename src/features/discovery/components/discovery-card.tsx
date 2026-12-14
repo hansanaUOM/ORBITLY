@@ -6,7 +6,10 @@ import { Icon } from '@/components/ui/icon';
 import { Opacity, Radius, Spacing, TouchTarget } from '@/constants/theme';
 import { DiscoveryImage, SOURCE_ICONS } from '@/features/discovery/components/discovery-image';
 import type { DiscoveryItem, DiscoverySource } from '@/features/discovery/types';
+import { FavouriteButton } from '@/features/favourites/components/favourite-button';
+import { selectIsFavourite } from '@/features/favourites/favourites-slice';
 import { useTheme } from '@/hooks/use-theme';
+import { useAppSelector } from '@/store/hooks';
 import { formatDate } from '@/utils/format-date';
 
 /** Thumbnail shape: width follows the card (any screen size), height follows the ratio. */
@@ -21,8 +24,6 @@ const SOURCE_LABELS: Record<DiscoverySource, string> = {
 
 export type DiscoveryCardProps = {
   item: DiscoveryItem;
-  /** Shows the favourite indicator. The card only displays it; toggling happens elsewhere. */
-  isFavourite: boolean;
   /** Called when the card is pressed (e.g. to open the Details screen). */
   onPress: () => void;
   /** Layout only (margins, width). Colours and shape come from the theme. */
@@ -58,58 +59,71 @@ export function getDiscoveryCardLabel(item: DiscoveryItem, isFavourite: boolean)
 }
 
 /**
- * Pressable summary of a discovery item (news article or APOD), used by Home and Favourites.
- * Presentational only: data, favourite state and navigation come from props.
+ * Summary of a discovery item (news article or APOD), used by Home and Favourites. Data and
+ * navigation come from props; the favourite state comes from the favourites slice (T28).
+ *
+ * Two independent controls, side by side (never nested, so each is its own accessible button):
+ * - the card itself → `onPress` (opens Details), labelled with the whole summary;
+ * - the `FavouriteButton`, drawn over the image's top-right corner → toggles the favourite only.
  *
  * Image: `DiscoveryImage` (expo-image with disk cache; themed placeholder when there is no image or
  * it fails to load; play marker for videos).
  */
-export function DiscoveryCard({ item, isFavourite, onPress, style, testID = 'discovery-card' }: DiscoveryCardProps) {
+export function DiscoveryCard({ item, onPress, style, testID = 'discovery-card' }: DiscoveryCardProps) {
   const theme = useTheme();
+  const isFavourite = useAppSelector(selectIsFavourite(item.id));
   const date = formatDate(item.publishedAt);
   // News: publisher + date. APOD: date only (the badge already says NASA APOD).
   const meta = [item.source === 'news' ? item.sourceName : null, date].filter(Boolean).join(' · ');
 
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={getDiscoveryCardLabel(item, isFavourite)}
-      accessibilityHint="Opens the details"
-      testID={testID}
-      style={({ pressed }) => [styles.pressable, pressed && styles.pressed, style]}>
-      <Card padded={false}>
-        <DiscoveryImage item={item} aspectRatio={IMAGE_ASPECT_RATIO} testID={testID} />
+    <View style={style}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={getDiscoveryCardLabel(item, isFavourite)}
+        accessibilityHint="Opens the details"
+        testID={testID}
+        style={({ pressed }) => [styles.pressable, pressed && styles.pressed]}>
+        <Card padded={false}>
+          <DiscoveryImage item={item} aspectRatio={IMAGE_ASPECT_RATIO} testID={testID} />
 
-        <View style={styles.body}>
-          <View style={styles.metaRow}>
-            <View style={[styles.badge, { backgroundColor: theme.surfaceElevated }]} testID={`${testID}-source`}>
-              <Icon name={SOURCE_ICONS[item.source]} size={14} color="accent" />
-              <ThemedText type="label" themeColor="accent">
-                {getSourceLabel(item)}
-              </ThemedText>
+          <View style={styles.body}>
+            <View style={styles.metaRow}>
+              <View style={[styles.badge, { backgroundColor: theme.surfaceElevated }]} testID={`${testID}-source`}>
+                <Icon name={SOURCE_ICONS[item.source]} size={14} color="accent" />
+                <ThemedText type="label" themeColor="accent">
+                  {getSourceLabel(item)}
+                </ThemedText>
+              </View>
             </View>
-            {isFavourite && <Icon name="heart" size={20} color="primary" testID={`${testID}-favourite`} />}
+
+            <ThemedText type="heading" numberOfLines={TITLE_LINES}>
+              {item.title}
+            </ThemedText>
+
+            {meta !== '' && (
+              <ThemedText type="caption" themeColor="textMuted" numberOfLines={1}>
+                {meta}
+              </ThemedText>
+            )}
+
+            {item.summary !== '' && (
+              <ThemedText themeColor="textSecondary" numberOfLines={SUMMARY_LINES}>
+                {item.summary}
+              </ThemedText>
+            )}
           </View>
-
-          <ThemedText type="heading" numberOfLines={TITLE_LINES}>
-            {item.title}
-          </ThemedText>
-
-          {meta !== '' && (
-            <ThemedText type="caption" themeColor="textMuted" numberOfLines={1}>
-              {meta}
-            </ThemedText>
-          )}
-
-          {item.summary !== '' && (
-            <ThemedText themeColor="textSecondary" numberOfLines={SUMMARY_LINES}>
-              {item.summary}
-            </ThemedText>
-          )}
-        </View>
-      </Card>
-    </Pressable>
+        </Card>
+      </Pressable>
+      {/* A sibling of the card's Pressable (not inside it): tapping it never opens Details. */}
+      <FavouriteButton
+        item={item}
+        appearance="overlay"
+        style={styles.favourite}
+        testID={`${testID}-favourite`}
+      />
+    </View>
   );
 }
 
@@ -128,8 +142,13 @@ const styles = StyleSheet.create({
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: Spacing.two,
+  },
+  /** Over the image's top-right corner (the image is the card's first child). */
+  favourite: {
+    position: 'absolute',
+    top: Spacing.two,
+    right: Spacing.two,
   },
   badge: {
     flexDirection: 'row',

@@ -1859,7 +1859,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T28 (Favourite toggle on Details + cards). Prerequisites: T23, T26, T27, all COMPLETED.
 
 ## T28 — Favourite toggle (Details + cards)
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; **manual Expo Go check pending (user)**
 - **Objective:** Heart toggle in the Details header/body and on cards.
 - **Prerequisites:** T26, T27
 - **Scope:** `features/favourites/components/favourite-button.tsx` (IconButton, `heart` filled/outline via colour, accessibility state `selected`); use in Details and DiscoveryCard.
@@ -1867,6 +1867,63 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks; RNTL test for the button.
 - **Manual verification:** Favourite an item on Details → heart filled → back to Home → card shows it; restart app → still favourited.
 - **Expected outcome:** Favourite toggle requirement met.
+- **Outcome (T28):**
+  - **`FavouriteButton`** (`src/features/favourites/components/favourite-button.tsx`): `{ item: DiscoveryItem, appearance?: 'plain' | 'overlay', style?, testID? = 'favourite-button' }`. Built on `IconButton`, using only T27's `selectIsFavourite`, `selectFavouritesHydrated` and `toggleFavourite`.
+    - **Not saved:** outline Feather `heart` (`textSecondary` plain; `text` on an `overlay` backdrop over images).
+    - **Saved:** the heart (`onPrimary`) on a filled `primary` circle, since Feather has no filled heart. Contrast: `onPrimary` on `primary` is 5.94:1.
+    - **Label:** `Add "<title>" to favourites` / `Remove "<title>" from favourites`. `accessibilityState.selected` matches. ≥ 48 dp.
+    - **Until the signed-in user's favourites are hydrated:** disabled (dimmed `Opacity.disabled`, announced as disabled, hint "Your favourites are still loading"), so a tap is never silently dropped.
+  - **`IconButton`** gained an optional `selected` prop (backward compatible): it adds `accessibilityState.selected` and the filled `primary` circle (applied after `style`, so a backdrop never hides the selected look). Without it, buttons are unchanged and announce no selected state. Its `style` doc now also allows a backdrop colour.
+  - **`DiscoveryCard`:**
+    - The `isFavourite` **prop was removed**. The card reads `selectIsFavourite` itself, so the label ("… In favourites") and the heart can't disagree.
+    - It now renders an outer `View` (receiving `style`) with **two sibling controls**: the card `Pressable` (Details, unchanged label/hint/48 dp) and `FavouriteButton appearance="overlay"` absolutely positioned over the image's top-right corner (`Spacing.two`). The heart is **not inside** the card button.
+    - The old decorative heart icon was removed. `NewsFeed` dropped its `isFavourite={false}`.
+  - **Details:** `DiscoveryDetails` shows `FavouriteButton` (plain) beside the title (`titleRow`: title block `flex: 1` + button), acting on the resolved item. It only renders for a resolved item, so loading, error and not-found show no heart.
+  - **Not changed:** T27 slice, storage and persistence (no defect found); APOD highlight (not a DiscoveryCard; its Details screen has the heart).
+  - **Tests (31 new; 886 total):**
+    - `favourite-button-test.tsx` (15), real store + T27 listener:
+      - per news and APOD: outline + "Add", saves the full item + selected fill + "Remove", removes again, ≥ 48 dp, persisted under `orbitly.favourites.v1.1`
+      - disabled/dimmed/hinted while the read is pending, a press does nothing, then enabled and selected from storage; disabled when signed out
+      - overlay backdrop vs filled; several buttons for one item stay in sync; the label helper
+    - `icon-button-test.tsx` (+4): no selected state by default; `selected` true/false announced and filled; fill wins over a backdrop.
+    - `discovery-card-test.tsx`, rewritten favourite section (6): unsaved/saved heart and card labels; the heart toggles without `onPress`; follows store changes; heart not inside the card button (2 buttons, 48 dp); overlay backdrop. The other card tests now use a real store, and the "card button" is addressed by test ID.
+    - `discovery-details-test.tsx` (+5): heart works for news and APOD beside the title (no browser call); no heart in the loading, error and not-found states. Renders wrapped in a signed-in store.
+    - `news-feed-test.tsx`: "no heart yet" → every card has an unselected heart.
+    - `src/__tests__/favourites-flow-test.tsx` (4, real routes):
+      - Details toggle selects the Home card's heart (and the "In favourites" label) immediately, checked with Home still mounted under Details, and stored
+      - Home heart toggles **without navigating**, Details agrees, and removing in Details clears Home and storage
+      - APOD favourited from Details and stored as `apod-<date>`
+      - user switch shows nothing for Michael; Emily's favourite returns after re-login; keys stay separate
+  - **Mutation checks** (files restored byte-identical). 10 of 10 caught:
+
+    | Breakage | Tests failed |
+    |---|---|
+    | enabled before hydration | 2 |
+    | selected not announced | 14 |
+    | label never changes | 6 |
+    | press does nothing | 13 |
+    | no backdrop over images | 2 |
+    | **heart nested inside the card pressable** | 1 |
+    | card label ignores favourite state | 4 |
+    | no heart on Details | 5 |
+    | `IconButton` ignores `selected` | 15 |
+    | backdrop overrides the selected fill | 1 |
+  - **Test-harness lesson (documented in CLAUDE.md):** in `renderRouter` (fake timers) tests, `waitFor(async () => … await storage …)` caused "overlapping act()" errors that broke the following tests in the file; each test passed alone. Use a `settle()` step (`act` + `jest.runOnlyPendingTimersAsync()`), then read storage. Two first guesses (`router.back()`, then a sync `act`) were wrong and reverted.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **886/886 (51 suites) in 3 consecutive runs, 0 console errors or warnings, 0 open-handle warnings**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.5 MB)
+    - `npx expo-doctor` → 20/20
+  - **Files:**
+    - Created: `favourite-button.tsx`, `favourite-button-test.tsx`, `src/__tests__/favourites-flow-test.tsx`.
+    - Modified: `src/components/ui/icon-button.tsx` (+test), `discovery-card.tsx`, `discovery-details.tsx`, `news-feed.tsx`, `discovery-card-test.tsx`, `discovery-details-test.tsx`, `news-feed-test.tsx`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+    - **Dependencies:** none.
+  - **Limitations:**
+    - The heart's position over images and its look on real pictures must be checked on a device.
+    - The featured APOD card on Home has no heart (use its Details).
+    - Before hydration the button is disabled; on a slow device this is visible briefly after launch.
+  - **Next task:** T29 (Favourites tab screen). Its prerequisites (T23, T27) are COMPLETED, and T28 provides the heart for removal.
 
 ## T29 — Favourites tab screen
 - **Status:** NOT STARTED

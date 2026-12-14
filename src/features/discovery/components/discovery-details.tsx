@@ -9,6 +9,7 @@ import { Spacing } from '@/constants/theme';
 import { getSourceLabel } from '@/features/discovery/components/discovery-card';
 import { DiscoveryImage } from '@/features/discovery/components/discovery-image';
 import type { DiscoveryItem } from '@/features/discovery/types';
+import { FavouriteButton } from '@/features/favourites/components/favourite-button';
 import { useTheme } from '@/hooks/use-theme';
 import { isSafeExternalUrl, openExternalUrl } from '@/services/browser';
 import { formatDate } from '@/utils/format-date';
@@ -33,7 +34,8 @@ export type DiscoveryDetailsProps = {
  * a video's still frame with a play marker, never the video page), source, title, date, credit,
  * the complete summary/explanation, and the external link in the in-app browser.
  *
- * Presentational: render it inside a scrollable `Screen`. T28 adds the favourite action here.
+ * Rendered only for a resolved item (never in the loading/error/not-found states), inside a
+ * scrollable `Screen`. The favourite toggle (T28) sits beside the title and acts on this exact item.
  */
 export function DiscoveryDetails({ item, testID = 'discovery-details' }: DiscoveryDetailsProps) {
   const date = formatDate(item.publishedAt);
@@ -61,12 +63,17 @@ export function DiscoveryDetails({ item, testID = 'discovery-details' }: Discove
       )}
 
       <View style={styles.heading}>
-        <ThemedText type="label" themeColor="accent">
-          {sourceLine}
-        </ThemedText>
-        <ThemedText type="title" accessibilityRole="header">
-          {item.title}
-        </ThemedText>
+        <View style={styles.titleRow}>
+          <View style={styles.titleText}>
+            <ThemedText type="label" themeColor="accent">
+              {sourceLine}
+            </ThemedText>
+            <ThemedText type="title" accessibilityRole="header">
+              {item.title}
+            </ThemedText>
+          </View>
+          <FavouriteButton item={item} testID={`${testID}-favourite`} />
+        </View>
         {date ? (
           <ThemedText type="caption" themeColor="textMuted">
             {date}
@@ -148,6 +155,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   heading: {
+    gap: Spacing.two,
+  },
+  /** Title block and favourite toggle side by side; long titles wrap beside the button. */
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two,
+  },
+  titleText: {
+    flex: 1,
     gap: Spacing.two,
   },
   action: {

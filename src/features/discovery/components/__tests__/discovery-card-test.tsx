@@ -1,5 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import type { ReactElement } from 'react';
 import { StyleSheet } from 'react-native';
+import { Provider } from 'react-redux';
 
 import { Colors, DefaultColorScheme, TouchTarget } from '@/constants/theme';
 import { apodImageCurrent, apodVideoCurrent, newsArticlesPage } from '@/features/discovery/__fixtures__/api-responses';
@@ -11,6 +14,12 @@ import {
 } from '@/features/discovery/components/discovery-card';
 import { normalizeApod, normalizeNewsArticle } from '@/features/discovery/normalizers';
 import type { DiscoveryItem } from '@/features/discovery/types';
+import {
+  selectFavouritesHydrated,
+  selectIsFavourite,
+  toggleFavourite,
+} from '@/features/favourites/favourites-slice';
+import { setupStore, type AppStore } from '@/store';
 import { formatDate } from '@/utils/format-date';
 
 // Realistic items: real API responses (T20 fixtures) run through the real normalisers.
@@ -26,8 +35,36 @@ const apodVideo = normalized(normalizeApod(apodVideoCurrent));
 
 const palette = Colors[DefaultColorScheme];
 
+// Since T28 the card reads its favourite state from the real store (signed-in user, empty storage).
+let store: AppStore;
+
+beforeEach(async () => {
+  await AsyncStorage.clear();
+  store = setupStore({
+    auth: {
+      status: 'signedIn',
+      user: { id: 1, username: 'emilys', firstName: 'Emily', lastName: 'Johnson', email: 'e@x.com', image: '' },
+    },
+  });
+});
+
+const withStore = (element: ReactElement) => <Provider store={store}>{element}</Provider>;
 const renderCard = (props: Partial<DiscoveryCardProps> = {}) =>
-  render(<DiscoveryCard item={newsItem} isFavourite={false} onPress={jest.fn()} {...props} />);
+  render(withStore(<DiscoveryCard item={newsItem} onPress={jest.fn()} {...props} />));
+
+/** The card's own button (opens Details); the heart is a separate button. */
+const cardButton = () => screen.getByTestId('discovery-card');
+const heartButton = () => screen.getByTestId('discovery-card-favourite');
+
+/** Waits until the user's favourites are loaded, then optionally saves `saved`. */
+async function favouritesReady(saved?: DiscoveryItem) {
+  await waitFor(() => expect(selectFavouritesHydrated(store.getState())).toBe(true));
+  if (saved) {
+    await act(async () => {
+      store.dispatch(toggleFavourite(saved));
+    });
+  }
+}
 
 describe('DiscoveryCard', () => {
   it('renders the title, the summary and, for news, the publisher and date', async () => {
@@ -115,7 +152,7 @@ describe('DiscoveryCard', () => {
       await fireEvent(screen.getByTestId('discovery-card-image'), 'error', { nativeEvent: { error: 'offline' } });
       expect(screen.getByTestId('discovery-card-image-fallback')).toBeOnTheScreen();
 
-      await screen.rerender(<DiscoveryCard item={newsItem} isFavourite={false} onPress={jest.fn()} />);
+      await screen.rerender(withStore(<DiscoveryCard item={newsItem} onPress={jest.fn()} />));
 
       expect(screen.getByTestId('discovery-card-image')).toHaveProp('source', [
         expect.objectContaining({ uri: newsItem.imageUrl }),
@@ -126,35 +163,73 @@ describe('DiscoveryCard', () => {
       await renderCard({ item: apodImage });
       await fireEvent(screen.getByTestId('discovery-card-image'), 'error', { nativeEvent: { error: 'offline' } });
 
-      await screen.rerender(
-        <DiscoveryCard item={{ ...newsItem, imageUrl: null }} isFavourite={false} onPress={jest.fn()} />
-      );
+      await screen.rerender(withStore(<DiscoveryCard item={{ ...newsItem, imageUrl: null }} onPress={jest.fn()} />));
 
       expect(screen.getByTestId('discovery-card-image-fallback')).toBeOnTheScreen();
       expect(screen.queryByTestId('discovery-card-image')).toBeNull();
     });
   });
 
-  describe('favourite indicator', () => {
-    it('shows a heart when the item is a favourite', async () => {
-      await renderCard({ isFavourite: true });
+  describe('favourite button (T28)', () => {
+    it('shows an outline heart button ("Add …") and a plain card label when not saved', async () => {
+      await renderCard();
+      await favouritesReady();
 
-      expect(screen.getByTestId('discovery-card-favourite', { includeHiddenElements: true })).toBeOnTheScreen();
-      expect(screen.getByRole('button')).toHaveAccessibleName(/In favourites$/);
+      expect(heartButton()).toHaveAccessibleName(`Add "${newsItem.title}" to favourites`);
+      expect(heartButton()).not.toBeSelected();
+      expect(cardButton()).not.toHaveAccessibleName(/favourites/);
     });
 
-    it('shows no heart when the item is not a favourite', async () => {
-      await renderCard({ isFavourite: false });
+    it('shows the selected heart ("Remove …") and "In favourites" in the card label when saved', async () => {
+      await renderCard();
+      await favouritesReady(newsItem);
 
-      expect(screen.queryByTestId('discovery-card-favourite', { includeHiddenElements: true })).toBeNull();
-      expect(screen.getByRole('button')).not.toHaveAccessibleName(/favourites/);
+      expect(heartButton()).toHaveAccessibleName(`Remove "${newsItem.title}" from favourites`);
+      expect(heartButton()).toBeSelected();
+      expect(heartButton()).toHaveStyle({ backgroundColor: palette.primary });
+      expect(cardButton()).toHaveAccessibleName(/In favourites$/);
     });
 
-    it('follows changes to isFavourite', async () => {
-      await renderCard({ isFavourite: false });
-      await screen.rerender(<DiscoveryCard item={newsItem} isFavourite onPress={jest.fn()} />);
+    it('toggles the favourite when the heart is pressed, without opening Details', async () => {
+      const onPress = jest.fn();
+      await renderCard({ onPress });
+      await favouritesReady();
 
-      expect(screen.getByTestId('discovery-card-favourite', { includeHiddenElements: true })).toBeOnTheScreen();
+      await fireEvent.press(heartButton());
+      expect(selectIsFavourite(newsItem.id)(store.getState())).toBe(true);
+      expect(heartButton()).toBeSelected();
+
+      await fireEvent.press(heartButton());
+      expect(selectIsFavourite(newsItem.id)(store.getState())).toBe(false);
+      expect(heartButton()).not.toBeSelected();
+      expect(onPress).not.toHaveBeenCalled();
+    });
+
+    it('follows favourite changes made elsewhere (the store), immediately', async () => {
+      await renderCard();
+      await favouritesReady();
+
+      await act(async () => {
+        store.dispatch(toggleFavourite(newsItem));
+      });
+
+      expect(heartButton()).toBeSelected();
+      expect(cardButton()).toHaveAccessibleName(/In favourites$/);
+    });
+
+    it('keeps the heart outside the card button: two separate accessible controls', async () => {
+      await renderCard();
+
+      expect(within(cardButton()).queryByTestId('discovery-card-favourite')).toBeNull();
+      expect(screen.getAllByRole('button')).toHaveLength(2);
+      expect(heartButton()).toHaveStyle({ minWidth: TouchTarget, minHeight: TouchTarget });
+    });
+
+    it('draws the unsaved heart on a dark backdrop so it is visible over any image', async () => {
+      await renderCard();
+      await favouritesReady();
+
+      expect(heartButton()).toHaveStyle({ backgroundColor: palette.overlay });
     });
   });
 
@@ -163,13 +238,14 @@ describe('DiscoveryCard', () => {
       const onPress = jest.fn();
       await renderCard({ onPress });
 
-      await fireEvent.press(screen.getByRole('button'));
+      await fireEvent.press(cardButton());
 
       expect(onPress).toHaveBeenCalledTimes(1);
     });
 
-    it('is one button with a descriptive label and hint', async () => {
-      await renderCard({ isFavourite: true });
+    it('the card is one button with a descriptive label and hint', async () => {
+      await renderCard();
+      await favouritesReady(newsItem);
 
       const card = screen.getByRole('button', {
         name: `News: What’s Happening in Space Policy December 13-19, 2026. SpacePolicyOnline.com. ${formatDate(
@@ -177,7 +253,7 @@ describe('DiscoveryCard', () => {
         )}. In favourites`,
       });
       expect(card).toHaveProp('accessibilityHint', 'Opens the details');
-      expect(screen.getAllByRole('button')).toHaveLength(1);
+      expect(card).toBe(cardButton());
     });
 
     it('labels APOD items with their source and date', () => {
@@ -185,7 +261,7 @@ describe('DiscoveryCard', () => {
     });
 
     it('keeps the image and icons out of the accessibility tree (the card label describes them)', async () => {
-      await renderCard({ isFavourite: true, item: apodVideo });
+      await renderCard({ item: apodVideo });
 
       expect(screen.getByTestId('discovery-card-image')).toHaveProp('accessible', false);
       expect(screen.queryByRole('image')).toBeNull();
@@ -194,16 +270,13 @@ describe('DiscoveryCard', () => {
     it('meets the 48 dp minimum touch target', async () => {
       await renderCard();
 
-      expect(screen.getByRole('button')).toHaveStyle({ minHeight: TouchTarget });
+      expect(cardButton()).toHaveStyle({ minHeight: TouchTarget });
     });
 
-    it('uses theme colours for the badge and the favourite heart', async () => {
-      await renderCard({ isFavourite: true });
+    it('uses theme colours for the badge', async () => {
+      await renderCard();
 
       expect(screen.getByText('News')).toHaveStyle({ color: palette.accent });
-      expect(screen.getByTestId('discovery-card-favourite', { includeHiddenElements: true })).toHaveStyle({
-        color: palette.primary,
-      });
     });
   });
 

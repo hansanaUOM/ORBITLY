@@ -107,8 +107,10 @@ describe('NewsFeed', () => {
     expect(cards()[1]).toHaveAccessibleName(new RegExp(`^News: ${SECOND_TITLE}`));
     expect(screen.getByText('Space news')).toBeOnTheScreen();
     expect(loading()).toBeNull();
-    // Favourites are a later task: no card shows the favourite heart yet.
-    expect(screen.queryByTestId('discovery-card-favourite', { includeHiddenElements: true })).toBeNull();
+    // T28: every card has its own heart button; nothing is favourited here.
+    const hearts = screen.getAllByTestId('discovery-card-favourite');
+    expect(hearts).toHaveLength(2);
+    hearts.forEach((heart) => expect(heart).not.toBeSelected());
   });
 
   it('configures the list with stable item keys and a small first render', async () => {
