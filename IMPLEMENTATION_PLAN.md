@@ -1959,7 +1959,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 5 — Offline-first (mandatory twist)
 
 ## T30 — Connectivity monitoring
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; manual verification NONE (no UI yet; checked on a device with the banner in T31)
 - **Objective:** Track online/offline status in Redux via NetInfo.
 - **Prerequisites:** T08
 - **Scope:** `npx expo install @react-native-community/netinfo`; `features/offline/connectivity-slice.ts` (`isOnline: boolean | null`); `connectivity-listener.ts` subscribing with `NetInfo.addEventListener` at app start (unsubscribe on teardown); `useIsOnline()` hook. Tests for the state-mapping function (`isConnected`/`isInternetReachable` → online/offline/unknown).
@@ -1967,6 +1967,22 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Verified with the banner in T31.
 - **Expected outcome:** Reliable connectivity signal.
+- **Outcome (T30):**
+  - **Dependency:** `@react-native-community/netinfo` **12.0.1** via `npx expo install` (the SDK 58 docs' recommended version; "Included in Expo Go"). No config plugin; `app.json` unchanged.
+  - **`src/features/offline/connectivity-slice.ts` (new):** `{ isOnline: boolean | null }`, initial `null`; `connectivityChanged(boolean | null)`; `selectIsOnline`; pure `toIsOnline({ isConnected, isInternetReachable })`: either explicit `false` → offline, both `true` → online, anything else (incl. `true`/`null` = Wi-Fi with reachability not yet known) → unknown. Added to `rootReducer` as `connectivity`.
+  - **`src/features/offline/connectivity-listener.ts` (new):** `startConnectivityListener(dispatch)` subscribes with `NetInfo.addEventListener`, dispatches only the mapped value, returns an idempotent unsubscribe. An `active` flag drops events after cleanup, because NetInfo's first event can arrive through `latest().then(handler)`, which removal doesn't cancel (verified in the installed source). No polling, timers or requests. `useConnectivityMonitoring()` wraps it in a `useEffect` keyed on the store's `dispatch` (a replaced store moves the subscription; unmount removes it).
+  - **Root layout:** `RootNavigator` calls `useConnectivityMonitoring()` once, before the restore effect; auth restore, session validation, splash and navigation are unchanged.
+  - **`src/features/offline/use-is-online.ts` (new):** `useIsOnline()` → `useAppSelector(selectIsOnline)`; no NetInfo access, no local state.
+  - **Test setup:** `test/jest-setup.ts` mocks NetInfo globally with its official Jest mock (the root layout subscribes in every router test; the mock never emits, so existing tests see `null`).
+  - **Tests (36 new; 946 total, 57 suites):**
+    - `connectivity-slice-test.ts` (20): every row of the decision table plus absent `isInternetReachable`; initial `null`; `connectivityChanged(true/false/null)` from every state; selector on the real store; other slices untouched.
+    - `connectivity-listener-test.tsx` (10): initial event, mapping of a sequence of updates, only the mapped value dispatched, unsubscribe stops updates, a late initial event after cleanup ignored, idempotent cleanup, start→stop→start leaves one subscription, only the given store receives events; the hook subscribes once across re-renders, unsubscribes on unmount, and moves to a replaced store.
+    - `use-is-online-test.tsx` (4): `null` initially, follows `connectivityChanged`, preloaded state, never subscribes to NetInfo.
+    - `src/__tests__/connectivity-monitoring-flow-test.tsx` (2, real router): one subscription at launch, `null` until reported, updates without affecting auth or route; unsubscribed when the root unmounts.
+    - `store-test.ts`: the exact slice-key list now includes `connectivity`, and its initial state is asserted.
+    - Mutation check: removing the `active` guard fails the late-event test.
+  - **Checks (actual):** `npm test -- --watchAll=false` → **946/946, 57 suites** (~54 s). The first run of the new router suite alone timed out once on a cold transform cache (92 s suite) and passed warm (11 s), as CLAUDE.md §3.11 describes. `npm run lint` → exit 0 (two `react/display-name` errors in new test wrappers fixed first). `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (3.5 MB Hermes bundle, scratch folder). `npx expo-doctor` → 20/20.
+  - **Limitations:** no UI yet; real-device behaviour is checked in T31. iOS doesn't deliver NetInfo events while the app is in the background (NetInfo README); the next foreground event updates the state.
 
 ## T31 — Offline banner
 - **Status:** NOT STARTED

@@ -40,7 +40,7 @@ Planned additions (each added in the task that first needs it, via `npx expo ins
 | `@reduxjs/toolkit` 2.16, `react-redux` 9.3 | State management + RTK Query — **installed** | T08 |
 | `expo-secure-store` ~58.0.4 | Keychain/Keystore token storage — **installed** (config plugin kept for Android backup rules) | T11 |
 | `@react-native-async-storage/async-storage` 2.2.0 (SDK 58 pin) | Non-secret local persistence (favourites, feed cache) — **installed** | T27 |
-| `@react-native-community/netinfo` | Connectivity monitoring | T30 |
+| `@react-native-community/netinfo` 12.0.1 (SDK 58 recommended, in Expo Go, no config plugin) | Connectivity monitoring — **installed** | T30 |
 
 ### 1.2 External APIs (verified 2026-12-13 — re-verify before implementing)
 
@@ -287,6 +287,12 @@ src/
 
 ### 3.9 Offline-first
 - **Connectivity**: `@react-native-community/netinfo` `addEventListener` → `connectivity` slice (`isOnline`). Treat `isConnected === false` or `isInternetReachable === false` as offline; `null` means unknown (don't show the banner).
+  - **Implemented (T30), `src/features/offline/`:**
+    - `connectivity-slice.ts`: state `{ isOnline: boolean | null }` (initial `null`), action `connectivityChanged(boolean | null)`, selector `selectIsOnline`, pure mapper `toIsOnline({ isConnected, isInternetReachable })` (either `false` → `false`; both `true` → `true`; otherwise `null`). Only the mapped value enters Redux.
+    - `connectivity-listener.ts`: `startConnectivityListener(dispatch)` → idempotent unsubscribe; `useConnectivityMonitoring()` is called **once**, in the root layout's `RootNavigator`, for the app's lifetime. Don't call it anywhere else and don't subscribe to NetInfo elsewhere.
+    - NetInfo delivers the initial state "soon after" subscribing, sometimes via a promise that **unsubscribing does not cancel** (`internal/state.ts`), so the listener ignores events after cleanup (`active` flag). Never assume online before the first event.
+    - **UI uses `useIsOnline()`** (`use-is-online.ts`) → `boolean | null`; treat only `false` as offline. T35 can watch `connectivityChanged` transitions on the listener middleware.
+  - **Tests:** `test/jest-setup.ts` mocks NetInfo globally with the package's official mock (`addEventListener` returns a no-op unsubscribe and never emits, so connectivity stays `null`). To drive events, `jest.mocked(NetInfo.addEventListener).mockImplementation(...)` with a small handler set (see `connectivity-listener-test.tsx`, `src/__tests__/connectivity-monitoring-flow-test.tsx`). To set state directly, `setupStore({ connectivity: { isOnline: false } })` or dispatch `connectivityChanged`; reset the shared `store` to `null` in router tests' `afterEach`.
 - **Feed cache**: after an RTK Query endpoint fulfils with a **valid, non-empty** normalised list, write `{ items, savedAt, version }` to AsyncStorage under a versioned key (e.g. `orbitly.feedCache.v1.news`). Writes happen **only** on success. Rejected/invalid responses never touch the cache.
 - **Hydration**: on launch, load the cache into a `feedCache` slice. Screens show live RTK Query data when available, otherwise the cached list plus a "last updated" note.
 - **Favourites**: store a full `DiscoveryItem` snapshot (not just IDs) per user, under `orbitly.favourites.v1.<userId>`, so details render offline.
@@ -379,7 +385,7 @@ src/
   - `src/store/index.ts`: `rootReducer` (`combineReducers`), `setupStore(preloadedState?)`, types `RootState` / `PreloadedState` / `AppStore` / `AppDispatch`, and the app singleton `store` (provided in `src/app/_layout.tsx`).
   - **Add each new slice to `rootReducer`.** `RootState` is derived from it automatically.
   - **Side effects go on the store's listener middleware (T27):**
-    - `setupStore` creates one `createListenerMiddleware()` per store (prepended) and registers feature listeners, e.g. `startFavouritesPersistence(listenerMiddleware.startListening as FavouritesStartListening)`. Add T30/T35 listeners the same way.
+    - `setupStore` creates one `createListenerMiddleware()` per store (prepended) and registers feature listeners, e.g. `startFavouritesPersistence(listenerMiddleware.startListening as FavouritesStartListening)`. Add T35 listeners the same way. (T30's NetInfo subscription is not a store listener: it is a native subscription owned by the root layout, see §3.9.)
     - Type them as `TypedStartListening<RootState>`; using `AppDispatch` would be circular.
     - `setupStore` dispatches a no-op `store/initialised` so listeners also see preloaded state.
 - **Hooks**

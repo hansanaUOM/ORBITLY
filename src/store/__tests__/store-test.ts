@@ -45,7 +45,9 @@ describe('store', () => {
     const store = setupStore();
     const state = store.getState();
 
-    expect(Object.keys(state)).toEqual(['api', 'auth', 'favourites']);
+    expect(Object.keys(state)).toEqual(['api', 'auth', 'favourites', 'connectivity']);
+    // T30: connectivity is unknown until NetInfo reports.
+    expect(state.connectivity).toEqual({ isOnline: null });
     // T27: no user yet, so no favourites loaded (and nothing to persist).
     expect(state.favourites).toEqual({
       userId: null,

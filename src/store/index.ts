@@ -3,14 +3,16 @@ import { combineReducers, configureStore, createListenerMiddleware } from '@redu
 import { authReducer } from '@/features/auth/auth-slice';
 import { startFavouritesPersistence, type FavouritesStartListening } from '@/features/favourites/favourites-persistence';
 import { favouritesReducer } from '@/features/favourites/favourites-slice';
+import { connectivityReducer } from '@/features/offline/connectivity-slice';
 import { baseApi } from '@/services/api/base-api';
 import { redactSensitiveActionArgs } from '@/store/devtools';
 
-// Feature slices (connectivity, feed cache) are added here in later tasks.
+// Feature slices (feed cache) are added here in later tasks.
 const rootReducer = combineReducers({
   [baseApi.reducerPath]: baseApi.reducer,
   auth: authReducer,
   favourites: favouritesReducer,
+  connectivity: connectivityReducer,
 });
 
 /** Warning threshold for RTK's development-only serializable/immutable checks. */
