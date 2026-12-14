@@ -2,7 +2,7 @@ import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
 
 import { toAppError } from '@/services/api/app-error';
 import { baseApi, fetchPreservingTimeouts, REQUEST_TIMEOUT_MS } from '@/services/api/base-api';
-import { DUMMYJSON_BASE_URL, NASA_APOD_URL, SPACEFLIGHT_NEWS_BASE_URL } from '@/services/config';
+import { DUMMYJSON_BASE_URL, NASA_APOD_BASE_URL, SPACEFLIGHT_NEWS_BASE_URL } from '@/services/config';
 import { setupStore, type AppStore } from '@/store';
 
 // Test-only endpoint (exists only in this file's module registry): fetches the given absolute URL.
@@ -130,12 +130,12 @@ describe('shared base query — absolute URLs', () => {
 
     await probe(`${DUMMYJSON_BASE_URL}/auth/me`);
     await probe(`${SPACEFLIGHT_NEWS_BASE_URL}/articles/?limit=1`);
-    await probe(`${NASA_APOD_URL}?api_key=TEST`);
+    await probe(`${NASA_APOD_BASE_URL}/261213`);
 
     expect(urls).toEqual([
       'https://dummyjson.com/auth/me',
       'https://api.spaceflightnewsapi.net/v4/articles/?limit=1',
-      'https://api.nasa.gov/planetary/apod?api_key=TEST',
+      'https://science.nasa.gov/wp-json/wp/v2/apod-basic/261213',
     ]);
   });
 });

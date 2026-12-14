@@ -48,14 +48,16 @@ Planned additions (each added in the task that first needs it, via `npx expo ins
 |---|---|---|
 | **DummyJSON** `https://dummyjson.com` | Auth | `POST /auth/login` body `{username, password, expiresInMins?}` → `{id, username, email, firstName, lastName, gender, image, accessToken, refreshToken}` (no `token` field). `GET /auth/me` with `Authorization: Bearer <accessToken>`. `POST /auth/refresh` body `{refreshToken, expiresInMins?}` → `{accessToken, refreshToken}`. `POST /users/add` is **simulated**: returns a new user (id 209) but **does not persist** — logging in as that user returns `{"message":"Invalid credentials"}` (tested). The `/users/add` response **echoes the password** — never log or store it. Demo login: `emilys` / `emilyspass`. |
 | **Spaceflight News API v4** `https://api.spaceflightnewsapi.net/v4` | News | `GET /articles/?limit=&offset=` → `{count, next, previous, results[]}`; article fields: `id, title, authors[{name, socials}], url, image_url, news_site, summary, published_at, updated_at, featured, launches[], events[]`. `GET /articles/{id}/` → single article (HTTP 200 tested). **Re-verified in T21 (2026-12-14):** the machine-readable OpenAPI schema at `/v4/schema/?format=json` (v4.39.1) matches these fields (all required except `featured`; `{id}` is an integer). Default order is newest first. Unknown or non-integer IDs → **404** `{detail}`. `limit` ≤ 0 is **silently replaced by the default 10**; large pages are slow (500 ≈ 12 s, 1000 → Cloudflare `text/plain` **504**). |
-| **NASA APOD** `https://api.nasa.gov/planetary/apod` | Astronomy pictures | Params: `api_key` (`DEMO_KEY` or personal key), `date`, `start_date`, `end_date`, `count` (≤25, not combinable with dates). Fields: `date, title, explanation, url, hdurl?, media_type (image/video/other), copyright?`. **Still HTTP 503 on 2026-12-13/14; retired (see the APOD note below the table).** The app **must not depend on APOD being available** (Key Decision D6). |
+| **NASA APOD Basic** `https://science.nasa.gov/wp-json/wp/v2/apod-basic` (T22; **no API key**) | Astronomy pictures | Docs: NASA's "APOD Feed And API User Guide" (`api.nasa.gov/assets/files/apod/APOD-APIs-and-RSS-info.pdf`). List `?page=&per_page=&date_from=YYMMDD&date_to=YYMMDD` → JSON **array**, newest first. Single `/{YYMMDD}` → one object. Fields: `date` (`YYYY-MM-DD`), `post_id, title, permalink, media_type (image/video/iframe), explanation, credit, copyright, alt, url (= permalink), hdurl, basic_html, basic_html_url`. The app **must not depend on APOD being available** (Key Decision D6). |
 | Le Système Solaire (optional) | Planet data | Out of scope unless explicitly approved later. |
 
-**APOD note (re-checked in T20, 2026-12-14):**
-- Since 2026-09-10, `api.nasa.gov/planetary/apod` only passes requests through to the new WordPress feed `https://science.nasa.gov/wp-json/wp/v2/apod-basic/`, and its home page says it is **"taken offline on December 1, 2026"**.
-- The new feed answers **200** (newest 25 entries; `…/apod-basic/YYMMDD` gives one date) and needs **no API key**.
-- **Current format:** adds `post_id, permalink, alt, credit, basic_html, basic_html_url`. `explanation`/`credit`/`copyright` are **HTML**. `hdurl` is the image (for videos, a still frame). Raw `url` equals `permalink` (a web page); the old pass-through rewrites `url = hdurl`. `media_type` is `image`, `video` or `iframe`.
-- The normalisers handle both formats (T20). **Which endpoint to call is a T22 decision** (see the T20 outcome in `IMPLEMENTATION_PLAN.md`).
+**APOD notes (verified live in T22, 2026-12-14):**
+- The old `api.nasa.gov/planetary/apod` (`api_key`, `start_date`/`end_date`, `count`) was **taken offline on 2026-12-01** (503). Don't use it, or any NASA key.
+- **Lists:** `per_page` is silently capped at 25 (30 → 25), and `per_page=0` returns 1. Without `per_page` the WordPress default is 10, so always send it. Date ranges are inclusive and can be combined with `per_page`/`page`. A reversed range or a page past the end → `200 []`. Headers `X-WP-Total` / `X-WP-TotalPages` are present.
+- **Dates:** `YYMMDD` codes read 95–99 as 1995–1999 and 00–94 as 2000–2094 (`950616`, `000101`, and the range `951230…960102` tested).
+- **Errors:** a malformed code (`2612`) or impossible date (`261299`) → **400** `rest_invalid_param`. A valid date without an entry (`950615`, a future date) → **404** `apod_basic_not_found`. A non-code path → 404 `rest_no_route`.
+- **Content:** `explanation`/`credit`/`copyright` are **HTML**. `hdurl` is the image, and for videos a `.jpg` still frame. `url` equals `permalink` (the web page). The T20 normalisers handle this; no change was needed in T22.
+- Today's APOD appears around midnight US Eastern time, so at early UTC hours the newest entry is yesterday's.
 
 ---
 
@@ -143,16 +145,15 @@ src/
 - **Persistence** → small service modules in `services/storage/` (`secure-storage.ts` for tokens, `local-storage.ts` for AsyncStorage JSON). Slices/listeners call them; components never do.
 - Base URLs live in one config module so they can later point at the Orbitly Node.js backend (§6).
 - **API configuration (T18): `src/services/config.ts`**
-  - It exports `DUMMYJSON_BASE_URL`, `SPACEFLIGHT_NEWS_BASE_URL` (`…/v4`), `NASA_APOD_URL` (the full APOD endpoint), `NASA_API_KEY`, `NASA_DEMO_KEY` and `resolveNasaApiKey`.
+  - It exports `DUMMYJSON_BASE_URL`, `SPACEFLIGHT_NEWS_BASE_URL` (`…/v4`) and `NASA_APOD_BASE_URL` (`…/wp-json/wp/v2/apod-basic`, T22). There are **no API keys**: T22 removed `NASA_API_KEY`, `NASA_DEMO_KEY`, `resolveNasaApiKey`, `EXPO_PUBLIC_NASA_API_KEY` and `.env.example`.
   - Base URLs are absolute HTTPS URLs without a trailing slash; build URLs as `${BASE}/path`.
   - **Every endpoint must import its URL from here, never hard-code a host.**
   - The module has no imports, so it can't create import cycles.
-- **Environment variables:**
+- **Environment variables:** none are used (since T22). If one is ever needed:
   - Expo only inlines `EXPO_PUBLIC_*` values referenced **statically with dot notation** (`process.env.EXPO_PUBLIC_X`). `process.env['…']` and destructuring are not inlined.
-  - `NASA_API_KEY = resolveNasaApiKey(process.env.EXPO_PUBLIC_NASA_API_KEY)`. A missing **or empty/blank** value falls back to `DEMO_KEY`. The plan's plain `??` would have kept the `""` from a copied `.env.example`.
-  - `.env.example` is committed with an empty value; real keys go in the gitignored `.env.local`.
-  - Never log the key or put it in Redux, route params, UI, snapshots or error messages.
-  - To test env-dependent config, set `process.env` and load a fresh module copy with `jest.isolateModules` + `jest.requireActual`, then restore the variable in `afterEach`. Jest reads `process.env` at runtime, so this works. Example: `src/services/__tests__/config-test.ts`.
+  - `EXPO_PUBLIC_*` values end up in the app bundle, so they are not secret. Treat an empty value from a copied template as missing.
+  - Commit a `.env.example` template with empty values; real values go in the gitignored `.env.local`.
+  - To test env-dependent config, set `process.env`, load a fresh module copy with `jest.isolateModules` + `jest.requireActual`, and restore the variable in `afterEach`.
 
 ### 3.4 Error handling
 - **Implemented (T19):**
@@ -187,7 +188,15 @@ src/
 - **News (`news-api.ts`):** `newsApi` = `baseApi.enhanceEndpoints({ addTagTypes: ['NewsArticle'] }).injectEndpoints(...)` (same instance as `baseApi`). Hooks: `useGetNewsArticlesQuery({ limit })`, `useGetNewsArticleQuery(sourceId)`.
   - `getNewsArticles({ limit })` → `DiscoveryItem[]`. `limit` is clamped to 1–`MAX_NEWS_LIMIT` (100) by `toNewsLimit`; non-finite → `DEFAULT_NEWS_LIMIT` (20).
   - `getNewsArticle(id)` takes the **news source ID** (`DiscoveryItem.sourceId`, e.g. `"41423"`, i.e. `parseDiscoveryId(routeId).sourceId`), not the app-wide `news-41423`. A malformed ID returns `INVALID_NEWS_ID_ERROR` (`CUSTOM_ERROR`, `data.code: 'invalidId'`) **without a request**. The body must be the requested article.
-- **Pattern for discovery endpoints (follow it in T22):**
+- **APOD (`apod-api.ts`, T22):** `apodApi` = `baseApi.enhanceEndpoints({ addTagTypes: ['Apod'] }).injectEndpoints(...)`. Hooks: `useGetRecentApodQuery({ days })`, `useGetApodByDateQuery(date)`.
+  - `getRecentApod({ days })` → `DiscoveryItem[]`, newest first, **at most** `days` (fewer if NASA published fewer; never padded). `days` is clamped to 1–`MAX_APOD_DAYS` (25, the server's `per_page` cap); non-finite → `DEFAULT_APOD_DAYS` (7). No multi-page fetching.
+    - Request: `?date_from=<UTC today − days>&date_to=<UTC today>&per_page=<days>`. The window has one extra day because today's APOD may not be published yet; `per_page` keeps the newest `days`. Dates come from `Date.now()` in **UTC**, not the device time zone (`recentApodWindow`, `recentApodUrl`). Tests mock `Date.now`.
+    - Entries outside the window are dropped, then sorted newest first and limited to `days`.
+  - `getApodByDate(date)` takes `YYYY-MM-DD` (`DiscoveryItem.sourceId` / `parseDiscoveryId(routeId).sourceId`). The URL is `/{YYMMDD}`. Dates that aren't real APOD dates (≥ 1995-06-16, real calendar date, ≤ 2094 so `YYMMDD` can express them) → `INVALID_APOD_DATE_ERROR` (`CUSTOM_ERROR`, `data.code: 'invalidDate'`) **without a request**. The body must be that date's entry.
+  - `toApodDateCode(date)` is the only `YYYY-MM-DD` → `YYMMDD` conversion; don't hand-roll another.
+  - Tags: `Apod:LIST` (also on failure) + `Apod:<item.id>`; single `Apod:apod-<date>` (also on failure). Use `apodApi.util` for tag operations.
+- **Shared error helpers (`src/services/api/query-errors.ts`, T22):** `toSafeQueryError(error, meta, message)` and `invalidResponseError(meta, message)` implement the rules below. Use them in new `queryFn` endpoints. `news-api.ts` still has private copies (`toNewsError`, its own `invalidResponseError`) because T22 had to leave the news endpoints unchanged; switching it over is a safe follow-up refactor, guarded by its tests.
+- **Pattern for discovery endpoints:**
   - Use a `queryFn` that calls the provided `baseQuery`, not `query` + `transformResponse`. A throw from `transformResponse` is `console.error`-ed by RTK and becomes a `SerializedError` (→ `unknown`).
   - A 2xx body that fails validation → `{ status: 'PARSING_ERROR', originalStatus, data: '', error }` so `toAppError` gives `invalid-response`.
   - HTTP errors keep their numeric status with `data: null` (bodies dropped). A non-JSON **error** body (Cloudflare 5xx is `text/plain`) makes `fetchBaseQuery` report `PARSING_ERROR`; restore its `originalStatus` so it maps to `server`, not `invalid-response`.
@@ -494,7 +503,7 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
 ## 5. Security rules
 - **Never** store auth tokens in AsyncStorage, MMKV, Redux-persisted storage, or logs.
 - **Never** store passwords anywhere (not even in SecureStore); clear password fields from state after submit; never log the `/users/add` response.
-- Never commit secrets. `.env*.local` is already gitignored. The NASA key is read from `EXPO_PUBLIC_NASA_API_KEY` (falls back to `DEMO_KEY`). **`EXPO_PUBLIC_*` values are embedded in the app bundle and are not secret** — acceptable for a free, rate-limited NASA key, and documented as such. Real secrets will move server-side with the future backend.
+- Never commit secrets. `.env*.local` is already gitignored. The app uses no API keys (T22 removed the NASA key: the APOD Basic API needs none). **`EXPO_PUBLIC_*` values are embedded in the app bundle and are not secret**, so never put real secrets there. Real secrets belong server-side with the future backend.
 - Validate and handle all external API responses (§3.7).
 - Use only HTTPS endpoints.
 
@@ -557,5 +566,6 @@ Never claim something works unless it was verified. Clearly separate checks Clau
 | D7 | JS `Tabs` (expo-router) replace template `NativeTabs` to render Feather icons. | Applied (T09) |
 | D8 | Dark, space-themed palette is the default (`#0B0D17` background); light palette with identical keys kept for a possible dark-mode-toggle bonus. `userInterfaceStyle: "dark"`; `useTheme()` always returns the dark palette. | **Approved** (applied in T04) |
 | D9 | Favourites stored per user ID and kept on logout (only the session is cleared). | Proposed |
+| D12 | NASA APOD uses the **APOD Basic API** (`science.nasa.gov/wp-json/wp/v2/apod-basic`, no key) because `api.nasa.gov/planetary/apod` was retired on 2026-12-01. All NASA key configuration (`EXPO_PUBLIC_NASA_API_KEY`, `DEMO_KEY` fallback, `.env.example`) was removed. | **Approved** by the user (T22 prompt); applied in T22 |
 | D11 | One RTK Query `baseApi` (`reducerPath: 'api'`) whose `fetchBaseQuery()` has **no `baseUrl`**; every injected endpoint uses an **absolute https URL** from the central config (T18). RTK Query keeps absolute URLs unchanged (verified in `joinUrls`). | Applied (T08) |
 | D10 | App identity. **Display name `"Orbitly"` — APPROVED and applied (T03).** Slug change `ORBITLY` → `orbitly` — **NOT approved; slug stays `ORBITLY`** pending a separate decision. Scheme stays `orbitly`. No bundle/package identifiers are set in `app.json`; don't add or change them without approval. | Partially approved (name only) |

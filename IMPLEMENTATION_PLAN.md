@@ -1159,7 +1159,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 3 — State management & API layer
 
 ## T18 — Environment configuration and NASA API key
-- **Status:** COMPLETED (2026-12-14) — automated checks pass
+- **Status:** COMPLETED (2026-12-14) — automated checks pass. **NASA key parts superseded by T22:** `NASA_APOD_URL`, `NASA_API_KEY`, `NASA_DEMO_KEY`, `resolveNasaApiKey`, `EXPO_PUBLIC_NASA_API_KEY` and `.env.example` were removed when APOD moved to the key-less APOD Basic API. The outcome below is kept as history.
 - **Objective:** Central config for API base URLs and the NASA key.
 - **Prerequisites:** T08
 - **Scope:** `src/services/config.ts` (`DUMMYJSON_BASE_URL`, `SPACEFLIGHT_NEWS_BASE_URL`, `NASA_APOD_URL`, `NASA_API_KEY = process.env.EXPO_PUBLIC_NASA_API_KEY ?? 'DEMO_KEY'`); `.env.example` with `EXPO_PUBLIC_NASA_API_KEY=`; verify Expo SDK 58 env-variable docs. Update README environment section.
@@ -1362,15 +1362,96 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **For T22 (not changed here):** `api.nasa.gov/planetary/apod` and the T22 plan's `start_date`/`end_date`/`api_key` still describe the retired API; the endpoint decision remains open. Follow §3.4b's `queryFn` / error / empty-list pattern.
   - **Next task:** T22 (NASA APOD endpoints). Its prerequisites (T19, T20) are COMPLETED; it first needs the user's APOD endpoint decision.
 
-## T22 — NASA APOD API endpoints (resilient)
-- **Status:** NOT STARTED
-- **Objective:** RTK Query `getRecentApod({ days })` (via `start_date`/`end_date`) and `getApodByDate(date)`.
-- **Prerequisites:** T19, T20
-- **Scope:** `features/discovery/api/apod-api.ts`; **first re-check whether APOD is reachable** (`curl`). If still returning 503, implement against the documented contract, ensure failures degrade gracefully, and report it. Handle `media_type: 'video'` (no image → fallback/thumbnail) and rate-limit 429.
-- **Acceptance criteria:** Failure produces a typed `AppError` without crashing; standard checks pass.
-- **Checks:** standard checks.
-- **Manual verification:** Verified in T25.
+## T22 — NASA APOD API endpoints (APOD Basic API)
+- **Status:** COMPLETED (2026-12-14) — automated checks and a live API check pass
+- **Objective:** RTK Query `getRecentApod({ days })` (APOD Basic date range + `per_page`) and `getApodByDate(date)` (`/{YYMMDD}`), on NASA's replacement **APOD Basic API** `https://science.nasa.gov/wp-json/wp/v2/apod-basic` (no API key).
+- **Prerequisites:** T19, T20 (and T21's endpoint pattern)
+- **Scope:**
+  - `features/discovery/api/apod-api.ts`, using the T20 normalisers.
+  - Migrate `services/config.ts` from the retired `api.nasa.gov/planetary/apod` to the APOD Basic base URL, and remove all NASA key configuration (`NASA_API_KEY`, `NASA_DEMO_KEY`, `resolveNasaApiKey`, `EXPO_PUBLIC_NASA_API_KEY`, `.env.example`).
+  - Strict `YYYY-MM-DD` validation and `YYMMDD` conversion; `per_page` ≤ 25; videos never use a video/page URL as an image.
+  - HTTP 404/429/5xx, non-JSON pages, network and timeout failures as typed errors.
+- **Acceptance criteria:** Failure produces a typed `AppError` without crashing; an APOD failure doesn't affect news or auth; standard checks pass.
+- **Checks:** standard checks + temporary live check.
+- **Manual verification:** Verified in T25 (APOD section on Home).
 - **Expected outcome:** APOD data layer that tolerates outages.
+- **Outcome (T22):**
+  - **Contract verified (2026-12-14):**
+    - Sources: NASA's "APOD Feed And API User Guide" PDF (linked from api.nasa.gov) and live requests.
+    - Matches the guide:
+      - list `?page=&per_page=` and `?date_from=YYMMDD&date_to=YYMMDD` → JSON array, newest first
+      - single `/{YYMMDD}` → object
+      - `per_page` capped at 25; no key
+    - **Not in the guide, found live:**
+      - `per_page=30` silently returns 25, and `per_page=0` returns 1. The default page size is 10, so `per_page` is always sent.
+      - Ranges are inclusive and can be combined with `per_page`; a reversed range → `200 []`.
+      - `YYMMDD` maps 95–99 → 19xx and 00 → 2000.
+      - Impossible date (`261299`) or malformed code → **400**; no entry (`950615`, `270101`) → **404** `apod_basic_not_found`.
+      - Video `hdurl` is a `.jpg` still frame and `url` is the page.
+  - **No T20 change needed:** the normalisers already handle the current format (inspected and confirmed live).
+  - **Implemented:**
+    - `getRecentApod({ days })`
+      - `days` is clamped to 1–25 (non-finite → 7).
+      - Request: `?date_from=<UTC today − days>&date_to=<UTC today>&per_page=<days>`. The window has one extra day because today's APOD isn't published until ~05:00 UTC.
+      - Entries outside the window are dropped; the rest are sorted newest first and limited to `days`. Fewer entries are returned as-is, never padded.
+      - `[]` → `[]`. Non-array, or a non-empty array with no usable entry → `invalid-response`.
+    - `getApodByDate(date)`
+      - Strict date validation (real date, ≥ 1995-06-16, ≤ 2094) via `toApodDateCode`; an invalid date returns `INVALID_APOD_DATE_ERROR` with no request.
+      - URL `/{YYMMDD}`. The response's date must equal the requested date.
+    - Tags: `Apod:LIST` + `Apod:<item.id>`, and `Apod:apod-<date>`, both also on failure.
+    - `src/services/api/query-errors.ts` (new): `toSafeQueryError` / `invalidResponseError` generalise T21's private helpers. HTTP errors keep their status with the body dropped; a non-JSON 4xx/5xx page keeps its status; an invalid 2xx body → `PARSING_ERROR` → `invalid-response`. `news-api.ts` was left unchanged as instructed and still has its own copies (follow-up refactor suggested).
+  - **Config:**
+    - `NASA_APOD_URL` → `NASA_APOD_BASE_URL`. Removed `NASA_DEMO_KEY`, `resolveNasaApiKey` and `NASA_API_KEY`.
+    - Deleted `.env.example`, since its only entry was the NASA key.
+    - Updated `config-test.ts` (the 7 env/key tests are gone; it now asserts that only the 3 URLs are exported) and `base-api-test.ts` (APOD host). Corrected the stale "NASA DEMO_KEY" comment in `app-error.ts`.
+  - **Tests:** `src/features/discovery/api/__tests__/apod-api-test.ts` (88):
+    - shared `baseApi`, hooks, and an APOD outage not affecting news in the same store
+    - 6 date conversions, 11 rejected dates, UTC window incl. month/year boundary
+    - exact list URL, 8 `days` clamps
+    - real image and video normalisation with no HTML left; sorting and limiting; fewer entries not padded; malformed/duplicate/out-of-range entries skipped; empty `[]`; all-unusable and out-of-range-only → invalid; 5 invalid bodies; invalid JSON and an HTML 200
+    - media: video `.mp4` hdurl, missing hdurl, iframe embed → `imageUrl: null`; image without hdurl; missing optional fields
+    - single: URL, 1990s/2000s codes, normalisation, date mismatch, 5 invalid bodies, 9 invalid dates with no request
+    - per endpoint: HTTP 404/400/429/500/503, text 504 and HTML 502, network, 15 s timeout
+    - tags: provided, on failure, LIST refetch only the list, date tag refetches both
+  - **Mutation checks** (files restored byte-identical with `cmp`). 13 mutations, all caught after one test fix:
+
+    | Breakage | Tests failed |
+    |---|---|
+    | 4-digit year in code | 18 |
+    | window without the extra day | 12 |
+    | no 2094 limit | 2 |
+    | any date accepted as the requested one | 1 |
+    | all-unusable list treated as empty | 2 |
+    | no window filter | 2 |
+    | no `days` cap on results | **0 at first** → 1 after fixing the test (its entries were outside the window, so the filter hid the cap) |
+    | oldest first | 4 |
+    | no 25 cap | 2 |
+    | list tags without item IDs | 2 |
+    | no date validation | 9 |
+    | non-JSON 5xx reported as invalid | 5 |
+    | HTTP body kept | 10 |
+  - **Live verification** (temporary Jest test with Node `https`, deleted afterwards):
+    - `?date_from=261207&date_to=261214&per_page=7` → 7 entries `apod-2026-12-13 … 2026-12-07` (incl. the 12-09 video), all images HTTPS image files
+    - `/261213` → image with the `.jpg` `hdurl`, permalink, plain-text summary and credit
+    - `/261209` → video with its `.jpg` still frame, not the page
+    - `/261231` → `{ status: 404, data: null }`
+    - `1995-06-15` → rejected locally, no request
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **627/627 (37 suites) in 3 consecutive runs** (546 + 88 new − 7 removed key tests)
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+  - **Files:**
+    - Created: `src/features/discovery/api/apod-api.ts`, `src/features/discovery/api/__tests__/apod-api-test.ts`, `src/services/api/query-errors.ts`.
+    - Modified: `src/services/config.ts`, `src/services/__tests__/config-test.ts`, `src/services/api/__tests__/base-api-test.ts`, `src/services/api/app-error.ts` (comment only), `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+    - Deleted: `.env.example`.
+    - **Dependencies:** none.
+  - **Limitations:**
+    - At most 25 entries (one request); no multi-page fetching.
+    - "Today" comes from the device clock (in UTC). A badly wrong clock shifts the window, and before 1995 or after 2094 it gives `INVALID_APOD_DATE_ERROR`.
+    - No screen uses the endpoints yet (T25).
+  - **Next task:** T23 (DiscoveryCard component). Its prerequisites (T07, T20) are COMPLETED.
 
 ---
 

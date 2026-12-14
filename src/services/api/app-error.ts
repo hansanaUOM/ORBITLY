@@ -12,7 +12,7 @@ export type AppErrorKind =
   | 'unauthorized' // HTTP 401
   | 'forbidden' // HTTP 403
   | 'not-found' // HTTP 404 / 410
-  | 'rate-limited' // HTTP 429 (e.g. NASA DEMO_KEY limits)
+  | 'rate-limited' // HTTP 429 (e.g. API rate limits)
   | 'server' // HTTP 5xx
   | 'client' // other HTTP 4xx
   | 'invalid-response' // body couldn't be parsed (PARSING_ERROR)
