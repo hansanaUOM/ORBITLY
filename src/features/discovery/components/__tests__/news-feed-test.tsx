@@ -29,6 +29,12 @@ function deferred() {
 
 let store: AppStore;
 let fetchSpy: jest.SpiedFunction<typeof fetch>;
+/** Rejects requests the test left unanswered, so RTK clears its 15 s timeout timer (no open handle). */
+let settleUnanswered: (() => void)[] = [];
+const unanswered = () =>
+  new Promise<Response>((_resolve, reject) => {
+    settleUnanswered.push(() => reject(new TypeError('Network request failed')));
+  });
 let onPressItem: jest.Mock;
 
 beforeEach(() => {
@@ -40,6 +46,8 @@ beforeEach(() => {
 afterEach(async () => {
   // The feed may still be mounted here, so the reset re-renders it: keep it inside act().
   await act(async () => {
+    settleUnanswered.forEach((settle) => settle());
+    settleUnanswered = [];
     store.dispatch(baseApi.util.resetApiState());
     await new Promise((resolve) => setTimeout(resolve, 0)); // RTK's batched notification
   });
@@ -65,7 +73,7 @@ const pullToRefresh = () => act(async () => refreshControl().props.onRefresh());
 
 describe('NewsFeed', () => {
   it('shows the loading state (and the header) while the first request is pending', async () => {
-    fetchSpy.mockReturnValue(new Promise(() => undefined));
+    fetchSpy.mockImplementation(unanswered);
 
     await renderFeed();
 

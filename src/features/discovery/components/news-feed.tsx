@@ -20,8 +20,9 @@ export type NewsFeedProps = {
   onPressItem: (item: DiscoveryItem) => void;
   /**
    * Rendered above the cards and scrolls with them (e.g. a section heading). Also shown above the
-   * loading and error states, so the screen keeps its heading (and any other section in it) while
-   * the news can't be shown.
+   * loading and error states, so the screen keeps its heading (and any other section in it, such as
+   * the APOD highlight) while the news can't be shown. Those states are part of the same scrolling
+   * list, so a tall header never pushes Retry out of reach, and the header is never remounted.
    */
   ListHeaderComponent?: ReactElement;
   testID?: string;
@@ -33,8 +34,13 @@ const Separator = () => <View style={styles.separator} />;
  * The Spaceflight News feed (T24): loads the newest articles with RTK Query and shows them as
  * `DiscoveryCard`s with loading, error (Retry), empty and pull-to-refresh states.
  *
+ * Always one FlatList, whatever the state: loading, error and empty are its `ListEmptyComponent`.
+ * Keeping one list matters: switching between different containers would remount
+ * `ListHeaderComponent`, and RTK Query refetches a failed query when it gains a new subscriber, so a
+ * news state change would silently re-request the APOD (T25 independence).
+ *
  * - No data yet: a loading state, or the error state once the request has failed.
- * - Data loaded (even an empty list): the FlatList, so pull-to-refresh always works. A refresh keeps
+ * - Data loaded (even an empty list): cards (or the empty state) with pull-to-refresh. A refresh keeps
  *   the current cards visible; if it fails, RTK Query keeps the last successful list.
  */
 export function NewsFeed({ onPressItem, ListHeaderComponent, testID = 'news-feed' }: NewsFeedProps) {
@@ -52,70 +58,68 @@ export function NewsFeed({ onPressItem, ListHeaderComponent, testID = 'news-feed
     }
   };
 
-  if (data === undefined) {
-    return (
-      <View style={styles.pending}>
-        {ListHeaderComponent}
-        {/* `isError` is false while a Retry is in flight, so the spinner replaces the error. */}
-        {isError ? (
-          <ErrorState
-            title="Couldn't load space news"
-            message={toAppError(error).message}
-            onRetry={() => void refetch()}
-            testID={`${testID}-error`}
-          />
-        ) : (
-          <LoadingState message="Loading space news…" testID={`${testID}-loading`} />
-        )}
-      </View>
-    );
-  }
-
   const renderItem: ListRenderItem<DiscoveryItem> = ({ item }) => (
     <DiscoveryCard item={item} isFavourite={false} onPress={() => onPressItem(item)} />
   );
 
+  let emptyState;
+  if (data !== undefined) {
+    emptyState = (
+      <EmptyState
+        icon="inbox"
+        title="No space news right now"
+        message="Pull down to check again."
+        testID={`${testID}-empty`}
+      />
+    );
+  } else if (isError) {
+    // `isError` is false while a Retry is in flight, so the spinner replaces the error.
+    emptyState = (
+      <ErrorState
+        title="Couldn't load space news"
+        message={toAppError(error).message}
+        onRetry={() => void refetch()}
+        testID={`${testID}-error`}
+      />
+    );
+  } else {
+    emptyState = <LoadingState message="Loading space news…" testID={`${testID}-loading`} />;
+  }
+  const items = data ?? [];
+
+  // Pull-to-refresh once there is a result (before that, Retry covers the error state).
+  const refreshControl =
+    data === undefined ? undefined : (
+      <RefreshControl
+        refreshing={isRefreshing}
+        onRefresh={() => void refresh()}
+        tintColor={theme.primary}
+        colors={[theme.primary]}
+        progressBackgroundColor={theme.surface}
+      />
+    );
+
   return (
     <FlatList
-      data={data}
+      data={items}
       keyExtractor={(item) => item.id}
       renderItem={renderItem}
       initialNumToRender={INITIAL_CARDS}
       ItemSeparatorComponent={Separator}
       ListHeaderComponent={ListHeaderComponent}
-      ListEmptyComponent={
-        <EmptyState
-          icon="inbox"
-          title="No space news right now"
-          message="Pull down to check again."
-          testID={`${testID}-empty`}
-        />
-      }
-      contentContainerStyle={[styles.content, data.length === 0 && styles.emptyContent]}
-      refreshControl={
-        <RefreshControl
-          refreshing={isRefreshing}
-          onRefresh={() => void refresh()}
-          tintColor={theme.primary}
-          colors={[theme.primary]}
-          progressBackgroundColor={theme.surface}
-        />
-      }
+      ListEmptyComponent={emptyState}
+      contentContainerStyle={[styles.content, items.length === 0 && styles.emptyContent]}
+      refreshControl={refreshControl}
       testID={testID}
     />
   );
 }
 
 const styles = StyleSheet.create({
-  /** Loading/error: header on top, the state view fills the rest (same top padding as the list). */
-  pending: {
-    flex: 1,
-    paddingTop: Spacing.three,
-  },
   content: {
     paddingVertical: Spacing.three,
   },
-  /** Lets the empty state fill the list and centre itself (it uses `flex: 1`). */
+  /** Lets the loading/error/empty state fill the list and centre itself (it uses `flex: 1`). */
   emptyContent: {
     flexGrow: 1,
   },

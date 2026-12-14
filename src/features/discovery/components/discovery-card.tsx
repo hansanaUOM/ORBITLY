@@ -1,11 +1,10 @@
-import { Image } from 'expo-image';
-import { useState } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Card } from '@/components/ui/card';
-import { Icon, type IconName } from '@/components/ui/icon';
+import { Icon } from '@/components/ui/icon';
 import { Opacity, Radius, Spacing, TouchTarget } from '@/constants/theme';
+import { DiscoveryImage, SOURCE_ICONS } from '@/features/discovery/components/discovery-image';
 import type { DiscoveryItem, DiscoverySource } from '@/features/discovery/types';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDate } from '@/utils/format-date';
@@ -15,9 +14,9 @@ const IMAGE_ASPECT_RATIO = 16 / 9;
 const TITLE_LINES = 3;
 const SUMMARY_LINES = 3;
 
-const SOURCE_BADGES: Record<DiscoverySource, { label: string; icon: IconName }> = {
-  news: { label: 'News', icon: 'file-text' },
-  apod: { label: 'APOD', icon: 'aperture' },
+const SOURCE_LABELS: Record<DiscoverySource, string> = {
+  news: 'News',
+  apod: 'APOD',
 };
 
 export type DiscoveryCardProps = {
@@ -34,7 +33,7 @@ export type DiscoveryCardProps = {
 
 /** "News" / "APOD" (+ " video") label used by the badge and the screen-reader label. */
 export function getSourceLabel(item: DiscoveryItem): string {
-  const label = SOURCE_BADGES[item.source].label;
+  const label = SOURCE_LABELS[item.source];
   return item.mediaType === 'video' ? `${label} video` : label;
 }
 
@@ -62,15 +61,11 @@ export function getDiscoveryCardLabel(item: DiscoveryItem, isFavourite: boolean)
  * Pressable summary of a discovery item (news article or APOD), used by Home and Favourites.
  * Presentational only: data, favourite state and navigation come from props.
  *
- * Image: shown from `imageUrl` with expo-image's default disk cache (so previously seen images
- * work offline); a themed placeholder is shown when there is no image or it fails to load.
+ * Image: `DiscoveryImage` (expo-image with disk cache; themed placeholder when there is no image or
+ * it fails to load; play marker for videos).
  */
 export function DiscoveryCard({ item, isFavourite, onPress, style, testID = 'discovery-card' }: DiscoveryCardProps) {
   const theme = useTheme();
-  // Remember which URL failed, so a recycled card showing another item tries its image again.
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showImage = item.imageUrl !== null && item.imageUrl !== failedUrl;
-  const badge = SOURCE_BADGES[item.source];
   const date = formatDate(item.publishedAt);
   // News: publisher + date. APOD: date only (the badge already says NASA APOD).
   const meta = [item.source === 'news' ? item.sourceName : null, date].filter(Boolean).join(' · ');
@@ -84,36 +79,12 @@ export function DiscoveryCard({ item, isFavourite, onPress, style, testID = 'dis
       testID={testID}
       style={({ pressed }) => [styles.pressable, pressed && styles.pressed, style]}>
       <Card padded={false}>
-        <View style={[styles.media, { backgroundColor: theme.surfaceElevated }]}>
-          {showImage ? (
-            <Image
-              source={{ uri: item.imageUrl ?? undefined }}
-              style={styles.image}
-              contentFit="cover"
-              // Lists recycle rows: never show the previous item's picture while this one loads.
-              recyclingKey={item.id}
-              transition={{ duration: 200, skipOnCacheHit: 'all' }}
-              // Decorative: the card's label describes the item.
-              accessible={false}
-              testID={`${testID}-image`}
-              onError={() => setFailedUrl(item.imageUrl)}
-            />
-          ) : (
-            <View style={styles.fallback} testID={`${testID}-image-fallback`}>
-              <Icon name={badge.icon} size={40} color="textMuted" />
-            </View>
-          )}
-          {item.mediaType === 'video' && (
-            <View style={[styles.videoMarker, { backgroundColor: theme.overlay }]} testID={`${testID}-video`}>
-              <Icon name="play" size={16} color="text" />
-            </View>
-          )}
-        </View>
+        <DiscoveryImage item={item} aspectRatio={IMAGE_ASPECT_RATIO} testID={testID} />
 
         <View style={styles.body}>
           <View style={styles.metaRow}>
             <View style={[styles.badge, { backgroundColor: theme.surfaceElevated }]} testID={`${testID}-source`}>
-              <Icon name={badge.icon} size={14} color="accent" />
+              <Icon name={SOURCE_ICONS[item.source]} size={14} color="accent" />
               <ThemedText type="label" themeColor="accent">
                 {getSourceLabel(item)}
               </ThemedText>
@@ -149,26 +120,6 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: Opacity.pressed,
-  },
-  media: {
-    width: '100%',
-    aspectRatio: IMAGE_ASPECT_RATIO,
-  },
-  image: {
-    width: '100%',
-    height: '100%',
-  },
-  fallback: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  videoMarker: {
-    position: 'absolute',
-    left: Spacing.two,
-    bottom: Spacing.two,
-    padding: Spacing.two,
-    borderRadius: Radius.full,
   },
   body: {
     padding: Spacing.three,

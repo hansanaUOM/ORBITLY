@@ -317,7 +317,12 @@ src/
   - The store now starts in `restoring`.
   - Component tests for screens that only appear after restoration use `setupStore({ auth: { status: 'signedOut', user: null } })`, or `signedIn` as needed.
   - Router tests that render the real root layout must mock SecureStore (it's read on launch).
-  - **Since T24, any router test that reaches the Home tab must stub `fetch` for the news feed** (`GET ${SPACEFLIGHT_NEWS_BASE_URL}/articles/?limit=20`). Answer it with `newsArticlesPage` from the discovery fixtures, or reject it offline. Otherwise Jest's Expo `fetch` runs and RTK logs an unhandled error. Tests that assert exact auth requests should ignore or skip the news URL instead of loosening their auth assertions (see `session-validation-flow-test.tsx`'s `serve()`).
+  - **Since T24/T25, any router test that reaches the Home tab must stub `fetch` for both Home requests:** the news feed (`…/articles/?limit=20`) and the APOD highlight (`${NASA_APOD_BASE_URL}?date_from=…`).
+    - Use `src/test-utils/home-fetch.ts`: `answerHomeRequests` (real fixtures), `isNewsListUrl` / `isApodListUrl`, and `apodListResponseFor(url)`, which dates the entry as the request's `date_to` so it passes the window check under fake timers.
+    - Otherwise Jest's Expo `fetch` runs and RTK logs an unhandled error.
+    - Tests that assert exact auth requests should skip these URLs instead of loosening their auth assertions (see `session-validation-flow-test.tsx`'s `serve()`).
+  - **Router tests + RTK batching (T25):** never `jest.clearAllTimers()` right after a store dispatch without flushing first. RTK's `autoBatchEnhancer` schedules the store notification on a (fake) timer; clearing it leaves the **singleton** store "notification queued" forever, so later tests' screens never update. In `afterEach`: `await act(async () => { dispatch…; await jest.runOnlyPendingTimersAsync(); })`, then `jest.clearAllTimers()`.
+  - **No never-settling `fetch` with real timers:** `fetchBaseQuery`'s 15 s timeout is a real timer, and Jest warns "did not exit". Reject unanswered requests in cleanup (see `settleUnanswered` in `news-feed-test.tsx`).
   - **Resetting the shared store while a screen is mounted:** a nested `afterEach` runs before RNTL's unmount, so wrap `store.dispatch(baseApi.util.resetApiState())` in `await act(...)` there to avoid "not wrapped in act" errors.
   - **If they launch with a saved session, they must also stub `fetch`,** because the background `/auth/me` check (T17) runs after the restore. Otherwise the test calls the real DummyJSON. Stub it offline (`mockRejectedValue(new TypeError('Network request failed'))`) or answer by URL. Example: `src/__tests__/session-validation-flow-test.tsx`.
   - To simulate a fresh launch on the shared `store`, dispatch `restoreSession.pending('test-launch', undefined)`.
@@ -481,10 +486,16 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - Test IDs: `<testID>`, `-image`, `-image-fallback`, `-source`, `-video`, `-favourite` (an icon, so query it with `{ includeHiddenElements: true }`).
   - **Testing gotcha:** a `View` containing an `Icon` has the icon's glyph character in its text content, so `toHaveTextContent('News')` fails on the badge. Use `within(badge).getByText('News')`.
 - **`NewsFeed`** (T24, `src/features/discovery/components/news-feed.tsx`): `{ onPressItem(item), ListHeaderComponent?, testID? }`.
+  - **Always one `FlatList` (T25):** loading, error and empty are its `ListEmptyComponent`. Never render the header in a different container per state: the header would remount, and RTK Query refetches a *failed* query when it gains a new subscriber, so any query in the header (APOD) would be re-requested on news state changes.
   - It owns the news query and its loading, error (Retry), empty and pull-to-refresh states. The route only passes navigation: `router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`.
   - `ListHeaderComponent` is shown above the list **and** above the loading and error states. Put Home's other sections there (T25: greeting, APOD) so they don't depend on the news request.
   - It uses RTK's state directly: `data === undefined` → loading/error; otherwise the list. Never `isFetching` alone, which would blank the cards on every refresh.
   - **Testing pull-to-refresh:** the `RefreshControl` is the FlatList's `refreshControl` element, so RNTL's `fireEvent(list, 'refresh')` can't reach it. Call `act(async () => list.props.refreshControl.props.onRefresh())`, the handler the native control calls, and assert `refreshControl.props.refreshing`.
+- **Home sections (T25):**
+  - `Greeting` (`features/profile/components/greeting.tsx`, `getGreeting(user)` → "Hello, <first name>" or "Hello").
+  - `ApodHighlight` (`features/discovery/components/apod-highlight.tsx`): its own `useGetRecentApodQuery({ days: 3 })`, the newest entry as a featured card, and compact loading / error (Retry) / empty (Check again) cards. Both go in `NewsFeed`'s header.
+  - `DiscoveryImage` (`discovery-image.tsx`) is the shared picture block (expo-image, placeholder, video marker) used by `DiscoveryCard` and the APOD highlight; reuse it for images on Details (T26).
+  - Full-area `LoadingState`/`ErrorState` use `flex: 1`, so inside a section of a scrolling screen use compact cards instead.
 - **State views** (T07, `state-views.tsx`). Use these for every loading, error and empty UI, and keep them presentational:
   - `LoadingState({ message? })`
   - `ErrorState({ message, onRetry, title?, retryLabel? })`

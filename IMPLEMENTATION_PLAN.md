@@ -1595,7 +1595,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Next task:** T25 (Home: APOD section and greeting). Its prerequisites (T22, T24) are COMPLETED, once the user's manual T24 check passes.
 
 ## T25 — Home screen: APOD section and user greeting
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; **manual Expo Go check pending (user)**
 - **Objective:** Featured "Astronomy Picture of the Day" section at the top of Home + header greeting with the user's first name.
 - **Prerequisites:** T16, T22, T24
 - **Scope:** `features/discovery/components/apod-highlight.tsx` (own loading/error/retry, independent of news); greeting "Hello, Emily"; APOD tap → `/discovery/apod-<date>`.
@@ -1603,6 +1603,80 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** See greeting and APOD (or graceful APOD error if NASA is down).
 - **Expected outcome:** Richer Home; name-in-header requirement met.
+- **Outcome (T25):**
+  - **Home layout** (`src/app/(app)/(tabs)/index.tsx`). Everything above the news cards is `NewsFeed`'s `ListHeaderComponent`, so the screen scrolls as one:
+    1. `Greeting`
+    2. `ApodHighlight`
+    3. the "Space news" heading
+    - Both news and APOD presses go through `router.push({ pathname: '/discovery/[id]', params: { id: item.id } })` (`apod-YYYY-MM-DD` / `news-<id>`). The destination is still the T09 placeholder; Details is T26.
+  - **Greeting** (`src/features/profile/components/greeting.tsx`):
+    - `getGreeting(user)` → `Hello, <firstName trimmed>`, or just `Hello` when the name is missing, blank, non-string or there's no user.
+    - Reads `selectCurrentUser` (restored offline from SecureStore), with no request. Shows only the first name, plus the tagline.
+  - **`ApodHighlight`** (`src/features/discovery/components/apod-highlight.tsx`):
+    - Its own `useGetRecentApodQuery({ days: APOD_HIGHLIGHT_DAYS /* 3 */ })`; shows `data[0]` (newest). A few days, so a skipped day or today's unpublished APOD still leaves a picture.
+    - **Featured card:** one `button` labelled "Astronomy Picture of the Day[, video]: <title>. <date>", hint "Opens the details". It shows:
+      - a 4:3 `DiscoveryImage` (placeholder for no image or a load error; play marker for videos, whose image is the still frame)
+      - a meta line "date · Video" in `accent`
+      - the title (3 lines), the summary (4 lines) and "Credit: …" (1 line)
+    - **Compact states** (cards, so Home never blanks):
+      - loading (spinner + text, `progressbar`)
+      - error ("Couldn't load the picture of the day" + `toAppError` message + **Retry** → this query's `refetch` only; `alert` role)
+      - empty `[]` ("No picture of the day yet" + **Check again**; not an error)
+  - **`DiscoveryImage`** (`src/features/discovery/components/discovery-image.tsx`, new): the image, placeholder and video-marker block **extracted from `DiscoveryCard`** (same test IDs and behaviour; the 24 DiscoveryCard tests pass unchanged), now shared with the featured APOD. `SOURCE_ICONS` moved there too.
+  - **Bug found and fixed during the task (T24 `NewsFeed` structure):**
+    - T24 rendered loading/error in a different container from the `FlatList`, so `ListHeaderComponent` **remounted** whenever the news state changed. With APOD in the header, RTK Query re-requested the failed APOD query when it gained the new subscriber, so a news event triggered an APOD request (seen in a test: 2 APOD requests before Retry).
+    - **Fix:** `NewsFeed` always renders one `FlatList`; loading, error and empty are its `ListEmptyComponent`, and the `RefreshControl` only appears once there's a result. As a side benefit, the news error/Retry scrolls with a tall header.
+    - Regression guard: forcing a remount (a state-dependent `key`) fails the "APOD Retry refetches only APOD" test.
+  - **Test-harness bug found and fixed:**
+    - In router tests, clearing fake timers after a store dispatch deleted RTK's batched store notification. The singleton store's `autoBatchEnhancer` then stayed "notification queued", and the **next** test's screen stopped updating (the store said `rejected`, the screen kept "Loading").
+    - `home-feed-flow-test.tsx`'s `afterEach` now runs `jest.runOnlyPendingTimersAsync()` inside `act` before `clearAllTimers()`.
+  - **Also fixed:** `news-feed-test.tsx` (T24) left a never-settling request whose real 15 s timeout timer kept Jest alive ("did not exit one second after…"). Unanswered requests are now rejected in cleanup; the same pattern is used in the APOD test.
+  - **Existing tests updated:** `session-validation-flow-test.tsx`'s `serve()` also answers the APOD URL offline without recording it (DummyJSON assertions unchanged). `home-feed-flow-test.tsx` was extended from 2 to 11 tests.
+  - **New shared test helper:** `src/test-utils/home-fetch.ts`
+    - `answerHomeRequests`, `isNewsListUrl`, `isApodListUrl`, `apodListResponseFor`, `apodDateFromUrl`, `jsonResponse`.
+    - APOD entries are dated as the request's `date_to`, so they pass the window check whatever the (fake) clock says.
+  - **New tests:**
+    - `apod-highlight-test.tsx` (14):
+      - loading; request URL (APOD Basic, `per_page=3`, no key); image entry (label, title, date, 4-line summary, credit, image URL); newest of several
+      - video (label, "· Video", marker, still frame); placeholder for no image and after a load error; press → `apod-<date>`
+      - 503 friendly error with no body; offline; unusable response; Retry spinner → featured; empty → notice → Check again
+      - label without a date
+    - `greeting-test.tsx` (9): the `getGreeting` table (name, trimming, blank, undefined, null, no user); heading shows only the first name; fallback without "undefined".
+    - `home-feed-flow-test.tsx` (11, real routes):
+      - header order (greeting → APOD → news); blank first name; news shown while APOD is pending
+      - news → `/discovery/news-41423`; APOD → `/discovery/apod-<date>` (ID only)
+      - APOD fails → news shown; news fails → APOD shown
+      - APOD Retry → only APOD refetched (`[1,1]→[1,2]`); news Retry → only news (`[2,1]`); pull-to-refresh → only news
+      - all offline → both errors and both Retry buttons
+  - **Mutation checks** (files restored byte-identical). 10 of 10 caught:
+
+    | Breakage | Tests failed |
+    |---|---|
+    | header remount (the bug above) | 1 |
+    | APOD Retry / Check again does nothing | 3 |
+    | oldest APOD featured | 1 |
+    | empty response not handled | 1 |
+    | APOD press ignored | 2 |
+    | video not indicated | 1 |
+    | error not an alert | 4 |
+    | APOD section missing | 9 |
+    | `sourceId` instead of the discovery ID | 2 |
+    | no name fallback | 8 |
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false` → **699/699 (42 suites) in 3 consecutive runs, 0 console errors or warnings, 0 open-handle warnings**
+    - `npm run lint` → exit 0
+    - `npx tsc --noEmit` → exit 0
+    - `npx expo export --platform android` → exit 0 (3.3 MB, to a temp directory, then removed)
+    - `npx expo-doctor` → 20/20
+  - **Files:**
+    - Created: `apod-highlight.tsx`, `discovery-image.tsx`, `greeting.tsx`, `src/test-utils/home-fetch.ts`, `apod-highlight-test.tsx`, `greeting-test.tsx`.
+    - Modified: `src/app/(app)/(tabs)/index.tsx`, `discovery-card.tsx` (uses `DiscoveryImage`), `news-feed.tsx` (one FlatList), `news-feed-test.tsx` (no open handle), `home-feed-flow-test.tsx`, `session-validation-flow-test.tsx`, `CLAUDE.md`, `README.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`.
+    - **Dependencies:** none. The T21/T22 endpoints are unchanged.
+  - **Limitations:**
+    - Pull-to-refresh refreshes only the news, as specified; APOD refreshes via its Retry / Check again, or on its next mount.
+    - No offline cache yet (T35). The HTTP-cache effect from the T24 investigation also applies to APOD (`Cache-Control: max-age=60`).
+    - Real layout, image loading and scrolling must be checked on a device.
+  - **Next task:** T26 (Details screen). Its prerequisites (T21, T22, T23) are COMPLETED, once the user's manual T25 check passes.
 
 ## T26 — Details screen
 - **Status:** NOT STARTED
