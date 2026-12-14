@@ -52,7 +52,8 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Favourites tab: every saved news and APOD item, newest saved first, from local storage only (no network); the heart removes an item at once; tapping a card opens Details; "No favourites yet" with an Explore button to Home; a loading state while favourites load | Implemented |
 | Connectivity monitoring: one NetInfo subscription at app start, mapped to online / offline / unknown in Redux (`useIsOnline()`) | Implemented |
 | Offline banner: "You're offline — showing saved content" above every signed-in screen (Home, Favourites, Profile, Details) while the device is offline; hidden when online or still unknown | Implemented |
-| Cached feed, offline Details, auto-refresh on reconnect | Planned |
+| Feed cache: the last successful news and APOD lists saved to the device (write-on-success only; not shown yet) | Implemented |
+| Cached feed on Home, offline Details, auto-refresh on reconnect | Planned |
 | Profile tab: name, username, email, avatar with fallback icon | Implemented |
 | Space-themed design tokens (colours, spacing, radii, typography), dark by default | Implemented |
 | Feather icons via a shared `Icon` component | Implemented |
@@ -290,8 +291,16 @@ All styling comes from `src/constants/theme.ts`:
 |---|---|---|---|
 | Access/refresh tokens, minimal profile | `expo-secure-store` | Encrypted Keychain/Keystore, as the assignment requires | Storage service implemented (T11); used by login from T13 |
 | Favourites (per user) | AsyncStorage (`orbitly.favourites.v1.<userId>`) | Non-sensitive; must survive restarts and work offline | Implemented (T27): full item snapshots, validated on load, kept on logout |
-| Last successful feed | AsyncStorage | Offline browsing | Planned |
+| Last successful feed (news, APOD) | AsyncStorage (`orbitly.feedCache.v1.news`, `orbitly.feedCache.v1.apod`) | Offline browsing | Implemented (T32): saved on success only; shown offline from T33 |
 | Images | `expo-image` disk cache | Previously viewed images available offline | Used by the Profile avatar (T16); feed images planned |
+
+**Feed cache (T32).** After the news list or the recent-APOD list loads successfully, a listener saves it to AsyncStorage as `{ version, source, savedAt, items }`, with full item snapshots. News and APOD are stored and updated separately. The cache is only ever replaced by a newer, successful, valid and non-empty list:
+
+- A failed request, an empty list, or a list with any invalid item never writes or clears anything.
+- A slow, older request that finishes after a newer one is ignored.
+- Writes happen one at a time, and the in-memory copy in Redux is updated only after a write succeeds.
+
+On load, the whole record is validated (version, source, timestamp and every item); anything else is treated as invalid. Showing the cache when offline comes in T33.
 
 **Favourites persistence (T27).** Each user's favourites are saved under their own key as full item snapshots (so they can be shown offline), newest first.
 - They load automatically after sign-in or when the app restores a saved session, and they stay on the device after logout.

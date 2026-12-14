@@ -2008,7 +2008,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Limitations:** the banner is only a connectivity indicator; Home's news/APOD error states still show offline until the cached feed (T32/T33). Safe-area spacing and real NetInfo timing can only be checked on a device.
 
 ## T32 — Feed cache persistence (write-on-success only)
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; manual verification NONE (nothing visible until T33)
 - **Objective:** Save the last successful, valid news and APOD lists to AsyncStorage.
 - **Prerequisites:** T21, T22, T27 (AsyncStorage wrapper)
 - **Scope:** `features/offline/feed-cache.ts` (`saveFeedCache(source, items)`, `loadFeedCache(source)` with versioned key and shape validation); listener middleware on `matchFulfilled` of list endpoints → save only if `items.length > 0`; `feedCache` slice (`items`, `savedAt`). Tests: fulfilled valid → saved; rejected → not saved; empty → not saved; corrupt stored JSON → null.
@@ -2016,6 +2016,36 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Not directly visible — verified in T33.
 - **Expected outcome:** Offline requirements 2 and 8 met.
+- **Outcome (T32):**
+  - **`src/features/offline/feed-cache.ts` (new):**
+    - Keys `orbitly.feedCache.v1.news` / `.apod` (the naming CLAUDE.md §3.9 already used).
+    - Record `{ version: 1, source, savedAt, items }` with full `DiscoveryItem` snapshots.
+    - `saveFeedCache(source, items, now?)` → `saved` / `rejected` (empty, non-array, any invalid item, wrong source or duplicate ID; storage untouched) / `error`.
+    - `loadFeedCache(source)` → `found` / `missing` / `invalid` / `error`, through T27's `readJson`/`writeJson`.
+    - Item validation reuses `parseStoredDiscoveryItem` from `favourites-storage.ts` (not duplicated; T27 code unchanged).
+  - **`src/features/offline/feed-cache-slice.ts` (new):** `{ news, apod }` entries `{ items, savedAt } | null`; `feedCacheSaved` is ignored for invalid payloads (unknown source, bad timestamp, empty list, items of the other source) or anything older than the current entry. Selectors: `selectFeedCacheEntry`, `selectFeedCacheItems`, `selectFeedCacheSavedAt`. Registered as `feedCache` in `rootReducer`. No hydration and no consumer yet.
+  - **`src/features/offline/feed-cache-persistence.ts` (new, on each store's listener middleware):**
+    - Matches only `getNewsArticles.matchFulfilled` and `getRecentApod.matchFulfilled`. Rejected requests and detail endpoints are never matched.
+    - Invalid or empty payloads are dropped before anything else.
+    - Per source: results from requests that started before the newest accepted one (`meta.startedTimeStamp`) are ignored. Writes run in a serial queue, and superseded queued writes are skipped.
+    - `feedCacheSaved` is dispatched only after `saveFeedCache` returned `saved`, so Redux mirrors storage. A failed write changes nothing, and the next success retries.
+  - `src/store/index.ts` registers the reducer and the listener. `store-test.ts` asserts the new `feedCache` key and its initial state.
+  - **Tests (71 new; 1030 total, 62 suites):**
+    - `feed-cache-test.ts` (38): keys; save of news and APOD (full snapshots, version, source, `savedAt`, default time); replacement on success; unknown fields stripped; 9 rejected inputs (empty, non-list, null, raw DTOs, blank title, bad ID, non-HTTPS image, other source, duplicates) leave the stored cache untouched; unknown source; write failure → `error`, previous record kept; independent loads; timestamp round trip; missing; corrupt JSON; 14 invalid records (version, source, timestamps, list shape, empty list, invalid or mismatched items, bare array, string); read failure → `error`; a corrupt record of one source doesn't affect the other.
+    - `feed-cache-slice-test.ts` (14): initial state; news/APOD independence both ways; newer replaces; older ignored; 6 invalid payloads ignored; selectors (stable empty array, real store).
+    - `feed-cache-persistence-test.ts` (19, real store + real endpoints, mocked `fetch`):
+      - saving: news saved and mirrored in Redux; APOD saved; normalised items stored, never DTOs;
+      - failures: network error / HTTP 500 / unusable body neither write nor clear; APOD failure keeps the APOD cache; **success → failure → empty → success** keeps the first list until the last; empty APOD keeps the cache; invalid data written into the query cache is never saved, valid data is;
+      - scope: detail endpoints never write; news/APOD independent;
+      - ordering: **an older request finishing late can't overwrite a newer list**; an older valid list still saves when the newer request was empty; back-to-back successes end with the newest in storage and Redux;
+      - storage: a failed write leaves Redux and storage unchanged; per-store isolation; a previous session's stored cache is replaced only by a new success.
+    - Mutation checks: removing the stale-request check, and dispatching on a failed write, each fail a test.
+  - **Checks (actual):** `npm test -- --watchAll=false` → **1030/1030, 62 suites** (first full run; no timeouts, no console output). `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (scratch folder). `npx expo-doctor` → 20/20.
+  - **No dependencies added.** API endpoints, normalisers, Home, favourites and auth unchanged.
+  - **Limitations:**
+    - Requests that start in the same millisecond count as equally new, so the later-arriving one wins.
+    - Invalid stored records are left in place until the next successful save overwrites them.
+    - The cache is not loaded at launch or shown yet (T33).
 
 ## T33 — Show cached feed on Home when offline / on failure
 - **Status:** NOT STARTED

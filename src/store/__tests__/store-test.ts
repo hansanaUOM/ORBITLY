@@ -45,7 +45,9 @@ describe('store', () => {
     const store = setupStore();
     const state = store.getState();
 
-    expect(Object.keys(state)).toEqual(['api', 'auth', 'favourites', 'connectivity']);
+    expect(Object.keys(state)).toEqual(['api', 'auth', 'favourites', 'connectivity', 'feedCache']);
+    // T32: no feed cache in memory until a list is saved (launch hydration is T33).
+    expect(state.feedCache).toEqual({ news: null, apod: null });
     // T30: connectivity is unknown until NetInfo reports.
     expect(state.connectivity).toEqual({ isOnline: null });
     // T27: no user yet, so no favourites loaded (and nothing to persist).
