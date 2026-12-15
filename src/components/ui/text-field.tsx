@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  AccessibilityInfo,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -55,6 +57,14 @@ export function TextField({
   const [isTextHidden, setIsTextHidden] = useState(true);
 
   const hasError = Boolean(error);
+
+  // Android reads a new error through the error text's live region; iOS has no live regions, so
+  // announce it once per new message. Queued, so several field errors from one submit are all read.
+  useEffect(() => {
+    if (Platform.OS === 'ios' && error) {
+      AccessibilityInfo.announceForAccessibilityWithOptions(`${label}: ${error}`, { queue: true });
+    }
+  }, [error, label]);
   // Outline contrast vs. the screen background (dark): textMuted 6.70:1, primary 5.94:1,
   // danger 7.00:1 — all above the 3:1 minimum. The `border` token (1.63:1) is not used here.
   const outlineColor = hasError ? theme.danger : isFocused ? theme.primary : theme.textMuted;

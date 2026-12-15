@@ -424,6 +424,7 @@ src/
 - **Coverage (T37):** `npm test -- --coverage`. `collectCoverageFrom` in `package.json` covers all of `src/` except `__tests__/`, `__fixtures__/`, `src/test-utils/` and `.d.ts`, so files no test imports show as 0%. `/coverage` is gitignored. There is deliberately **no threshold**: add tests for behaviours, not lines.
   - **README "Testing" lists every suite, grouped by area.** A task that adds a test file adds it there.
   - **Platform-specific behaviour:** jest-expo runs as iOS. To test the Android branch, use `const p = jest.replaceProperty(Platform, 'OS', 'android')` and `p.restore()` in `finally` (example: `offline-banner-test.tsx`).
+  - **`AccessibilityInfo` is already mocked (T39).** React Native's Jest setup makes its methods `jest.fn()`s, and `jest.spyOn` returns that same mock, still holding calls from earlier tests in the file. Call `spy.mockClear()` right after `spyOn` (see `text-field-test.tsx`).
 - **SecureStore in tests:** use the shared `src/test-utils/secure-store-mock.ts` with `jest.mock('expo-secure-store', () => jest.requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock').createSecureStoreMock())` and `resetSecureStoreMock` in `beforeEach`. Any test that exercises login needs it.
 - **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
 - **Test files must be inside a `__tests__/` folder,** where Jest treats **every** `.ts(x)`/`.js` file as a test suite. A `*-test.tsx` elsewhere is silently ignored (found in T09). A non-test helper inside `__tests__/` fails with "must contain at least one test" (found in T20; the earlier note that only `*-test` files are collected was wrong).
@@ -542,13 +543,14 @@ src/
 - **`Spacing`** (`half 2, one 4, two 8, three 16, four 24, five 32, six 64`), **`Radius`** (`sm 8` badges/chips, `md 12` buttons, inputs and cards, `lg 20` large cards/sheets, `full 9999` pills & circles, e.g. IconButton), **`Opacity`** (`pressed 0.85`, `disabled 0.4`), **`BorderWidth`** (`default 1`, `focused 2`), **`Typography`** (`display, title, heading, body, caption, label`; spread into styles), **`TouchTarget = 48`**, **`MaxContentWidth = 800`**, **`Fonts`** (system families).
 - **`ThemedText`:** props `type: TypographyVariant` (default `body`) and `themeColor: ThemeColor` (default `text`).
 - **`ThemedView`:** prop `type: 'background' | 'surface' | 'surfaceElevated' | 'overlay'` (default `background`).
-- **Adding a colour:** add it to **both** palettes with a contrast check (≥ 4.5:1 for text, ≥ 3:1 for large text/UI boundaries). The `Palette` type enforces key parity at compile time.
+- **Adding a colour:** add it to **both** palettes with a contrast check (≥ 4.5:1 for text, ≥ 3:1 for large text/UI boundaries). The `Palette` type enforces key parity at compile time. `src/constants/__tests__/theme-contrast-test.ts` (T39) checks every text colour on every surface (≥ 4.5:1) in both palettes, so a failing colour change is caught there.
 
 ### 3.14 Shared UI components (T06–T07) — `src/components/ui/`
 Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loading/error UI in screens.
 - **`Button`**
   - `{ label, onPress, variant?: 'primary'|'secondary'|'ghost', disabled?, loading?, accessibilityHint?, style?, testID? }`
   - `loading` shows a spinner (`${testID}-spinner`) and blocks presses; use it while a request is pending.
+  - The label wraps and is **never truncated** (T39: no `numberOfLines`), so it stays readable at large system font sizes on narrow phones.
   - `style` is for layout only.
 - **`IconButton`**
   - `{ icon: IconName, accessibilityLabel (required), onPress, color?: ThemeColor, size?, disabled?, selected?, accessibilityHint?, style?, testID? }`
@@ -557,7 +559,7 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
 - **`TextField`**
   - `{ label, error?, secure?, containerStyle?, ...TextInputProps }`
   - Controlled via `value`/`onChangeText`, or uncontrolled via `defaultValue`.
-  - `error` gives a red outline and error text, which is read by screen readers via `accessibilityHint`.
+  - `error` gives a red outline and error text, which is read by screen readers via `accessibilityHint`. A new error is also announced: on Android through the error text's polite live region, on iOS (T39) with `announceForAccessibilityWithOptions('<label>: <error>', { queue: true })`, once per new message. Don't add a second announcement for field errors in forms.
   - `secure` gives a password field with a "Show/Hide {label}" toggle.
   - Pass `autoComplete`, `textContentType`, `keyboardType` and `autoCapitalize` through for auth forms.
 - **Accessibility pattern:**

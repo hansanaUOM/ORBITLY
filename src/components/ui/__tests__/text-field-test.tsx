@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { useState } from 'react';
 
 import { TextField } from '@/components/ui/text-field';
@@ -101,5 +102,50 @@ describe('TextField', () => {
     expect(input).toHaveProp('editable', false);
     expect(input).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Show Username' })).toBeDisabled();
+  });
+
+  describe('error announcements', () => {
+    let announce: jest.SpiedFunction<typeof AccessibilityInfo.announceForAccessibilityWithOptions>;
+
+    beforeEach(() => {
+      announce = jest
+        .spyOn(AccessibilityInfo, 'announceForAccessibilityWithOptions')
+        .mockImplementation(() => undefined);
+      // React Native's Jest setup already mocks AccessibilityInfo with jest.fn(), and spyOn returns
+      // that same mock, so it still holds calls made by the error fields of earlier tests.
+      announce.mockClear();
+    });
+
+    afterEach(() => {
+      announce.mockRestore();
+    });
+
+    it('on iOS (no live regions) announces each new error once, with the field name, queued behind others', async () => {
+      await render(<TextField label="Username" />);
+      expect(announce).not.toHaveBeenCalled();
+
+      await screen.rerender(<TextField label="Username" error="Username is required" />);
+      expect(announce).toHaveBeenCalledTimes(1);
+      expect(announce).toHaveBeenCalledWith('Username: Username is required', { queue: true });
+
+      await screen.rerender(<TextField label="Username" error="Username is required" />); // unchanged
+      expect(announce).toHaveBeenCalledTimes(1);
+
+      await screen.rerender(<TextField label="Username" error="Username must be at least 3 characters" />);
+      expect(announce).toHaveBeenCalledTimes(2);
+      expect(announce).toHaveBeenLastCalledWith('Username: Username must be at least 3 characters', { queue: true });
+    });
+
+    it('on Android leaves it to the live region on the error text (no double announcement)', async () => {
+      const platform = jest.replaceProperty(Platform, 'OS', 'android');
+      try {
+        await render(<TextField label="Password" error="Password is required" />);
+
+        expect(screen.getByText('Password is required')).toHaveProp('accessibilityLiveRegion', 'polite');
+        expect(announce).not.toHaveBeenCalled();
+      } finally {
+        platform.restore();
+      }
+    });
   });
 });

@@ -2385,7 +2385,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **No dependencies added.**
 
 ## T39 — Accessibility, touch-target and responsiveness audit
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15) — audited by source inspection and automated tests; no emulator or device (the user can't run emulators), see "Not verified on a device"
 - **Objective:** Verify ≥44pt/48dp targets, labels, contrast, small phones and tablets.
 - **Prerequisites:** T36
 - **Scope:** Audit all pressables; fix issues; check layouts at small width and tablet width (`MaxContentWidth`, grid columns on wide screens if cheap).
@@ -2393,6 +2393,55 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Try a small emulator and a tablet emulator; enable TalkBack/VoiceOver briefly on Login and Home.
 - **Expected outcome:** Styling requirements satisfied.
+- **Outcome:**
+  - **Audit scope.**
+    - Screens: Login, Register, Home (greeting, APOD, news cards), Details, Favourites, Profile, the session-restore error, the offline banner, and the refresh-failed / last-updated notices.
+    - Components: `Button`, `IconButton`, `TextField`, `Card`, state views, `DiscoveryCard`, `FavouriteButton`, `DiscoveryImage`, form banners, the tab bar and the Details header.
+    - Method: every `Pressable`/`onPress`, every fixed size, `numberOfLines` and `hitSlop`, every horizontal row, and the palette contrast were checked in the source.
+  - **Touch targets: no defects.**
+    - `Button`, `IconButton` (favourite heart, password toggle) and `TextField` enforce `minHeight`/`minWidth` = `TouchTarget` (48), covered by existing tests.
+    - Cards, the APOD card and the compact notices have `minHeight` 48. Tab items have `minHeight` 48 (about ⅓ of the screen width).
+    - The card heart is a sibling of the card button (no nested or overlapping pressables). No `hitSlop` is needed anywhere.
+  - **Accessibility: one defect fixed.**
+    - **Fixed:** form field errors weren't announced on iOS. `TextField` only had `accessibilityLiveRegion`, which is Android-only, so a VoiceOver user who submitted an invalid form heard nothing. It now calls `announceForAccessibilityWithOptions('<label>: <error>', { queue: true })` on iOS, once per new message; queued, so several errors are all read. Android is unchanged (no double speech).
+    - **No change needed:**
+      - roles, names and states: cards (label with source, title and "In favourites"), toggles (`selected`), disabled/busy;
+      - decorative icons and pictures hidden; headers on section titles and the Details title;
+      - loading as a busy `progressbar`; errors, the offline banner and refresh failures as polite alerts;
+      - the iOS banner announcement (T37 tests); the profile avatar as a labelled image;
+      - the tab bar (expo-router tabs provide the `tab` role and selected state); the Details back button (platform label).
+    - **Contrast:** verified by computation. Every text colour on every surface is ≥ 4.5:1 in both palettes; the lowest is 4.57 in dark. It is now guarded by a test.
+  - **Responsiveness: one defect fixed.**
+    - **Fixed:** `Button` labels were limited to one line, so at large system font sizes on narrow phones longer labels (e.g. "Explore discoveries" inside the empty state's padding, about 240 dp of width at 320 dp) would be truncated. Labels now wrap. The button grows taller, and the loading spinner still overlays the label.
+    - **No change needed:**
+      - no fixed widths: images use `width: '100%'` plus `aspectRatio`, and the avatar is 96 dp;
+      - every text-bearing row lets the text shrink (`flex: 1` / `flexShrink: 1`);
+      - long titles wrap on Details (no limit), and cards cap them at 3 lines with the full text in their accessibility label;
+      - `Screen` caps content at `MaxContentWidth` (800) and centres it, which also applies to the `FlatList` screens.
+    - Grid columns on tablets were not added. A single column of cards at most 800 dp wide is readable, and a grid would change Home's single-`FlatList` structure (T25). It is optional per the plan.
+  - **Tests (+54; 73 suites, 1238 tests):**
+    - `text-field-test.tsx`:
+      - on iOS, a new error is announced once with the field name and queued, not re-announced while unchanged, and announced again when it changes;
+      - on Android, only the live region is used.
+    - `button-test.tsx`: a long label has no `numberOfLines` or `ellipsizeMode`.
+    - `src/constants/__tests__/theme-contrast-test.ts` (new): a reference check of the WCAG formula, plus every text colour × surface × palette and `onPrimary` on `primary`.
+  - **Test gotcha found:** `jest.spyOn(AccessibilityInfo, …)` returns React Native's existing Jest mock, with calls left over from earlier tests, so the spy needs `mockClear()` (recorded in CLAUDE.md §3.11).
+  - **Docs:**
+    - README: a new "Accessibility and responsiveness" section, plus the Testing suite list.
+    - CLAUDE.md: the `TextField` iOS announcement, the rule that `Button` labels never truncate, the contrast test, and the `AccessibilityInfo` spy note.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → 73/73 suites, 1238/1238 tests.
+    - `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (to a scratch folder). `npx expo-doctor` → 20/20. `git diff --check` → clean.
+  - **Not verified on a device** (no emulator by the user's decision; Jest can't render real layouts or speech):
+    - actual rendering at about 320 dp width and on a tablet;
+    - TalkBack and VoiceOver order and speech;
+    - the iOS queued announcement as actually spoken;
+    - the tab bar at the largest font sizes (React Navigation's own layout).
+  - **Follow-ups (not done, larger than T39):**
+    - **APOD alt text.** The APOD API provides `alt` text, but `DiscoveryItem` drops it, so pictures are decorative. Adding it means a model and normaliser change plus a cache/favourites format consideration.
+    - **Pull-to-refresh** has no screen-reader alternative while content is shown. Reconnection refresh and Retry cover failures; an accessibility "Refresh" action on the lists could be added.
+    - Optional tablet grid columns.
+  - **No dependencies added.**
 
 ## T40 — Full QA pass and bug fixing
 - **Status:** NOT STARTED

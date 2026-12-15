@@ -360,6 +360,34 @@ All styling comes from `src/constants/theme.ts`:
 - **Layout and states:** `Screen` handles safe areas and keeps content at a readable width on tablets. `Card` is the shared surface. `LoadingState`, `ErrorState` (with Retry) and `EmptyState` give every screen consistent loading, error and empty UI.
 - **Icons:** all icons are rendered by one component, `src/components/ui/icon.tsx` (`<Icon name="star" color="accent" />`). Feather glyph names are type-checked and colours come from the palette. Using `@react-native-vector-icons/feather` (Expo's recommended replacement for the deprecated `@expo/vector-icons`) through a single component means the icon package can be swapped in one place.
 
+### Accessibility and responsiveness
+
+Audited in T39 by reading the source and with automated tests. Real devices were not used; see "Not yet checked on a device" below.
+
+- **Touch targets:** every control is at least 48 × 48 dp.
+  - Buttons, icon buttons (including the favourite heart and the password toggle) and text fields set `minHeight`/`minWidth` to `TouchTarget`.
+  - Discovery and APOD cards are at least 48 dp tall, and tab items have `minHeight: 48`.
+  - The heart on a card is a separate control next to the card's button, never nested inside it.
+- **Screen readers:**
+  - Every control has a role and a name. Cards are one button whose label includes the source, title and favourite state.
+  - Toggles report `selected`, and disabled or busy controls report their state.
+  - Decorative icons and pictures are hidden. Section titles are headers.
+  - Loading is a busy progress indicator. Errors, the offline banner and refresh failures are polite alerts.
+  - On iOS, which has no live regions, the offline banner and form field errors are announced once each time they appear. Field errors are queued, so all of them are read.
+- **Contrast:** all text colours are at least 4.5:1 on every surface in both palettes (guarded by `theme-contrast-test.ts`), and input outlines are at least 3:1.
+- **Text size and narrow screens:**
+  - Text follows the system font size.
+  - Button labels wrap instead of being cut off.
+  - Every row containing text lets the text shrink and wrap, and nothing has a fixed width.
+  - Card titles and summaries are limited to 3 lines; the full text is in the card's screen-reader label and on Details.
+- **Wide screens:** `Screen` centres content at no more than 800 dp (`MaxContentWidth`), so lists stay one readable column on tablets. The app is portrait-only.
+
+**Not yet checked on a device:**
+
+- how the layouts look at the smallest phone width and on a tablet;
+- TalkBack and VoiceOver reading order and speech, including the tab bar and the Details back button, whose labels come from the platform;
+- how the tab bar copes with very large font sizes.
+
 ### Local persistence
 
 | Data | Storage | Why | Status |
@@ -572,8 +600,9 @@ High coverage doesn't prove every behaviour is right. The suites below were writ
 - `src/features/offline/components/__tests__/refresh-failed-notice-test.tsx`: the refresh-failed notice. Fixed text, one polite alert, the warning icon, and Retry kept outside the alert so it stays reachable.
 
 **Components**
-- `src/components/ui/__tests__/button-test.tsx`, `icon-button-test.tsx`, `text-field-test.tsx`, `icon-test.tsx`: presses, disabled/loading/selected states, 48 dp touch targets, variant colours, focus and error outlines, the password visibility toggle, and screen-reader labels.
+- `src/components/ui/__tests__/button-test.tsx`, `icon-button-test.tsx`, `text-field-test.tsx`, `icon-test.tsx`: presses, disabled/loading/selected states, 48 dp touch targets, variant colours, button labels that wrap instead of being cut off, focus and error outlines, field errors announced on iOS and through a live region on Android, the password visibility toggle, and screen-reader labels.
 - `src/components/ui/__tests__/screen-test.tsx`, `card-test.tsx`, `state-views-test.tsx`, `src/components/__tests__/themed-components-test.tsx`: safe-area edges, max width, scrolling, loading/error/empty states, and theme tokens.
+- `src/constants/__tests__/theme-contrast-test.ts`: WCAG AA contrast (≥ 4.5:1) of every text colour on every surface in both palettes, and of `onPrimary` on `primary`.
 - `src/features/discovery/components/__tests__/discovery-card-test.tsx`: the discovery card.
   - Title, summary and badges.
   - The image placeholder: missing image, failed load, reused card.
