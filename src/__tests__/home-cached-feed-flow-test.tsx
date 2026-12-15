@@ -9,6 +9,8 @@ import { normalizeApod, normalizeNewsArticle } from '@/features/discovery/normal
 import type { DiscoveryItem } from '@/features/discovery/types';
 import { selectFavouritesHydrated, selectIsFavourite } from '@/features/favourites/favourites-slice';
 import { getLastUpdatedText } from '@/features/offline/components/last-updated-notice';
+import { OFFLINE_BANNER_MESSAGE } from '@/features/offline/components/offline-banner';
+import { connectivityChanged } from '@/features/offline/connectivity-slice';
 import { saveFeedCache, type FeedSource } from '@/features/offline/feed-cache';
 import { feedCacheCleared, feedCacheHydrated } from '@/features/offline/feed-cache-slice';
 import { baseApi } from '@/services/api/base-api';
@@ -101,6 +103,7 @@ afterEach(async () => {
     store.dispatch(baseApi.util.resetApiState());
     store.dispatch(signedOut());
     store.dispatch(feedCacheCleared());
+    store.dispatch(connectivityChanged(null)); // T35 test
     await jest.runOnlyPendingTimersAsync(); // flush RTK's batched notification (CLAUDE.md §3.11)
   });
   jest.clearAllTimers();
@@ -234,5 +237,56 @@ describe('Home with saved lists', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: new RegExp(`^News: ${SAVED_NEWS.title}`) }));
     expect(screen).toHavePathname(`/discovery/${SAVED_NEWS.id}`);
+  });
+});
+
+describe('reconnection (T35)', () => {
+  it('coming back online hides the banner and refreshes both sections once, replacing the saved lists', async () => {
+    await saved('news', SAVED_NEWS);
+    await saved('apod', SAVED_APOD);
+    serve({ news: 'offline', apod: 'offline' });
+    store.dispatch(connectivityChanged(false));
+    await openHome();
+    await settle();
+    expect(await screen.findByText(SAVED_NEWS.title)).toBeOnTheScreen();
+    expect(screen.getByRole('alert', { name: OFFLINE_BANNER_MESSAGE })).toBeOnTheScreen();
+
+    serve({ news: 'live', apod: 'live' });
+    fetchSpy.mockClear();
+    await act(async () => {
+      store.dispatch(connectivityChanged(null)); // connected, internet not confirmed yet
+      store.dispatch(connectivityChanged(true));
+      store.dispatch(connectivityChanged(true)); // duplicate notification
+    });
+    await settle();
+
+    expect(screen.queryByRole('alert', { name: OFFLINE_BANNER_MESSAGE })).toBeNull();
+    expect(await screen.findByText(LIVE_NEWS_TITLE)).toBeOnTheScreen();
+    expect(await screen.findByText(LIVE_APOD_TITLE)).toBeOnTheScreen();
+    expect(screen.queryByTestId('news-feed-last-updated')).toBeNull();
+    expect(screen.queryByTestId('apod-highlight-last-updated')).toBeNull();
+    expect(requestedUrls().filter(isNewsListUrl)).toHaveLength(1);
+    expect(requestedUrls().filter(isApodListUrl)).toHaveLength(1);
+    expect(requestedUrls()).toHaveLength(2);
+  });
+
+  it('a refresh that fails again keeps the saved lists on screen', async () => {
+    await saved('news', SAVED_NEWS);
+    serve({ news: 'offline', apod: 'offline' });
+    store.dispatch(connectivityChanged(false));
+    await openHome();
+    await settle();
+    expect(await screen.findByText(SAVED_NEWS.title)).toBeOnTheScreen();
+
+    fetchSpy.mockClear();
+    await act(async () => {
+      store.dispatch(connectivityChanged(true)); // e.g. the network is back but the API is down
+    });
+    await settle();
+
+    expect(requestedUrls().filter(isNewsListUrl)).toHaveLength(1);
+    expect(screen.getByText(SAVED_NEWS.title)).toBeOnTheScreen();
+    expect(screen.getByLabelText(NEWS_LABEL)).toBeOnTheScreen();
+    expect(screen.queryByTestId('news-feed-error')).toBeNull();
   });
 });

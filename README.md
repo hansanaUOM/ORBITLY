@@ -55,7 +55,7 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Feed cache: the last successful news and APOD lists saved to the device (write-on-success only) | Implemented |
 | Saved lists on Home: loaded at launch, shown per section when live data isn't available (offline, failure, empty response) with "Saved news · Last updated …"; works on an offline cold start | Implemented |
 | Offline Details: items from Home's lists, the saved feed or favourites open fully offline without a request; anything else says "Not available offline" (no waiting for a timeout) | Implemented |
-| Auto-refresh on reconnect | Planned |
+| Auto-refresh on reconnect: when the device comes back online, the news and APOD refresh once each, automatically; saved content stays on screen until the new data arrives | Implemented |
 | Profile tab: name, username, email, avatar with fallback icon | Implemented |
 | Space-themed design tokens (colours, spacing, radii, typography), dark by default | Implemented |
 | Feather icons via a shared `Icon` component | Implemented |
@@ -453,6 +453,7 @@ An optional Maestro E2E flow is planned in T38.
 7. **Honest simulated registration (approved).** DummyJSON can't create real accounts, so after registering, Orbitly returns to Login with the username filled in and an informational notice explaining the limitation. It doesn't pretend the account exists or sign the user in automatically. A future Orbitly backend would replace this with real accounts.
 8. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
 9. **NASA's APOD Basic API instead of the retired APOD API (approved).** `api.nasa.gov/planetary/apod` went offline on 1 December 2026. Its replacement (`science.nasa.gov/wp-json/wp/v2/apod-basic`) needs no API key, so Orbitly has no NASA key configuration at all. Requests use NASA's legacy `YYMMDD` date codes, and at most 25 entries per request.
+10. **Automatic refresh on reconnection through our own listener (T35).** When the connectivity state changes from offline to online, a store listener refreshes the news and the APOD once each. It reuses the app's single NetInfo subscription. RTK Query's built-in `refetchOnReconnect` was not used: it refreshes whenever it is told the app is online (including at launch), and only for queries a screen currently subscribes to.
 
 *(Decisions are tracked in `CLAUDE.md` §10 and may be refined during development.)*
 

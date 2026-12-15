@@ -6,6 +6,7 @@ import { favouritesReducer } from '@/features/favourites/favourites-slice';
 import { connectivityReducer } from '@/features/offline/connectivity-slice';
 import { startFeedCacheHydration } from '@/features/offline/feed-cache-hydration';
 import { startFeedCachePersistence, type FeedCacheStartListening } from '@/features/offline/feed-cache-persistence';
+import { startReconnectRefresh, type ReconnectRefreshStartListening } from '@/features/offline/reconnect-refresh';
 import { feedCacheReducer } from '@/features/offline/feed-cache-slice';
 import { baseApi } from '@/services/api/base-api';
 import { storeInitialised } from '@/store/actions';
@@ -36,6 +37,7 @@ export function setupStore(preloadedState?: PreloadedState) {
   startFavouritesPersistence(listenerMiddleware.startListening as FavouritesStartListening);
   startFeedCachePersistence(listenerMiddleware.startListening as FeedCacheStartListening);
   startFeedCacheHydration(listenerMiddleware.startListening as FeedCacheStartListening);
+  startReconnectRefresh(listenerMiddleware.startListening as ReconnectRefreshStartListening);
 
   const store = configureStore({
     reducer: rootReducer,

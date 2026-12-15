@@ -346,6 +346,15 @@ src/
       - otherwise `not-found` with reason `'offline'`. `DiscoveryItemView` shows **"Not available offline"** (`OFFLINE_NOT_FOUND_TITLE`, `wifi-off`, Go back).
       - When connectivity becomes `true`, the query un-skips and loads by itself. Unknown (`null`) behaves like online. Malformed IDs stay `invalid-id`.
 - **Reconnect**: on offline→online transition, refetch discovery queries (via RTK Query `setupListeners` custom handler + `refetchOnReconnect`, or an explicit refetch — decided in T35).
+  - **Implemented (T35, decision D13): an explicit refetch**, in `features/offline/reconnect-refresh.ts` (`startReconnectRefresh`, registered in `setupStore`).
+    - It is a listener on T30's `connectivityChanged`. It remembers the last **known** value per store (`null` never overwrites it; seeded from the original state, so preloaded state counts).
+    - Only `false → true` (also `false → null → true`) is a reconnection. Launch `null → true`, `true → null → true` and repeated notifications are not.
+    - On reconnection, while `signedIn` only: `getNewsArticles.initiate({ limit: NEWS_FEED_LIMIT }, { subscribe: false, forceRefetch: true })` and `getRecentApod.initiate({ days: APOD_HIGHLIGHT_DAYS }, …)`. These are independent dispatches on the same cache entries Home reads.
+    - RTK joins a request already in flight for an entry (checked in `buildThunks.ts`), so a flap never duplicates a request.
+    - Successful lists are saved by the T32 listener. Failures change nothing (the saved list stays).
+    - Details queries are not refetched here. T34's resolver un-skips its own query when `isOnline` becomes `true`.
+  - **Don't add `setupListeners`/`refetchOnReconnect` or another NetInfo subscription**: they would refresh the same queries a second time.
+  - **Tests:** any test that dispatches `connectivityChanged(false)` then `true` on a signed-in store also triggers these two list requests. Assert them explicitly, as in `use-discovery-item-offline-test.tsx`, rather than expecting no other requests. Router tests must reset `connectivityChanged(null)` in `afterEach`.
 - Images: rely on `expo-image` disk caching (`cachePolicy="disk"` or the default) for previously viewed images; images never seen online can't be shown offline (show fallback).
 
 ### 3.10 Expo rules (from AGENTS.md)
@@ -685,4 +694,5 @@ Never claim something works unless it was verified. Clearly separate checks Clau
 | D9 | Favourites stored per user ID and kept on logout (only the session is cleared). | Proposed |
 | D12 | NASA APOD uses the **APOD Basic API** (`science.nasa.gov/wp-json/wp/v2/apod-basic`, no key) because `api.nasa.gov/planetary/apod` was retired on 2026-12-01. All NASA key configuration (`EXPO_PUBLIC_NASA_API_KEY`, `DEMO_KEY` fallback, `.env.example`) was removed. | **Approved** by the user (T22 prompt); applied in T22 |
 | D11 | One RTK Query `baseApi` (`reducerPath: 'api'`) whose `fetchBaseQuery()` has **no `baseUrl`**; every injected endpoint uses an **absolute https URL** from the central config (T18). RTK Query keeps absolute URLs unchanged (verified in `joinUrls`). | Applied (T08) |
+| D13 | **Reconnection refresh = a dedicated listener on `connectivityChanged`** (explicit `initiate` with `forceRefetch` for Home's news and APOD lists on a real `false → true` transition, signed in only), **not** RTK Query `setupListeners` + `refetchOnReconnect`. RTK refetches on every `onOnline` and only subscribed queries; this reuses T30's single NetInfo subscription and refreshes each source exactly once whatever screen is shown. | Applied (T35) |
 | D10 | App identity. **Display name `"Orbitly"` — APPROVED and applied (T03).** Slug change `ORBITLY` → `orbitly` — **NOT approved; slug stays `ORBITLY`** pending a separate decision. Scheme stays `orbitly`. No bundle/package identifiers are set in `app.json`; don't add or change them without approval. | Partially approved (name only) |

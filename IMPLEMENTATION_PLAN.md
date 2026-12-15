@@ -2185,7 +2185,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
     - T35 (auto refresh) and T36 (refresh-failure notice) not started.
 
 ## T35 — Automatic refresh on reconnection
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15) — automated checks pass; manual check on a device REQUIRED
 - **Objective:** When connectivity returns, refetch discovery data automatically.
 - **Prerequisites:** T30, T33
 - **Scope:** Wire NetInfo into RTK Query `setupListeners(dispatch, customHandler)` with `refetchOnReconnect: true` (verify RTK docs), or a listener that refetches on offline→online transition — pick one, document it. Avoid duplicate refetch storms (debounce/only on real transition).
@@ -2193,6 +2193,44 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Airplane mode on → off → banner disappears and feed refreshes ("Last updated" changes / newest article appears).
 - **Expected outcome:** Offline requirement 7 met.
+- **Outcome (T35):**
+  - **Choice (decision D13): a dedicated listener**, not `setupListeners` + `refetchOnReconnect`.
+    - Verified in the installed RTK 2.16.0: `onOnline` refetches every subscribed `refetchOnReconnect` query each time it is dispatched, with no notion of the previous state. It also covers only queries a screen is subscribed to.
+    - Using it would still need our own transition detection, plus a second NetInfo path or handler. The listener reuses T30's single subscription and `connectivityChanged`.
+  - **`src/features/offline/reconnect-refresh.ts` (new, `startReconnectRefresh`, registered in `setupStore`):**
+    - Per store, it remembers the last known connectivity. `null` never overwrites it, and it is seeded from `getOriginalState()`, so preloaded state counts.
+    - A reconnection is exactly `false → true`, including `false → null → true` (NetInfo's usual order: connected, then internet confirmed). Launch `null → true`, online at start, `true → true`, `true → null → true`, `→ false` and repeats never refresh.
+    - Only while `signedIn`, it dispatches `getNewsArticles.initiate({ limit: NEWS_FEED_LIMIT }, { subscribe: false, forceRefetch: true })` and `getRecentApod.initiate({ days: APOD_HIGHLIGHT_DAYS }, …)`. These are independent, on the same cache entries Home reads, with no added subscription and no Details refetch.
+    - RTK joins a request already in flight for the same entry (verified in `buildThunks.ts`), so a quick flap or a pull-to-refresh in progress never doubles a request.
+  - **Unchanged:** API endpoints, normalisers, T30 listener and slice, T32 write-on-success (a successful refresh is saved through it), T33 Home selection (data and saved lists stay visible during the refresh), T34 resolver, favourites.
+  - **Tests (19 new; 1147 total, 70 suites):**
+    - `reconnect-refresh-test.ts` (17, real stores and endpoints, requests counted per source):
+      - no refresh for launch `null → true`, an online preloaded store with repeats, `true → false`, staying offline, or unknown alone;
+      - exactly one news and one APOD request for `false → true`, for a preloaded-offline store, and for `false → null → true`;
+      - repeats add none; a flap while in flight is joined (1 each); a second real reconnection refreshes again (2 each); nothing while signed out; per-store tracking;
+      - several subscribers still give one request per source;
+      - the same cache entries Home reads are refreshed, with no subscription added;
+      - a failing news refresh doesn't stop APOD, and vice versa (the successful one is saved);
+      - the list stays shown (pending, data kept, Home's selection not loading) and the saved list unchanged until a response;
+      - a failed refresh leaves the saved list in storage and memory.
+    - `home-cached-feed-flow-test.tsx` (+2, real router):
+      - offline with saved lists → `null`, `true`, `true`: the banner disappears, live news and APOD replace the saved lists, the labels go, and exactly 1 + 1 requests are made;
+      - a refresh that fails again keeps the saved news, label and no error.
+    - `use-discovery-item-offline-test.tsx`: the T34 reconnect test asserted that the item URL was the only request. Now it asserts the item once plus T35's one refresh per list (3 exact requests). This is intended behaviour, not a loosened assertion.
+    - **Mutation checks**, each caught:
+      - treating "not known online" like offline (4 failures);
+      - letting `null` reset the remembered state (2);
+      - dropping `forceRefetch` (4);
+      - dropping the signed-in gate (1).
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → **1147/1147, 70 suites**, twice in a row. The first full run had 1 failure, the T34 assertion above, which was updated as described.
+    - The first run of the edited Home flow file alone failed 7 existing tests with `console.error` output. It then passed in 7 consecutive runs and in both full runs. Most likely Jest re-transforming the store's import chain cold, but that run's output wasn't captured.
+    - `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (run after the listener was added; only a test changed afterwards). `npx expo-doctor` → 20/20.
+  - **No dependencies added.**
+  - **Limitations:**
+    - A reconnection while signed out refreshes nothing; Home loads normally after sign-in.
+    - If NetInfo goes straight from unknown to online without ever reporting offline (e.g. the app started in airplane mode and NetInfo's first report was `null`), there is no known offline state, so no automatic refresh. A pull-to-refresh or Retry still works.
+    - T36 (refresh-failure notice) not started.
 
 ## T36 — Offline failure handling and verification
 - **Status:** NOT STARTED

@@ -22,7 +22,7 @@ import { baseApi } from '@/services/api/base-api';
 import { NASA_APOD_BASE_URL, SPACEFLIGHT_NEWS_BASE_URL } from '@/services/config';
 import { setupStore, type AppStore } from '@/store';
 import { interceptNextRead } from '@/test-utils/async-storage';
-import { jsonResponse } from '@/test-utils/home-fetch';
+import { isApodListUrl, isNewsListUrl, jsonResponse } from '@/test-utils/home-fetch';
 
 /*
  * T34: the Details resolver's local sources (RTK Query cache → feed cache → favourites) and its
@@ -298,7 +298,11 @@ describe('offline (isOnline === false)', () => {
       store.dispatch(connectivityChanged(true));
     });
     await waitFor(() => expect(result.current).toMatchObject({ status: 'ready', item: NEWS, origin: 'request' }));
-    expect(requestedUrls()).toEqual([ARTICLE_URL]);
+    // The item once, plus T35's one refresh of each Home list (this was a real reconnection).
+    expect(requestedUrls().filter((url) => url === ARTICLE_URL)).toHaveLength(1);
+    expect(requestedUrls().filter(isNewsListUrl)).toHaveLength(1);
+    expect(requestedUrls().filter(isApodListUrl)).toHaveLength(1);
+    expect(requestedUrls()).toHaveLength(3);
   });
 });
 
