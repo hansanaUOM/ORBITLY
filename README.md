@@ -21,7 +21,6 @@ Space news and astronomy imagery are spread across many websites, and reading th
 - **Bonus:** subtle Reanimated feedback on the favourite heart and on card presses, which respects the phone's reduce-motion setting.
 
 > **Project status:** every mandatory feature and the bonus are implemented and covered by automated tests (see [Testing and quality](#testing-and-quality)). An installable Android APK was built with EAS and passed a full smoke test on a physical phone (see [Android APK](#android-apk-eas-preview-build)). What remains:
-> - the screenshots, which must be captured on a phone ([Screenshots](#screenshots));
 > - the demo video (T46).
 >
 > Orbitly has **no custom backend**: it calls three public APIs directly and keeps its data on the device.
@@ -48,16 +47,19 @@ Space news and astronomy imagery are spread across many websites, and reading th
 
 ## Screenshots
 
-> **Not captured yet.** Each screenshot must be a genuine capture from a physical phone running Orbitly in Expo Go. The capture steps, required states and filenames are in [`docs/screenshots/README.md`](docs/screenshots/README.md). This section will show the images once the files exist; until then it deliberately links to none.
+Genuine captures from a physical Android phone running Orbitly in Expo Go (1080 × 2400). The capture guide is in [`docs/screenshots/README.md`](docs/screenshots/README.md).
 
-| Screen | File | What it shows | Status |
-|---|---|---|---|
-| Login | `docs/screenshots/login.png` | Signed out, Orbitly emblem, tagline, demo-account hint | Pending capture |
-| Home | `docs/screenshots/home.png` | Greeting, Astronomy Picture of the Day, space news cards (online) | Pending capture |
-| Details | `docs/screenshots/details.png` | A news article with image, source, date, summary, saved heart | Pending capture |
-| Favourites | `docs/screenshots/favourites.png` | Two or more saved items, newest first | Pending capture |
-| Offline Home | `docs/screenshots/offline-home.png` | Offline banner plus saved lists with "Last updated" | Pending capture |
-| Profile | `docs/screenshots/profile.png` | Avatar, name, username, email, Log out | Pending capture |
+| Login | Home | Details |
+|---|---|---|
+| <img src="docs/screenshots/login.jpg" alt="Orbitly login screen with the planet emblem, tagline, demo-account hint and sign-in form" width="240"> | <img src="docs/screenshots/home.jpg" alt="Home screen greeting Emily, with the Astronomy Picture of the Day card and the Space news heading" width="240"> | <img src="docs/screenshots/details.jpg" alt="Details screen of a NASA news article with its image, source, date, author, summary and favourite heart" width="240"> |
+| Signed out: emblem, tagline, demo-account hint, sign-in form | Greeting and the Astronomy Picture of the Day; the Space news list starts below | A news article: image, source, date, author, summary and the favourite heart |
+
+| Favourites | Offline | Profile |
+|---|---|---|
+| <img src="docs/screenshots/favourites.jpg" alt="Favourites tab listing two saved items, newest first: a news article and the picture of the day" width="240"> | <img src="docs/screenshots/offline-home.jpg" alt="Home in airplane mode with the yellow banner: You are offline, showing saved content" width="240"> | <img src="docs/screenshots/profile.jpg" alt="Profile tab with avatar, Emily Johnson, username, email and the Log out button" width="240"> |
+| Two saved items (news + picture of the day), newest first | Airplane mode: the offline banner above Home; already-loaded content stays visible | Avatar, name, username, email and Log out |
+
+> The offline screenshot was taken by turning on airplane mode with the app open. Content already loaded stays visible, so the "Saved … · Last updated …" label isn't shown. That label appears when the app is started offline and shows its saved lists (see [Offline-first design](#offline-first-design)).
 
 ## Features
 

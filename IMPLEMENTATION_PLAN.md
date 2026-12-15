@@ -46,7 +46,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | 4 – Main application | T23–T29 | NOT STARTED |
 | 5 – Offline-first (mandatory) | T30–T36 | NOT STARTED |
 | 6 – Testing & quality | T37–T40 | NOT STARTED |
-| 7 – Finalisation | T41–T46 | IN PROGRESS (T41, T42, T44, T45 completed; T43 README done, screenshots pending) |
+| 7 – Finalisation | T41–T46 | IN PROGRESS (T41–T45 completed; T46 not started) |
 
 **Requirement → task traceability**
 
@@ -2619,7 +2619,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Not verified:** how the animations look and feel on a phone (Jest only checks timing and end states), and reduced motion on a real device.
 
 ## T43 — README finalisation and screenshots
-- **Status:** README COMPLETED (2026-12-15). Screenshots PENDING: the user must capture them on a physical phone (REQUIRED manual step). The README links no images until the files exist.
+- **Status:** COMPLETED (2026-12-16). The README was completed on 2026-12-15. All six screenshots were captured by the user on their physical Android phone, inspected, and added to the README on 2026-12-16. Three differ slightly from the requested state (see the 2026-12-16 update); optional recaptures are listed.
 - **Objective:** Final README: screenshots, accurate feature list, architecture, state-management reasoning, Key decisions.
 - **Prerequisites:** T41 (T42 if done)
 - **Scope:** User captures screenshots into `docs/screenshots/`; Claude updates README text and links.
@@ -2666,8 +2666,28 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
     - `npx expo export --platform android` (to a temp dir): exit 0.
     - `npx expo-doctor`: 20/20. `npx expo install --check`: up to date. `git diff --check`: clean.
   - **Open for the user:**
-    - capture the screenshots (T43 follow-up: then the README gallery is added);
+    - capture the screenshots (T43 follow-up: then the README gallery is added). **Done on 2026-12-16, see below;**
     - `LICENSE` is still the Expo template's MIT file (Copyright 650 Industries). The README now says so; replacing it is the user's decision.
+  - **Screenshots update (2026-12-16):**
+    - **Files:** the user captured six screenshots in Expo Go on their physical Android phone and committed them (`7011170`): `login.jpg`, `home.jpg`, `details.jpg`, `favourites.jpg`, `offline-home.jpg`, `profile.jpg`.
+      - They are JPG, **not** the `.png` names the guide had proposed. They were kept as captured: not converted, edited or resized.
+      - Checked by parsing the JPEG headers: all are valid baseline JPEGs with an end-of-image marker, 1080 × 2400 (9:20), 196–860 KB.
+    - **Contents, inspected visually:**
+      - **Exact match** with the requested state: `login`, `favourites` (2 items, news + APOD, newest first) and `profile`.
+      - **`home`:** the greeting and the APOD card are visible, but the news cards start just below the visible area (only the "Space news" heading shows).
+      - **`details`:** a news article with every field, but the heart is the **outline** (not saved) rather than the filled state requested.
+      - **`offline-home`:** shows the airplane-mode icon and the offline banner, but **no "Saved … · Last updated" label**. The label renders between the APOD heading and the card (`apod-highlight.tsx`, `feed.origin === 'cache'`), and that area is visible. So this is in-memory live data after going offline, not the cold-start saved-list state.
+    - **Docs:**
+      - README "Screenshots": the pending table became a 2 × 3 gallery (`<img>` at width 240, with descriptive alt text). Each caption describes only what is visible. A note explains why the offline screenshot has no "Last updated" label.
+      - The "screenshots" item was removed from the README status note.
+      - `docs/screenshots/README.md` was rewritten: a status table per file (✅ or ⚠️ with the reason), the offline note, optional recaptures, and how to replace a file (same `.jpg` name).
+    - **Checks:**
+      - all 6 referenced images exist, and every image in the folder is referenced;
+      - 0 `.png` references to the six screenshots remain in any Markdown file;
+      - README link and anchor check: 0 problems;
+      - `git diff --check`: clean.
+      - No app checks were run (documentation only).
+    - **Optional (user):** recapture `offline-home.jpg` after an offline cold start, `details.jpg` with the heart filled, and `home.jpg` with a news card visible. The steps are in the guide.
 
 ## T44 — AI_USAGE.md finalisation
 - **Status:** COMPLETED (2026-12-15)

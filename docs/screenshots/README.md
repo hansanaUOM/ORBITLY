@@ -1,53 +1,45 @@
-# Screenshot capture guide
+# Screenshots
 
-This folder holds the README's screenshots. **Every screenshot must be a genuine capture of Orbitly running on a physical phone in Expo Go.** Mock-ups, edited images and emulator captures are not allowed.
+This folder holds the README's screenshots. **Every screenshot is a genuine capture of Orbitly running on a physical Android phone in Expo Go.** None is a mock-up, an edited image or an emulator capture. The files are the original JPGs from the phone, unedited.
 
-**Status: no screenshots have been captured yet.** The main README lists each one as pending and links to no image files until they exist.
+## Status
 
-## Before you start
+All six required screenshots were captured on 16 Dec 2026 and inspected. Each is a valid JPEG at 1080 × 2400, and all six are shown in the main README's Screenshots section.
 
-1. On the computer, run `npm start`, with the phone on the same Wi-Fi network.
-2. Open the project in **Expo Go**: scan the QR code with Expo Go on Android, or with the Camera app on iOS.
-3. Use the public demo account **`emilys` / `emilyspass`**. It is DummyJSON's test user, so no personal data appears.
-4. For clean images:
-   - clear or hide personal notifications in the status bar;
-   - keep the phone in portrait;
-   - use the normal font size.
-5. Take each screenshot with the phone's own shortcut:
-   - most Android phones: **Power + Volume down**;
-   - iPhone: **Side button + Volume up**.
-6. Copy the images to the computer (USB cable, Google Drive, or email to yourself). Save them here as **PNG** with exactly the filenames below. Don't crop out the status bar or stretch the images.
-
-## Screenshots to capture
-
-| # | Screen | Filename | Required state | How to get there |
+| # | Screen | File | What it shows (checked against the image) | Required state |
 |---|---|---|---|---|
-| 1 | Login | `login.png` | Signed out. Empty fields. The Orbitly emblem, the tagline and the demo-account hint visible. | If signed in: **Profile** tab → **Log out**. The Login screen appears. Capture it before typing anything. |
-| 2 | Home | `home.png` | Signed in and **online**. The "Hello, Emily" greeting, the **Astronomy Picture of the Day** card with its image, and the start of **Space news** with at least one card image. No offline banner. | Sign in with the demo account. Wait until the pictures have loaded, then capture with the list scrolled to the top. |
-| 3 | Details | `details.png` | Online. A news article's Details screen with its image, title, source, date and summary, and the **filled** heart (saved). | On Home, tap a news card that has a picture. On Details, tap the heart once so it fills. Capture at the top of the screen. |
-| 4 | Favourites | `favourites.png` | At least **two** saved items, ideally one news article and the Astronomy Picture of the Day, under "N saved items · newest first". | Save a second item: open the picture of the day on Home and tap its heart. Then open the **Favourites** tab. |
-| 5 | Offline Home | `offline-home.png` | **Airplane mode on.** The offline banner "You're offline — showing saved content" at the top, and the saved lists with their "Saved … · Last updated …" labels. | First load Home online (screenshot 2 does this). Then turn on airplane mode, close Orbitly completely (swipe it away from recent apps), and reopen it from Expo Go. Wait for the saved lists, then capture. Turn airplane mode off afterwards. |
-| 6 | Profile | `profile.png` | Signed in. The avatar (or user icon), "Emily Johnson", @emilys, the email and the **Log out** button. | Open the **Profile** tab. |
+| 1 | Login | `login.jpg` | Signed out, empty fields; the Orbitly emblem, "Explore Beyond the Ordinary.", the demo-account hint, the Sign in button and "Create an account" | ✅ Matches |
+| 2 | Home | `home.jpg` | Online. "Hello, Emily", the Astronomy Picture of the Day card ("Filaments on the Rotating Sun") with its image, and the "Space news" heading at the bottom; no offline banner | ⚠️ Mostly: the news cards themselves start just below the visible area |
+| 3 | Details | `details.jpg` | A news article ("NASA Sets Coverage for Crew-13 Dragon Space Station Relocation"): image, "News · NASA", date, author, summary, and the heart | ⚠️ Mostly: the heart is the outline (not saved), not the filled state requested |
+| 4 | Favourites | `favourites.jpg` | "2 saved items · newest first": a news article and the Astronomy Picture of the Day, both with filled hearts | ✅ Matches |
+| 5 | Offline Home | `offline-home.jpg` | Airplane mode (icon in the status bar), the banner "You're offline — showing saved content" above Home, and the picture of the day still shown | ⚠️ Partly: the "Saved … · Last updated …" label isn't visible (see note) |
+| 6 | Profile | `profile.jpg` | Avatar, "Emily Johnson", @emilys, username, email and the Log out button | ✅ Matches |
 
-Optional extras, only if they are useful:
+**Note on `offline-home.jpg`:** airplane mode was turned on while the app was open, so the content already loaded stayed in memory and is shown as live data.
+- The "Saved picture · Last updated …" label appears, between the section heading and the card, only when the app shows the **saved** list. For example, after Orbitly is closed and reopened offline.
+- This screenshot therefore shows the offline banner and content staying available, but not the cold-start saved-list state.
+- The README caption says so, and doesn't claim otherwise.
 
-| Screen | Filename | Required state | How to get there |
-|---|---|---|---|
-| Register | `register.png` | The Create account form showing inline validation errors | Login → **Create an account** → tap the submit button with the fields empty. |
-| Not available offline | `offline-not-available.png` | Details in airplane mode for an item that was never saved | Hard to reach on purpose: items on Home are always saved. Skip it unless such an item is at hand. |
+## Optional recaptures
 
-**Notes for screenshot 5:**
-- Expo Go loads the app's JavaScript from the computer. If Orbitly can't start in airplane mode, use another route to the same offline state: keep Wi-Fi on but unplug the router's internet connection. The phone then reports no internet, and Orbitly shows the same offline screen.
-- Images appear offline only if the phone's image cache still has them. Otherwise a placeholder is shown, which is the real offline behaviour and fine to capture.
+These are not required, but they would match the original brief more closely:
 
-## After capturing
+- **`offline-home.jpg`, cold-start state:**
+  1. Load Home online and wait for the images.
+  2. Turn on airplane mode.
+  3. Close Orbitly completely (swipe it away from recent apps).
+  4. Reopen it, still in airplane mode.
+  5. Capture once "Saved picture · Last updated …" and "Saved news · Last updated …" are visible.
+  - Expo Go loads the app's JavaScript from the computer, so if it can't start in airplane mode, keep Wi-Fi on and unplug the router's internet connection instead.
+- **`details.jpg`:** tap the heart on Details once so it fills, then capture.
+- **`home.jpg`:** scroll slightly so the first news card is visible under the "Space news" heading.
 
-Tell Claude which files are in this folder. The main README's Screenshots section will then show exactly those files. Until then it shows no image links, so nothing is broken.
+## How to capture or replace a screenshot
 
-For reference, this is the layout the README will use, with only the files that actually exist:
-
-```markdown
-| Login | Home | Details |
-|---|---|---|
-| <img src="docs/screenshots/login.png" alt="Orbitly login screen" width="240"> | <img src="docs/screenshots/home.png" alt="Orbitly Home with the picture of the day and space news" width="240"> | <img src="docs/screenshots/details.png" alt="Details of a news article" width="240"> |
-```
+1. On the computer, run `npm start`, with the phone on the same Wi-Fi. Open the project in **Expo Go**.
+   - The installed APK (T45) works too, and doesn't need the computer.
+2. Sign in with the public demo account **`emilys` / `emilyspass`**, which is DummyJSON's test user.
+3. Keep the phone in portrait, at the normal font size. Hide personal notifications.
+4. Take the screenshot with **Power + Volume down**.
+5. Copy it to `docs/screenshots/` with **the same filename** (`.jpg`). Don't crop, resize or convert it.
+6. The README already references these filenames, so a replaced file shows up without any README change. If the new capture shows a different state, update the captions in the main README and the table above.
