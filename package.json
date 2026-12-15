@@ -56,6 +56,13 @@
   "jest": {
     "preset": "jest-expo",
     "testTimeout": 15000,
+    "collectCoverageFrom": [
+      "src/**/*.{ts,tsx}",
+      "!src/**/__tests__/**",
+      "!src/**/__fixtures__/**",
+      "!src/test-utils/**",
+      "!src/**/*.d.ts"
+    ],
     "setupFiles": [
       "<rootDir>/test/jest-setup.ts"
     ],

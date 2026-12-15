@@ -2293,7 +2293,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 6 — Testing & quality
 
 ## T37 — Test suite review and gap filling
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15)
 - **Objective:** Ensure ≥3 meaningful tests (expected: validation, normalisers, favourites, feed cache, offline banner, components) and fill gaps.
 - **Prerequisites:** T36
 - **Scope:** Review coverage of critical logic; add missing tests; `npm test -- --coverage` summary in report.
@@ -2301,6 +2301,47 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks + coverage.
 - **Manual verification:** Run `npm test`.
 - **Expected outcome:** Testing requirement clearly satisfied.
+- **Outcome:**
+  - **Audit.** All six areas were reviewed against the production code and coverage, which was also measured over every `src/` file, including files no test imports.
+    - Validation, normalisers, favourites, feed cache, the offline banner and the shared components were already covered by meaningful behaviour tests: boundaries, malformed input, races, per-source independence and accessibility.
+    - Genuine gaps were found in four places (below).
+    - Validation and normalisers needed no new tests: `validation.ts` and `normalizers.ts` are already at 100% branches, with boundary and junk-input tests.
+  - **Tests added (15 new test cases, 1169 → 1184, in 4 files):**
+    - `offline-banner-test.tsx`:
+      - on Android, the banner relies on its live region and makes no imperative announcement (this guards against double speech);
+      - on iOS, it announces again when it reappears after a reconnection.
+      - The `Platform.OS === 'ios'` else-branch was previously never run.
+    - `refresh-failed-notice-test.tsx`:
+      - Retry stays outside the `accessible` alert group (nested, it would be unreachable by screen readers);
+      - the icon is the `warning`-coloured `alert-circle`, and decorative.
+    - `favourites-slice-test.ts`:
+      - `parseStoredDiscoveryItem` (shared by favourites **and** the feed cache) rejects a non-object item and wrongly typed `summary`, `sourceName`, `credit`, `publishedAt`, `externalUrl` or a missing `id`;
+      - an empty stored credit is dropped;
+      - items saved at the same instant have a stable ID order (the selector's tie-break was untested).
+    - `feed-cache-persistence-test.ts`: lists that arrive while a write hangs collapse. Exactly two writes happen (the hung one, then the newest), the middle list is skipped, and storage and Redux end with the newest. The superseded-write branch was previously never run.
+  - **Config:**
+    - `package.json` → `jest.collectCoverageFrom` (all of `src/` minus tests, fixtures, `test-utils`, `.d.ts`), so coverage reports production code only and shows unimported files. No threshold.
+    - `.gitignore` → `/coverage` (it appeared as untracked after the first coverage run).
+  - **Docs:**
+    - README "Testing" was rewritten: tools, commands (all, coverage, one file, a folder, by name, watch), the cold-cache note, T37 results, and **all 72 suites grouped by area** (verified by script against the file list). The "What still needs a device" note covers what Jest can't reproduce, and states that no Maestro tests exist yet.
+    - The obsolete "Planned suites" list was removed, along with the incorrect claim that only `*-test` files are collected.
+    - CLAUDE.md §3.11: coverage conventions, the README suite list, the `jest.replaceProperty(Platform, 'OS', …)` pattern, and the cold-cache note extended to coverage and Jest-config changes.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → **72/72 suites, 1184/1184 tests**.
+    - `npm test -- --coverage` (warm) → 72/72, 1184/1184. Coverage: **98.52% statements, 97.02% branches, 97.83% functions, 98.70% lines**.
+    - `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (to a scratch folder). `npx expo-doctor` → 20/20.
+  - **No production code changed. No dependencies added.**
+  - **Remaining issues:**
+    - **Cold runs time out.** The first `--coverage` run, and the first run after editing the Jest config, timed out in heavy router suites while Jest re-transformed the files: 19 and 1 failures, all 15 s timeouts or follow-on failures. Warm re-runs passed. This is the known cold-cache behaviour, not a test defect.
+    - **Intermittent worker-exit warning.** "A worker process has failed to exit gracefully" was printed after some parallel runs (all tests passing), including before any T37 test change.
+      - `npx jest --detectOpenHandles` (in-band) reports no open handles, so the leaking suite wasn't identified.
+      - Recommended follow-up (T40): bisect with `--runInBand` per folder or `--logHeapUsage`.
+    - **Uncovered lines are defensive or unreachable:**
+      - the `never` fallback in `app-error.ts`;
+      - the loading guard in `register-form.tsx` behind a disabled button;
+      - Details' `router.replace('/')` (the stack anchor makes `canGoBack()` true);
+      - the owner-mismatch guard in `favourites-persistence.ts`;
+      - the unused `use-color-scheme` hooks.
 
 ## T38 — Maestro E2E flow (optional)
 - **Status:** NOT STARTED

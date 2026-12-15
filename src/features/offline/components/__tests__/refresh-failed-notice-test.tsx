@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import glyphMap from '@react-native-vector-icons/feather/glyphmaps/Feather.json';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 
+import { Colors, DefaultColorScheme } from '@/constants/theme';
 import {
   getRefreshFailedTitle,
   REFRESH_FAILED_MESSAGE,
@@ -26,5 +28,22 @@ describe('RefreshFailedNotice', () => {
     expect(screen.getByTestId('notice-retry')).toBe(retry);
     await fireEvent.press(retry);
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Retry outside the alert group, so screen readers can still focus and activate it', async () => {
+    await render(<RefreshFailedNotice subject="the news" onRetry={jest.fn()} testID="notice" />);
+
+    // An `accessible` view is announced as one element; a button nested inside it is unreachable.
+    const alert = screen.getByRole('alert');
+    expect(within(alert).queryByRole('button')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeOnTheScreen();
+  });
+
+  it('marks the failure with the warning-coloured alert-circle icon, hidden from screen readers', async () => {
+    await render(<RefreshFailedNotice subject="the news" onRetry={jest.fn()} />);
+
+    const icon = screen.getByText(String.fromCodePoint(glyphMap['alert-circle']), { includeHiddenElements: true });
+    expect(icon).toHaveStyle({ color: Colors[DefaultColorScheme].warning });
+    expect(screen.queryByText(String.fromCodePoint(glyphMap['alert-circle']))).toBeNull();
   });
 });

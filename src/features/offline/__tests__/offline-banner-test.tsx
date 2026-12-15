@@ -1,6 +1,6 @@
 import glyphMap from '@react-native-vector-icons/feather/glyphmaps/Feather.json';
 import { act, render, screen, within } from '@testing-library/react-native';
-import { AccessibilityInfo, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
 import { Provider } from 'react-redux';
 
 import { Colors, DefaultColorScheme, Typography } from '@/constants/theme';
@@ -89,6 +89,35 @@ describe('OfflineBanner', () => {
       store.dispatch(connectivityChanged(false)); // no change → no second announcement
     });
     expect(announce).toHaveBeenCalledTimes(1);
+  });
+
+  it('on iOS announces again when it reappears after a reconnection', async () => {
+    const store = await renderBanner(false);
+    expect(announce).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      store.dispatch(connectivityChanged(true));
+    });
+    expect(announce).toHaveBeenCalledTimes(1); // coming online is not announced
+
+    await act(async () => {
+      store.dispatch(connectivityChanged(false));
+    });
+    expect(announce).toHaveBeenCalledTimes(2);
+    expect(announce).toHaveBeenLastCalledWith(OFFLINE_BANNER_MESSAGE);
+  });
+
+  it('on Android relies on the live region only (no extra announcement that would be read twice)', async () => {
+    const platform = jest.replaceProperty(Platform, 'OS', 'android');
+    try {
+      await renderBanner(false);
+
+      const alert = screen.getByRole('alert', { name: OFFLINE_BANNER_MESSAGE });
+      expect(alert).toHaveProp('accessibilityLiveRegion', 'polite');
+      expect(announce).not.toHaveBeenCalled();
+    } finally {
+      platform.restore();
+    }
   });
 
   it('appears and disappears with the Redux connectivity state', async () => {

@@ -318,6 +318,46 @@ describe('feed cache persistence', () => {
     second.unsubscribe();
   });
 
+  it('lists that arrive while a write is still running collapse: only the newest is written next', async () => {
+    let clock = Date.parse('2026-12-14T10:00:00.000Z');
+    jest.spyOn(Date, 'now').mockImplementation(() => (clock += 1000)); // distinct start times
+    const newsKey = feedCacheStorageKey('news');
+    const realSetItem = storage.setItem.getMockImplementation();
+    if (!realSetItem) throw new Error('AsyncStorage mock has no setItem implementation');
+    let release: () => void = () => undefined;
+    storage.setItem.mockImplementationOnce(
+      (key, value) =>
+        new Promise<void>((resolve) => {
+          release = () => resolve(realSetItem(key, value));
+        })
+    );
+    const byLimit: Record<string, unknown[]> = {
+      'limit=10': [FIRST_ARTICLE],
+      'limit=20': [SECOND_ARTICLE],
+      'limit=30': [FIRST_ARTICLE, SECOND_ARTICLE],
+    };
+    respond = (url) => jsonResponse(newsPage(Object.entries(byLimit).find(([param]) => url.includes(param))?.[1] ?? []));
+    const store = newStore();
+
+    try {
+      await fetchNews(store, 10); // its write hangs
+      await fetchNews(store, 20); // queued, then superseded
+      await fetchNews(store, 30); // queued, newest
+      expect(storage.setItem.mock.calls.filter(([key]) => key === newsKey)).toHaveLength(1);
+
+      release();
+      await settle();
+
+      const newsWrites = storage.setItem.mock.calls.filter(([key]) => key === newsKey);
+      expect(newsWrites).toHaveLength(2); // the hung one and the newest; the middle list is skipped
+      const both = [`news-${FIRST_ARTICLE.id}`, `news-${SECOND_ARTICLE.id}`];
+      expect(await storedIds('news')).toEqual(both);
+      expect(selectFeedCacheEntry(store.getState(), 'news')?.items.map((item) => item.id)).toEqual(both);
+    } finally {
+      storage.setItem.mockImplementation(realSetItem);
+    }
+  });
+
   it('a failed storage write leaves Redux and the previous stored list unchanged', async () => {
     const store = newStore();
     await fetchNews(store);

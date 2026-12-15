@@ -449,70 +449,165 @@ DummyJSON test user: **`emilys` / `emilyspass`**.
 
 ## Testing
 
-**Set up:** Jest 30 with the `jest-expo` preset, React Native Testing Library 14 (with `test-renderer`). Test files are named `*-test.ts(x)` and live in `__tests__/` folders next to the code they test.
+### Tools
+
+- **Jest 30** with the **`jest-expo`** preset. Tests run as iOS by default and switch to Android where behaviour differs.
+- **React Native Testing Library 14** (with its `test-renderer` peer) for components. Elements are queried by role and accessible name, the way a screen reader finds them.
+- **`expo-router/testing-library`** (`renderRouter`) for integration tests that render the real routes, root layout, Redux store and listeners.
+- Native modules are replaced by their official Jest mocks (AsyncStorage, NetInfo) or a small shared mock (`src/test-utils/secure-store-mock.ts` for SecureStore).
+- The network is always stubbed (`jest.spyOn(globalThis, 'fetch')`) with fixtures copied from real API responses (`src/features/discovery/__fixtures__/`). No test calls a live API.
+
+Test files are named `*-test.ts(x)` and live in `__tests__/` folders next to the code they test. Jest treats **every** file in a `__tests__/` folder as a suite, so shared helpers go in `src/test-utils/` or a `__fixtures__/` folder.
+
+### Commands
 
 ```bash
-npm test                      # run all tests once
-npx jest --watch              # watch mode while developing
-npx jest src/utils            # run tests in one folder
+npm test                                                    # run every suite once
+npm test -- --coverage                                      # also print a coverage table (HTML report: coverage/lcov-report/index.html)
+npm test -- src/features/auth/__tests__/validation-test.ts  # one file
+npm test -- src/features/offline                            # every suite under a folder
+npm test -- -t "never overwrites"                           # only tests whose name matches
+npx jest --watch                                            # re-run affected tests while editing
 ```
 
-**Current suites:**
+- `coverage/` is gitignored.
+- Coverage is collected from every file under `src/` except tests, fixtures and test helpers (`collectCoverageFrom` in `package.json`), so a file that no test imports still shows up, as 0%.
+- There is deliberately no coverage threshold.
 
-- `src/utils/__tests__/format-date-test.ts`: date formatting for API dates and timestamps (valid dates, leap days, impossible dates, time-zone-safe calendar dates, invalid input)
-- `src/components/__tests__/themed-components-test.tsx`: the theme palettes and the `ThemedText`/`ThemedView` components
-- `src/components/ui/__tests__/icon-test.tsx`: the `Icon` component (glyph, default and custom size/colour, accessibility), plus a compile-time check that rejects invalid icon names
-- `src/components/ui/__tests__/button-test.tsx`, `icon-button-test.tsx`, `text-field-test.tsx`: press handling, disabled/loading states, 48 dp touch targets, variant colours, focus/error outlines, password visibility toggle and screen-reader labels
-- `src/components/ui/__tests__/screen-test.tsx`, `card-test.tsx`, `state-views-test.tsx`: safe-area edges, tablet max width and centring, scrollable layout, card surface styling, loading/error/empty states, Retry and empty-state actions
-- `src/store/__tests__/store-test.ts`, `hooks-test.tsx`: store initialisation, isolated stores, RTK Query middleware and caching (with a stubbed `fetch`), error handling, and typed hooks inside the Redux `Provider`
-- `src/features/auth/__tests__/auth-slice-test.ts`: auth status and user profile reducers and selectors
-- `src/features/auth/components/__tests__/login-form-test.tsx`: Login form. Covers inline validation (empty submit), exact credentials sent, the session saved before sign-in, the loading state, friendly errors (wrong password, network, SecureStore failure), the password cleared after each attempt, and no logging
-- `src/__tests__/login-flow-test.tsx`: end-to-end sign-in through the real routes, ending on the Home tabs
-- `src/features/discovery/__tests__/normalizers-test.ts`, `discovery-id-test.ts`: normalising real Spaceflight News and NASA APOD responses (current HTML format and legacy format) into one `DiscoveryItem` model. Covers missing images becoming `null`, items without a title being dropped, APOD videos never using a video or page URL as the image, safe fallbacks, malformed data never crashing, and discovery ID round-trips and rejection
-- `src/features/discovery/api/__tests__/news-api-test.ts`: Spaceflight News endpoints with a stubbed `fetch`. Covers request URLs and limit clamping, normalisation of real responses, malformed articles skipped, a genuinely empty page vs. an invalid one, mismatched or malformed article IDs, HTTP / network / timeout errors mapped to app errors without keeping response bodies, cache tags and refetching, and use of the shared `baseApi`
-- `src/features/discovery/components/__tests__/discovery-card-test.tsx`: the discovery card with real news and APOD items. Covers the title, summary, date and publisher, the News/APOD/video badges, the image placeholder (no image, a failed load, reused cards), the favourite heart, the press callback, a single accessible button with a descriptive label, the 48 dp touch target, and missing optional fields
-- `src/features/discovery/api/__tests__/apod-api-test.ts`: NASA APOD Basic endpoints with a stubbed `fetch`. Covers `YYYY-MM-DD` ↔ `YYMMDD` date codes, the UTC date range and the 25-entry cap, real image and video entries (a video's page URL is never used as an image), sorting and limiting, malformed or out-of-range entries, a genuinely empty list vs. an invalid one, the requested date matching the response, invalid dates rejected without a request, HTTP / non-JSON / network / timeout errors, cache tags and refetching, and an APOD outage not affecting the news endpoints
-- `src/services/api/__tests__/app-error-test.ts`, `base-api-test.ts`: error mapping (network, timeout, parsing, HTTP 401/403/404/429/4xx/5xx, serialized and unexpected errors, never exposing bodies or stack traces), the shared timeout including React Native's abort behaviour, and requests to all three API hosts
-- `src/services/__tests__/config-test.ts`: central API URLs (HTTPS, no trailing slash, the APOD Basic API, no API keys)
-- `src/features/auth/__tests__/session-validation-test.ts`, `src/__tests__/session-validation-flow-test.tsx`: online session check (valid token, refresh after 401, logout after a rejected refresh token, offline / timeout / 5xx / save failures keeping the session, logout and login races, no requests without a session or after a normal login) and the `refreshSession` endpoint. `session-storage-test.ts` covers write ordering and `replaceSession`
-- `src/features/auth/__tests__/session-restore-test.ts`, `src/__tests__/session-restore-flow-test.tsx`: session restoration on launch. Covers a saved session leading to the tabs (offline, no tokens in Redux), no session leading to Login, no screen flashing while restoring, the splash hidden exactly once, storage failures leading to a retry screen (not Login) followed by a successful retry, and the safety timeout
-- `src/features/auth/components/__tests__/register-form-test.tsx`, `src/__tests__/registration-flow-test.tsx`, `src/features/auth/__tests__/registration-notice-test.ts`: registration validation, the exact request, the simulated-registration notice and pre-filled username on Login, no passwords in navigation state, no sign-in or session, friendly API errors, and no stale or forged notices
-- `src/features/auth/__tests__/logout-test.ts`, `src/features/profile/components/__tests__/profile-details-test.tsx`, `src/__tests__/logout-flow-test.tsx`: Profile details and avatar fallback (empty, invalid or failed image), logout order (session deleted before sign-out), API cache reset, Login after logout and on the next launch, storage failures keeping the user signed in with a retry, and a single deletion for repeated taps
-- `src/store/__tests__/devtools-test.ts`: the DevTools sanitizer redacts passwords and tokens from real login actions
-- `src/features/auth/api/__tests__/auth-api-test.ts`: DummyJSON login, registration and current-user endpoints with a stubbed `fetch`. Covers request URLs, bodies and headers, conversion to a safe profile, Redux state containing no tokens or passwords, invalid responses, and safe error messages
-- `src/features/auth/__tests__/session-storage-test.ts`: secure session storage. Covers the save/load round trip, corrupt or invalid data being deleted, missing or invalid tokens and user fields, no password stored, native storage failures reported rather than treated as "signed out", and no logging
-- `src/features/auth/__tests__/validation-test.ts`: Login and Registration form validation. Covers required fields, whitespace-only input, username length 3–30, email format, password minimum (registration only), confirmation match, no password trimming, and no input mutation
-- `src/features/discovery/components/__tests__/news-feed-test.tsx`: the Home news feed with the real store and a stubbed `fetch`. Covers loading, cards, a friendly error with no raw body, Retry (including still offline), the empty state, and pull-to-refresh keeping the cards (including a failed refresh)
-- `src/features/discovery/components/__tests__/apod-highlight-test.tsx`, `src/features/profile/components/__tests__/greeting-test.tsx`: the featured APOD (image, video still frame, placeholder, date, credit, compact loading / error with Retry / empty states, press with the `apod-<date>` ID) and the first-name greeting (no "undefined" when the name is missing)
-- `src/features/discovery/hooks/__tests__/use-discovery-item-test.tsx`, `src/features/discovery/components/__tests__/discovery-details-test.tsx`, `src/services/__tests__/browser-test.ts`, `src/__tests__/details-flow-test.tsx`: the Details screen. Covers ID validation with no request for invalid IDs, cache reuse vs. fetching, 404 → not found vs. offline → retryable error, mismatched responses, no stale item when the ID changes, full news and APOD content, video handling, and the in-app browser (HTTPS only, failures reported without crashing)
-- `src/services/storage/__tests__/local-storage-test.ts`, `src/features/favourites/__tests__/favourites-slice-test.ts`, `favourites-persistence-test.ts`: favourites. Covers adding, removing and toggling full snapshots, no duplicates, newest-first order, per-user storage keys, restore after sign-in and session restore, keeping favourites on logout (including the real logout), corrupt or unreadable storage, and race conditions (slow reads after a user switch, slow or overlapping writes)
-- `src/features/favourites/components/__tests__/favourite-button-test.tsx`, `src/__tests__/favourites-flow-test.tsx`: the favourite heart. Covers saved and unsaved looks and labels, the selected state, 48 dp, disabled until favourites load, saving and removing full snapshots, cards and Details staying in sync, the card heart never opening Details, and per-user favourites across logout and login
-- `src/features/favourites/components/__tests__/favourites-list-test.tsx`, `src/__tests__/favourites-tab-flow-test.tsx`: the Favourites tab. Covers news and APOD items newest saved first, removal from the list, the empty state and Explore to Home, loading before favourites are read, a storage read error, per-user lists, opening Details, and that no network request is made
-- `src/__tests__/offline-refresh-failure-flow-test.tsx`, `src/features/offline/components/__tests__/refresh-failed-notice-test.tsx`: refresh failures (T36) on the real routes, store, listeners and storage. Starting from saved lists, saved favourites and an offline session, then reconnecting, it covers:
-  - news failing while APOD succeeds, the reverse, both failing, and invalid responses: the saved content stays, each section gets its own notice, and the saved lists and favourites are unchanged byte for byte;
-  - empty responses: no notice, nothing overwritten;
-  - Retry and pull-to-refresh clearing the notice;
-  - no notice offline, while connectivity is unknown or while a refresh is running;
-  - the full error state when nothing is saved;
-  - the app staying usable (Details, the Favourites tab and favourite-only items)
-- `src/__tests__/home-feed-flow-test.tsx`: the real Home route. Covers greeting → APOD → news order, news and APOD navigation by ID only, and **independence**: either source failing leaves the other visible, and APOD Retry, news Retry and pull-to-refresh each refetch only their own request
-- `src/__tests__/navigation-test.tsx`: renders the real routes with Expo Router's `renderRouter`. Covers the signed-out flow (Login/Register, deep links redirected to Login), the signed-in flow (tabs, tab switching, Details with its ID) and returning to Login on sign-out
+> **First run after installing dependencies or changing the Jest config:** Jest has to transform every file again (more so with `--coverage`, which instruments them). On a slow machine a few heavy router suites can then exceed the 15 s per-test timeout. Run the command again: warm runs take about 25–30 s and must pass.
 
-Test files live in `__tests__/` folders. jest-expo only picks up `*-test.ts(x)` files there.
+### Results (T37, 2026-12-15)
+
+`npm test -- --coverage`: **72 suites, 1184 tests, all passing.** Coverage of `src/`:
+
+| Statements | Branches | Functions | Lines |
+|---|---|---|---|
+| 98.52% | 97.02% | 97.83% | 98.70% |
+
+High coverage doesn't prove every behaviour is right. The suites below were written against behaviours (including failures and races), not lines. What remains uncovered:
+
+- Defensive branches the app can't reach, for example:
+  - the compile-time exhaustiveness fallback in `app-error.ts`;
+  - a double-submit guard behind an already disabled button;
+  - Details' "no history" fallback, which the stack anchor makes unreachable.
+- The `use-color-scheme` hooks, which are intentionally unused (kept for the dark-mode bonus).
+
+### Suites by area
+
+**Validation**
+- `src/features/auth/__tests__/validation-test.ts`: Login and Registration rules.
+  - Required fields and whitespace-only input.
+  - Username length 3–30 at both boundaries, after trimming.
+  - Email format.
+  - The 8-character registration password, measured untrimmed (no minimum on login), and an exact confirmation match.
+  - No input mutation, and no password in any message.
+- `src/features/auth/__tests__/registration-notice-test.ts`: the route params Login accepts after registration (no stale or forged notices).
+
+**API data and normalisers**
+- `src/features/discovery/__tests__/normalizers-test.ts`, `discovery-id-test.ts`: real Spaceflight News and NASA APOD responses (current HTML and legacy formats) normalised into one `DiscoveryItem`.
+  - Missing images become `null`; items without an ID or title are dropped; duplicates are removed.
+  - HTML becomes plain text, and images must be HTTPS.
+  - An APOD video never uses its page or embed URL as a picture.
+  - Optional fields get safe fallbacks, and malformed input of any shape never throws.
+  - Discovery IDs round-trip, and anything malformed is rejected.
+- `src/features/discovery/api/__tests__/news-api-test.ts`, `apod-api-test.ts`: the RTK Query endpoints with a stubbed `fetch`.
+  - Request URLs and argument clamping, and the UTC APOD date window.
+  - Empty vs. invalid lists, and mismatched single items.
+  - Invalid IDs and dates rejected without a request.
+  - HTTP, non-JSON, network and timeout errors mapped without keeping response bodies.
+  - Cache tags, and an APOD outage not affecting news.
+- `src/features/auth/api/__tests__/auth-api-test.ts`: DummyJSON login, registration and current-user endpoints. No tokens or passwords in Redux; safe error messages.
+- `src/services/api/__tests__/app-error-test.ts`, `base-api-test.ts`, `src/services/__tests__/config-test.ts`:
+  - errors mapped to user messages, never bodies or stack traces;
+  - the shared 15 s timeout, including React Native's abort behaviour;
+  - the central HTTPS base URLs.
+
+**Favourites**
+- `src/features/favourites/__tests__/favourites-slice-test.ts`:
+  - add, remove and toggle, with no duplicates;
+  - newest first, with a stable order for items saved at the same instant;
+  - changes ignored before hydration, and per-user isolation;
+  - the stored format: per-user key, round trip, corrupt lists, wrongly typed or non-object items rejected, unknown fields dropped.
+- `src/features/favourites/__tests__/favourites-persistence-test.ts`, `src/services/storage/__tests__/local-storage-test.ts`: persistence on the real store.
+  - Restore after sign-in and on launch.
+  - Kept on logout (including the real logout thunk), with separate lists per user.
+  - Failed writes, and an unreadable list that is never overwritten.
+  - Races: slow reads after a user switch or logout, and overlapping writes applied in order.
+- `src/features/favourites/components/__tests__/favourite-button-test.tsx`: the heart.
+  - Labels, selected state and the 48 dp target.
+  - Disabled until favourites are loaded.
+  - Saved under the user's key, and every heart for an item stays in sync.
+- `src/features/favourites/components/__tests__/favourites-list-test.tsx`: the Favourites list. Loading, empty with Explore, read error, removal, and no network.
+- `src/__tests__/favourites-flow-test.tsx`, `favourites-tab-flow-test.tsx`: the same on the real routes, across Home, Details, the Favourites tab, logout and login.
+
+**Feed cache (offline-first)**
+- `src/features/offline/__tests__/feed-cache-test.ts`: the stored record.
+  - One versioned key per source; only valid, non-empty lists are saved.
+  - All-or-nothing validation on load.
+  - Corrupt JSON and storage failures are reported without throwing.
+  - Sources are independent.
+- `src/features/offline/__tests__/feed-cache-persistence-test.ts`: write-on-success.
+  - Only fulfilled, valid, non-empty lists are written. Failures, empty and invalid responses never touch the saved list.
+  - News and APOD are independent.
+  - An older request that finishes late can't overwrite a newer list.
+  - Lists that arrive during a slow write collapse into one write of the newest.
+  - A failed write leaves Redux unchanged.
+- `src/features/offline/__tests__/feed-cache-slice-test.ts`, `feed-cache-hydration-test.ts`: the in-memory copy and launch hydration. Read-only, per source; a late read never replaces a newer list; it never blocks session restore.
+- `src/features/discovery/hooks/__tests__/use-discovery-feed-test.tsx`, `src/features/discovery/components/__tests__/home-cold-start-test.tsx`, `src/__tests__/home-cached-feed-flow-test.tsx`: the live vs. saved list on Home, the "Last updated" label, and no premature error or empty state while the saved list is still loading.
+- `src/features/offline/__tests__/reconnect-refresh-test.ts`: what counts as a reconnection (`false → true` only), one refresh per source, only while signed in. Failures keep the saved lists.
+- `src/__tests__/offline-refresh-failure-flow-test.tsx`: refresh failures end to end.
+  - The saved lists and favourites stay unchanged byte for byte.
+  - Each section gets its own notice; empty responses are not failures.
+  - Retry and pull-to-refresh clear the notice.
+
+**Connectivity and offline banner**
+- `src/features/offline/__tests__/connectivity-slice-test.ts`, `connectivity-listener-test.tsx`, `use-is-online-test.tsx`: NetInfo mapped to online, offline or unknown; one idempotent subscription; events after cleanup ignored.
+- `src/features/offline/__tests__/offline-banner-test.tsx`: the banner.
+  - Shown only when offline: not online, not unknown.
+  - Warning colours, the `wifi-off` icon, and one polite live alert.
+  - On iOS, announced once per appearance, and again after a reconnection. On Android, left to the live region.
+- `src/__tests__/offline-banner-flow-test.tsx`, `connectivity-monitoring-flow-test.tsx`: exactly one banner on every signed-in screen and none on the auth screens, driven by real NetInfo events.
+- `src/features/discovery/hooks/__tests__/use-discovery-item-offline-test.tsx`, `src/__tests__/offline-details-flow-test.tsx`: Details offline from saved lists and favourites; "Not available offline" without a request; loading by itself on reconnection.
+- `src/features/offline/components/__tests__/last-updated-notice-test.tsx`: the "Last updated" text.
+- `src/features/offline/components/__tests__/refresh-failed-notice-test.tsx`: the refresh-failed notice. Fixed text, one polite alert, the warning icon, and Retry kept outside the alert so it stays reachable.
+
+**Components**
+- `src/components/ui/__tests__/button-test.tsx`, `icon-button-test.tsx`, `text-field-test.tsx`, `icon-test.tsx`: presses, disabled/loading/selected states, 48 dp touch targets, variant colours, focus and error outlines, the password visibility toggle, and screen-reader labels.
+- `src/components/ui/__tests__/screen-test.tsx`, `card-test.tsx`, `state-views-test.tsx`, `src/components/__tests__/themed-components-test.tsx`: safe-area edges, max width, scrolling, loading/error/empty states, and theme tokens.
+- `src/features/discovery/components/__tests__/discovery-card-test.tsx`: the discovery card.
+  - Title, summary and badges.
+  - The image placeholder: missing image, failed load, reused card.
+  - A separate favourite heart, one accessible button with a descriptive label, and missing optional fields.
+- `src/features/discovery/components/__tests__/news-feed-test.tsx`, `apod-highlight-test.tsx`, `discovery-details-test.tsx`, `src/features/profile/components/__tests__/greeting-test.tsx`, `profile-details-test.tsx`: Home sections, Details content and the Profile screen, in each of their states.
+- `src/features/auth/components/__tests__/login-form-test.tsx`, `register-form-test.tsx`: inline validation, exact requests, loading states, friendly errors, and the password cleared after each attempt.
+
+**Auth, session and navigation**
+- `src/features/auth/__tests__/auth-slice-test.ts`, `session-storage-test.ts`, `session-restore-test.ts`, `session-validation-test.ts`, `logout-test.ts`:
+  - the SecureStore session: round trip, corrupt data deleted, write ordering, `replaceSession`;
+  - launch restore: a storage failure never becomes "signed out";
+  - the background token check: refresh only on 401, sign out only on 401/403;
+  - logout order.
+- `src/store/__tests__/store-test.ts`, `hooks-test.tsx`, `devtools-test.ts`, `src/features/discovery/hooks/__tests__/use-discovery-item-test.tsx`, `src/services/__tests__/browser-test.ts`, `src/utils/__tests__/format-date-test.ts`:
+  - store setup;
+  - DevTools redaction of passwords and tokens;
+  - the Details resolver;
+  - the in-app browser (HTTPS only);
+  - date formatting.
+- `src/__tests__/login-flow-test.tsx`, `registration-flow-test.tsx`, `logout-flow-test.tsx`, `session-restore-flow-test.tsx`, `session-validation-flow-test.tsx`, `navigation-test.tsx`, `details-flow-test.tsx`, `home-feed-flow-test.tsx`, `auth-screen-layout-test.tsx`: the real routes end to end.
+  - Sign-in, simulated registration and logout.
+  - Launch with a saved session.
+  - The auth guard and deep links.
+  - Details by ID, and Home's independent sections.
+
+### What still needs a device
+
+Jest can't reproduce real connectivity changes, the keyboard, scrolling, safe-area insets, native image caching or screen-reader speech. Check those by hand with the [Offline verification checklist](#offline-verification-checklist) and in Expo Go.
+
+There are no end-to-end (Maestro) tests yet. An optional flow is planned in T38.
 
 **Typed routes:** Expo generates the route types (`.expo/types/router.d.ts`, gitignored) when the dev server starts. Run `npx expo start` once after cloning or after changing routes, so that `npm run typecheck` checks routes strictly.
 
 CSS imports are mapped to an empty stub (`test/style-mock.js`) so components that import the theme can be tested.
-
-**Planned suites:**
-
-- Auth form validation
-- API response normalisation (news and APOD → `DiscoveryItem`)
-- Favourites reducer and persistence
-- Feed cache: written only on a successful, valid response, and never overwritten when a request fails
-- Offline banner and key UI components
-
-An optional Maestro E2E flow is planned in T38.
 
 ## Screenshots
 
