@@ -46,7 +46,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | 4 – Main application | T23–T29 | NOT STARTED |
 | 5 – Offline-first (mandatory) | T30–T36 | NOT STARTED |
 | 6 – Testing & quality | T37–T40 | NOT STARTED |
-| 7 – Finalisation | T41–T46 | IN PROGRESS (T41 completed) |
+| 7 – Finalisation | T41–T46 | IN PROGRESS (T41, T42 completed) |
 
 **Requirement → task traceability**
 
@@ -2563,13 +2563,59 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Remaining (T45):** check the launcher icon (adaptive mask, themed icon) and the native splash on the installed release APK. Expo Go shows its own icon and doesn't show the configured splash.
 
 ## T42 — Bonus feature
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15). Option (a), chosen by the user. Automated checks pass. The animations have **not** been seen on a phone; checking them in Expo Go is OPTIONAL (README Manual QA row 21).
 - **Objective:** Implement exactly one bonus option, only after all mandatory work is complete.
 - **Prerequisites:** T40
 - **Options:** (a) Smooth Reanimated interaction — e.g. animated favourite heart + card press scale (Reanimated 4 already installed; **recommended**, low risk); (b) dark-mode toggle persisted in AsyncStorage (light palette already exists from T04); (c) additional RNTL component tests.
 - **Acceptance criteria:** Chosen feature works, documented in README; standard checks pass.
 - **Manual verification:** Depends on choice.
 - **Expected outcome:** Up to +5 marks.
+- **Outcome:**
+  - **Versions:** `react-native-reanimated` 4.7.1 and `react-native-worklets` 0.13.0, both already installed. No dependency was added. `babel-preset-expo` applies the worklets plugin automatically; the exported Hermes bundle contains worklet hashes. Before T42, no app code imported Reanimated.
+  - **`Motion` tokens** in `src/constants/theme.ts`: `pressScale 0.97`, `pressInMs 90`, `pressOutMs 140`, `favouriteAddScale 1.25`, `favouriteRemoveScale 0.85`, `favouriteOutMs 110`, `favouriteBackMs 170`.
+  - **Favourite heart (`favourite-button.tsx`):**
+    - An `Animated.View` wrapper (test ID `<testID>-animated`) holds the layout `style` and the scale. The `IconButton` inside keeps its label, state, 48 dp size, backdrop and test ID.
+    - `onPress` dispatches `toggleFavourite` **first**. It then sets `withSequence(withTiming(1.25 or 0.85), withTiming(1))` (adding or removing).
+    - Each press replaces the running animation, and every sequence ends at 1, so rapid taps can't leave it stuck.
+    - It animates only on the user's press, never on store changes (such as hydration after sign-in), so lists don't flash.
+    - Redux remains the only source of the favourite state.
+  - **Card (`discovery-card.tsx`):**
+    - The outer `View` is now an `Animated.View` (test ID `<testID>-container`), so the card and its heart scale together.
+    - It uses the card `Pressable`'s own `onPressIn` (`withTiming(0.97)`) and `onPressOut` (`withTiming(1)`). There are no new pressables or nesting, and the existing `Opacity.pressed` dimming stays.
+    - Press-out also fires for cancelled presses, so the card always returns to scale 1.
+  - **Reduced motion:**
+    - `useReducedMotion()` (Reanimated 4) reads the system setting when the app starts; it doesn't re-render when the setting changes. When it is on, the heart's scale is set to 1 and the card doesn't scale.
+    - Reanimated's default `ReduceMotion.System` would also jump `withTiming` to its end value, but the explicit check skips the animation entirely and makes the behaviour testable.
+    - The meaning never depends on motion: the filled circle, labels and `selected` state come from Redux.
+  - **React Compiler:** shared values are written with `.set()` and read with `.get()`. The `react-hooks/immutability` rule (React Compiler is enabled) rejects `.value =` on hook results, and Reanimated 4 provides `get`/`set` for this case.
+  - **Jest setup for Reanimated:**
+    - **Problem:** importing `react-native-reanimated` under Jest failed (`Cannot read properties of undefined (reading 'loadUnpackersWithCode')`). The card and heart are rendered by most router suites.
+    - **Fix, as in Reanimated's testing guide:**
+      - `test/jest-resolver.js` chains Reanimated's resolver in front of the preset's `@react-native/jest-preset` resolver, so existing resolution is unchanged.
+      - `test/jest-setup-after-env.ts` calls `setUpTests()`.
+      - `package.json` gets the matching `jest.resolver` and `jest.setupFilesAfterEnv` entries.
+    - **Typing:** `src/test-utils/animated-style.ts` (`animatedScale(element)`) reads the real animated scale. Reanimated's published TS types resolve to the web stub `getAnimatedStyle(): void`, so the helper restores the native Jest signature in one place.
+  - **Tests (11 new):**
+    - `favourite-button-animation-test.tsx` (5): initial scale 1; add pops (>1, ≤1.25) then 1, with state, label and selected immediate; remove dips (<1, ≥0.85) then 1; 5 rapid taps end at 1 in the correct state; reduce motion keeps the scale at 1 throughout.
+    - `discovery-card-press-test.tsx` (6): press-in → 0.97, press-out → 1; a cancelled press → 1 with no navigation; a full press calls `onPress` once and ends at 1; label, hint, role, 48 dp and two separate buttons are kept while pressed; the heart toggles without opening Details or scaling the card; reduce motion → no scale and `onPress` still fires.
+  - **Mutation check:** five deliberate breakages were each caught by the new tests:
+    - no press-in scale (1 test failed);
+    - no press-out restore (2);
+    - heart not settling at 1 (3);
+    - ignoring reduced motion (1);
+    - same pop for removal (1).
+    - The originals were restored.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false`: 75/75 suites and 1249/1249 tests pass (84–101 s).
+    - `npm run lint`: 0 problems. `npx tsc --noEmit`: exit 0.
+    - `npx expo export --platform android` (to a temp dir): exit 0. The Hermes bundle is 4.4 MB, up from 3.5 MB in T41 because Reanimated is now imported.
+    - `npx expo-doctor`: 20/20. `npx expo install --check`: up to date. `git diff --check`: clean.
+  - **Jest warning:**
+    - Parallel runs printed "A worker process has failed to exit gracefully".
+    - A full in-band run with `--detectOpenHandles` reported no open handles.
+    - A baseline run with **all T42 changes temporarily reverted** printed the same warning, so it isn't caused by T42.
+    - The machine was under heavy load during this task: run times varied from 66 to 421 s. Two cold-cache runs, one with and one without T42, had 25 load timeouts each; both passed on re-run.
+  - **Not verified:** how the animations look and feel on a phone (Jest only checks timing and end states), and reduced motion on a real device.
 
 ## T43 — README finalisation and screenshots
 - **Status:** NOT STARTED

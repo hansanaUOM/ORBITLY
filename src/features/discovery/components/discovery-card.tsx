@@ -1,9 +1,10 @@
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
 import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
-import { Opacity, Radius, Spacing, TouchTarget } from '@/constants/theme';
+import { Motion, Opacity, Radius, Spacing, TouchTarget } from '@/constants/theme';
 import { DiscoveryImage, SOURCE_ICONS } from '@/features/discovery/components/discovery-image';
 import type { DiscoveryItem, DiscoverySource } from '@/features/discovery/types';
 import { FavouriteButton } from '@/features/favourites/components/favourite-button';
@@ -66,6 +67,11 @@ export function getDiscoveryCardLabel(item: DiscoveryItem, isFavourite: boolean)
  * - the card itself → `onPress` (opens Details), labelled with the whole summary;
  * - the `FavouriteButton`, drawn over the image's top-right corner → toggles the favourite only.
  *
+ * Press feedback (T42): while a finger is down the whole card (with its heart) shrinks slightly and
+ * eases back on release. It is driven by the card button's own press-in/press-out (no extra
+ * handlers or nested pressables); press-out also fires when a press is cancelled (e.g. by scrolling),
+ * so the card never stays shrunk. With "reduce motion" on, only the existing opacity feedback is used.
+ *
  * Image: `DiscoveryImage` (expo-image with disk cache; themed placeholder when there is no image or
  * it fails to load; play marker for videos).
  */
@@ -75,11 +81,25 @@ export function DiscoveryCard({ item, onPress, style, testID = 'discovery-card' 
   const date = formatDate(item.publishedAt);
   // News: publisher + date. APOD: date only (the badge already says NASA APOD).
   const meta = [item.source === 'news' ? item.sourceName : null, date].filter(Boolean).join(' · ');
+  const reduceMotion = useReducedMotion();
+  const scale = useSharedValue(1);
+  const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
+  const pressIn = () => {
+    if (!reduceMotion) {
+      scale.set(withTiming(Motion.pressScale, { duration: Motion.pressInMs }));
+    }
+  };
+  // Press-out also fires for a cancelled press, so the card always returns to scale 1.
+  const pressOut = () => {
+    scale.set(reduceMotion ? 1 : withTiming(1, { duration: Motion.pressOutMs }));
+  };
 
   return (
-    <View style={style}>
+    <Animated.View style={[style, animatedStyle]} testID={`${testID}-container`}>
       <Pressable
         onPress={onPress}
+        onPressIn={pressIn}
+        onPressOut={pressOut}
         accessibilityRole="button"
         accessibilityLabel={getDiscoveryCardLabel(item, isFavourite)}
         accessibilityHint="Opens the details"
@@ -123,7 +143,7 @@ export function DiscoveryCard({ item, onPress, style, testID = 'discovery-card' 
         style={styles.favourite}
         testID={`${testID}-favourite`}
       />
-    </View>
+    </Animated.View>
   );
 }
 
