@@ -17,10 +17,10 @@ import {
 import { selectFavourites, selectFavouritesHydrated, toggleFavourite } from '@/features/favourites/favourites-slice';
 import type { FavouriteEntry } from '@/features/favourites/types';
 import { setupStore, type AppStore } from '@/store';
+import { interceptNextRead } from '@/test-utils/async-storage';
 
 // Real store, real T27 slice + persistence listener (AsyncStorage: official mock), real DiscoveryCard
 // and FavouriteButton. Items are real API fixtures through the real normalisers.
-const storage = AsyncStorage as jest.Mocked<typeof AsyncStorage>;
 const asItem = (item: DiscoveryItem | null): DiscoveryItem => {
   if (!item) throw new Error('fixture did not normalise');
   return item;
@@ -217,7 +217,8 @@ describe('FavouritesList — empty state and loading', () => {
 
   it('shows a loading state, never "No favourites yet", until the saved list is loaded', async () => {
     let finishRead: (value: string | null) => void = () => undefined;
-    storage.getItem.mockImplementationOnce(
+    interceptNextRead(
+      'orbitly.favourites.v1.1',
       () =>
         new Promise((resolve) => {
           finishRead = resolve;
@@ -237,7 +238,7 @@ describe('FavouritesList — empty state and loading', () => {
   });
 
   it('says the favourites could not be read (not "none saved") after a storage error', async () => {
-    storage.getItem.mockRejectedValueOnce(new Error('disk unavailable'));
+    interceptNextRead('orbitly.favourites.v1.1', () => Promise.reject(new Error('disk unavailable')));
     await renderList();
     await hydrated();
 
@@ -267,7 +268,7 @@ describe('FavouritesList — users', () => {
     await storeFavourites(1, [entry(NEWS, '2026-12-14T08:00:00.000Z')]);
     await renderList(EMILY);
     await waitFor(() => expect(shownIds()).toEqual([NEWS.id]));
-    storage.getItem.mockImplementationOnce(() => new Promise(() => undefined)); // Michael's read hangs
+    interceptNextRead('orbitly.favourites.v1.2', () => new Promise(() => undefined)); // Michael's read hangs
 
     await act(async () => {
       store.dispatch(signedOut());

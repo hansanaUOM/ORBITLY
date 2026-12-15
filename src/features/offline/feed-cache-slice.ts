@@ -5,9 +5,9 @@ import { isFeedCacheTimestamp, isFeedSource, type FeedSource } from '@/features/
 import type { RootState } from '@/store';
 
 /**
- * In-memory copy of the persisted feed caches (T32), one independent entry per source. It only
- * mirrors what was successfully written to storage; hydration at launch and use by screens come
- * in T33. No storage or network work happens here.
+ * In-memory copy of the persisted feed caches, one independent entry per source. Entries come from
+ * successful storage writes (T32) or the one-time launch hydration (T33), and Home falls back to
+ * them (`useDiscoveryFeed`). No storage or network work happens here.
  */
 export type FeedCacheEntry = {
   /** Never empty. */
@@ -16,11 +16,29 @@ export type FeedCacheEntry = {
   savedAt: string;
 };
 
-export type FeedCacheState = Record<FeedSource, FeedCacheEntry | null>;
+/**
+ * Launch hydration per source (T33):
+ * - `pending`: the stored record hasn't been read yet (the entry may still appear);
+ * - `loaded`: read; the entry is the stored list, or `null` if none was stored / it was invalid;
+ * - `failed`: storage couldn't be read; only lists saved this session can appear.
+ */
+export type FeedCacheHydration = 'pending' | 'loaded' | 'failed';
 
-const initialState: FeedCacheState = { news: null, apod: null };
+export type FeedCacheState = Record<FeedSource, FeedCacheEntry | null> & {
+  hydration: Record<FeedSource, FeedCacheHydration>;
+};
+
+const initialState: FeedCacheState = {
+  news: null,
+  apod: null,
+  hydration: { news: 'pending', apod: 'pending' },
+};
 
 export type FeedCacheSavedPayload = FeedCacheEntry & { source: FeedSource };
+
+export type FeedCacheHydratedPayload =
+  | { source: FeedSource; status: 'loaded'; entry: FeedCacheEntry | null }
+  | { source: FeedSource; status: 'failed' };
 
 /**
  * A defensive check: payloads come from validated storage writes, but a bad dispatch must never
@@ -50,10 +68,39 @@ const feedCacheSlice = createSlice({
       if (current && Date.parse(savedAt) < Date.parse(current.savedAt)) return;
       state[source] = { items, savedAt };
     },
+    /**
+     * The stored record of a source was read at launch. The entry is taken only if it is valid and
+     * newer than one already held, so a late read never replaces a list saved this session. A
+     * failed read never clears anything.
+     */
+    feedCacheHydrated(state, action: PayloadAction<FeedCacheHydratedPayload>) {
+      const { payload } = action;
+      if (!isFeedSource(payload.source)) return;
+      const { source } = payload;
+      if (payload.status === 'failed') {
+        state.hydration[source] = 'failed';
+        return;
+      }
+      state.hydration[source] = 'loaded';
+      const { entry } = payload;
+      if (!entry || !isValidPayload({ source, ...entry })) return;
+      const current = state[source];
+      if (current && Date.parse(entry.savedAt) <= Date.parse(current.savedAt)) return;
+      state[source] = { items: entry.items, savedAt: entry.savedAt };
+    },
+    /**
+     * Forgets the in-memory lists (storage and hydration status untouched). Not used by app code
+     * (the feed cache is public data and survives logout and failures); it resets the shared app
+     * store between tests.
+     */
+    feedCacheCleared(state) {
+      state.news = null;
+      state.apod = null;
+    },
   },
 });
 
-export const { feedCacheSaved } = feedCacheSlice.actions;
+export const { feedCacheSaved, feedCacheHydrated, feedCacheCleared } = feedCacheSlice.actions;
 export const feedCacheReducer = feedCacheSlice.reducer;
 
 const NO_ITEMS: readonly DiscoveryItem[] = [];
@@ -67,3 +114,6 @@ export const selectFeedCacheItems = (state: RootState, source: FeedSource): read
 
 export const selectFeedCacheSavedAt = (state: RootState, source: FeedSource): string | null =>
   state.feedCache[source]?.savedAt ?? null;
+
+export const selectFeedCacheHydration = (state: RootState, source: FeedSource): FeedCacheHydration =>
+  state.feedCache.hydration[source];

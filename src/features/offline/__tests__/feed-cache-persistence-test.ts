@@ -235,7 +235,8 @@ describe('feed cache persistence', () => {
     await settle();
 
     expect(storage.setItem).not.toHaveBeenCalled();
-    expect(store.getState().feedCache).toEqual({ news: null, apod: null });
+    expect(selectFeedCacheEntry(store.getState(), 'news')).toBeNull();
+    expect(selectFeedCacheEntry(store.getState(), 'apod')).toBeNull();
   });
 
   it('news and APOD stay independent: one failing does not affect the other', async () => {

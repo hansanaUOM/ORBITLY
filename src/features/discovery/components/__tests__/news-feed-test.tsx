@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { Text } from 'react-native';
 import { Provider } from 'react-redux';
@@ -37,7 +38,10 @@ const unanswered = () =>
   });
 let onPressItem: jest.Mock;
 
-beforeEach(() => {
+beforeEach(async () => {
+  // T33: stores read the saved feed at creation, and each successful load saves it (T32), so a list
+  // saved by one test would otherwise replace the next test's error/empty state.
+  await AsyncStorage.clear();
   store = setupStore();
   fetchSpy = jest.spyOn(globalThis, 'fetch');
   onPressItem = jest.fn();

@@ -7,6 +7,7 @@ import { Provider } from 'react-redux';
 import { Colors, DefaultColorScheme } from '@/constants/theme';
 import { apodImageCurrent, apodVideoCurrent, newsArticlesPage } from '@/features/discovery/__fixtures__/api-responses';
 import { DiscoveryDetails, OPEN_LINK_ERROR } from '@/features/discovery/components/discovery-details';
+import { DISCOVERY_IMAGE_CACHE_POLICY } from '@/features/discovery/components/discovery-image';
 import { DiscoveryItemView } from '@/features/discovery/components/discovery-item-view';
 import { normalizeApod, normalizeNewsArticle } from '@/features/discovery/normalizers';
 import type { DiscoveryItem } from '@/features/discovery/types';
@@ -73,6 +74,9 @@ describe('DiscoveryDetails — news', () => {
     expect(screen.getByTestId('discovery-details-image')).toHaveProp('source', [
       expect.objectContaining({ uri: NEWS.imageUrl }),
     ]);
+    // T34: the same disk cache as the cards, so a picture seen online can be shown offline.
+    expect(screen.getByTestId('discovery-details-image')).toHaveProp('cachePolicy', DISCOVERY_IMAGE_CACHE_POLICY);
+    expect(DISCOVERY_IMAGE_CACHE_POLICY).toBe('memory-disk');
   });
 
   it('opens "Read full article" in the in-app browser with the article URL', async () => {
@@ -142,6 +146,9 @@ describe('DiscoveryDetails — images and optional fields', () => {
     await fireEvent(screen.getByTestId('discovery-details-image'), 'error', { nativeEvent: { error: 'offline' } });
 
     expect(screen.getByTestId('discovery-details-image-fallback')).toBeOnTheScreen();
+    // T34: an image that can't load (e.g. offline, never cached) never hides the item's text.
+    expect(screen.getByRole('header', { name: APOD.title })).toBeOnTheScreen();
+    expect(screen.getByText(APOD.summary.slice(0, 40), { exact: false })).toBeOnTheScreen();
   });
 
   it('handles a missing date, credit and summary', async () => {

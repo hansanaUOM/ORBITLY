@@ -7,7 +7,10 @@ const NOT_FOUND_MESSAGES: Record<DiscoveryNotFoundReason, string> = {
   'invalid-id': "This link doesn't point to a valid discovery.",
   missing: "This item doesn't exist or is no longer available.",
   unusable: "The server didn't return this item. It may be unavailable right now.",
+  offline: "This item isn't saved on this device. Connect to the internet to load it.",
 };
+
+export const OFFLINE_NOT_FOUND_TITLE = 'Not available offline';
 
 export type DiscoveryItemViewProps = {
   /** From `useDiscoveryItem(id)`. */
@@ -52,8 +55,8 @@ export function DiscoveryItemView({ state, onBack }: DiscoveryItemViewProps) {
       return (
         <Screen edges={edges}>
           <EmptyState
-            icon="search"
-            title="Content not found"
+            icon={state.reason === 'offline' ? 'wifi-off' : 'search'}
+            title={state.reason === 'offline' ? OFFLINE_NOT_FOUND_TITLE : 'Content not found'}
             message={NOT_FOUND_MESSAGES[state.reason]}
             action={state.retry ? { label: 'Try again', onPress: state.retry } : { label: 'Go back', onPress: onBack }}
             testID="discovery-not-found"

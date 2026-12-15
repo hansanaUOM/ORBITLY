@@ -1,8 +1,10 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { renderRouter, screen } from 'expo-router/testing-library';
 
 import { signedIn, signedOut } from '@/features/auth/auth-slice';
 import type { AuthUser } from '@/features/auth/types';
+import { feedCacheCleared } from '@/features/offline/feed-cache-slice';
 import { AppErrorMessages } from '@/services/api/app-error';
 import { baseApi } from '@/services/api/base-api';
 import { SPACEFLIGHT_NEWS_BASE_URL } from '@/services/config';
@@ -36,7 +38,11 @@ const APOD_TITLE = 'Geminid Meteors over MAGIC Telescopes';
 
 let fetchSpy: jest.SpiedFunction<typeof fetch>;
 
-beforeEach(() => {
+beforeEach(async () => {
+  // T33: Home shows a saved list instead of an error/empty state, and every successful load saves
+  // one (T32). Start each test without a saved list, in storage and in the shared store's memory.
+  await AsyncStorage.clear();
+  store.dispatch(feedCacheCleared());
   fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => answerHomeRequests(input));
 });
 

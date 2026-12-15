@@ -3,9 +3,11 @@ import { normalizeApod, normalizeNewsArticles } from '@/features/discovery/norma
 import type { DiscoveryItem } from '@/features/discovery/types';
 import type { FeedSource } from '@/features/offline/feed-cache';
 import {
+  feedCacheHydrated,
   feedCacheReducer,
   feedCacheSaved,
   selectFeedCacheEntry,
+  selectFeedCacheHydration,
   selectFeedCacheItems,
   selectFeedCacheSavedAt,
   type FeedCacheState,
@@ -19,17 +21,22 @@ const APOD: DiscoveryItem[] = [APOD_ITEM];
 const T1 = '2026-12-14T10:00:00.000Z';
 const T2 = '2026-12-14T11:00:00.000Z';
 
-const initial: FeedCacheState = { news: null, apod: null };
-const withNews: FeedCacheState = { news: { items: NEWS, savedAt: T1 }, apod: null };
+// T33: hydration status per source; T32 behaviour is unchanged by it.
+const PENDING: FeedCacheState['hydration'] = { news: 'pending', apod: 'pending' };
+const initial: FeedCacheState = { news: null, apod: null, hydration: PENDING };
+const withNews: FeedCacheState = { news: { items: NEWS, savedAt: T1 }, apod: null, hydration: PENDING };
 
 describe('feedCache slice', () => {
-  it('starts with no cached list for either source', () => {
+  it('starts with no cached list and hydration pending for both sources', () => {
     expect(feedCacheReducer(undefined, { type: 'unknown' })).toEqual(initial);
   });
 
   it('saving news does not affect APOD', () => {
-    const state = feedCacheReducer({ news: null, apod: { items: APOD, savedAt: T1 } }, feedCacheSaved({ source: 'news', items: NEWS, savedAt: T2 }));
-    expect(state).toEqual({ news: { items: NEWS, savedAt: T2 }, apod: { items: APOD, savedAt: T1 } });
+    const state = feedCacheReducer(
+      { news: null, apod: { items: APOD, savedAt: T1 }, hydration: PENDING },
+      feedCacheSaved({ source: 'news', items: NEWS, savedAt: T2 })
+    );
+    expect(state).toEqual({ news: { items: NEWS, savedAt: T2 }, apod: { items: APOD, savedAt: T1 }, hydration: PENDING });
   });
 
   it('saving APOD does not affect news', () => {
@@ -44,7 +51,7 @@ describe('feedCache slice', () => {
   });
 
   it('ignores a save older than the entry already held', () => {
-    const newer: FeedCacheState = { news: { items: [NEWS[1]], savedAt: T2 }, apod: null };
+    const newer: FeedCacheState = { news: { items: [NEWS[1]], savedAt: T2 }, apod: null, hydration: PENDING };
     expect(feedCacheReducer(newer, feedCacheSaved({ source: 'news', items: NEWS, savedAt: T1 }))).toBe(newer);
   });
 
@@ -60,8 +67,60 @@ describe('feedCache slice', () => {
     expect(feedCacheReducer(withNews, action)).toBe(withNews);
   });
 
+  describe('feedCacheHydrated (T33)', () => {
+    it('stores a hydrated entry and marks only that source loaded', () => {
+      const state = feedCacheReducer(initial, feedCacheHydrated({ source: 'news', status: 'loaded', entry: { items: NEWS, savedAt: T1 } }));
+      expect(state).toEqual({ news: { items: NEWS, savedAt: T1 }, apod: null, hydration: { news: 'loaded', apod: 'pending' } });
+    });
+
+    it('marks a source loaded without an entry when nothing (valid) was stored', () => {
+      const state = feedCacheReducer(initial, feedCacheHydrated({ source: 'apod', status: 'loaded', entry: null }));
+      expect(state).toEqual({ news: null, apod: null, hydration: { news: 'pending', apod: 'loaded' } });
+    });
+
+    it('a failed read marks the source failed and never clears an entry', () => {
+      const state = feedCacheReducer(withNews, feedCacheHydrated({ source: 'news', status: 'failed' }));
+      expect(state.news).toBe(withNews.news);
+      expect(state.hydration).toEqual({ news: 'failed', apod: 'pending' });
+    });
+
+    it('a late read never replaces a newer list saved this session', () => {
+      const saved: FeedCacheState = { news: { items: [NEWS[1]], savedAt: T2 }, apod: null, hydration: PENDING };
+      const state = feedCacheReducer(saved, feedCacheHydrated({ source: 'news', status: 'loaded', entry: { items: NEWS, savedAt: T1 } }));
+      expect(state.news).toBe(saved.news);
+      expect(state.hydration.news).toBe('loaded');
+    });
+
+    it('a missing record keeps a list saved this session', () => {
+      const state = feedCacheReducer(withNews, feedCacheHydrated({ source: 'news', status: 'loaded', entry: null }));
+      expect(state.news).toBe(withNews.news);
+    });
+
+    it.each([
+      ['an empty list', { items: [], savedAt: T1 }],
+      ['items of the other source', { items: APOD, savedAt: T1 }],
+      ['an invalid timestamp', { items: NEWS, savedAt: 'yesterday' }],
+    ])('ignores a hydrated entry with %s (status still recorded)', (_label, entry) => {
+      const state = feedCacheReducer(initial, feedCacheHydrated({ source: 'news', status: 'loaded', entry }));
+      expect(state.news).toBeNull();
+      expect(state.hydration.news).toBe('loaded');
+    });
+
+    it('ignores an unknown source', () => {
+      const action = feedCacheHydrated({ source: 'planets', status: 'failed' } as unknown as Parameters<typeof feedCacheHydrated>[0]);
+      expect(feedCacheReducer(initial, action)).toBe(initial);
+    });
+  });
+
   describe('selectors', () => {
-    const state = { feedCache: { news: { items: NEWS, savedAt: T1 }, apod: null } } as RootState;
+    const state = {
+      feedCache: { news: { items: NEWS, savedAt: T1 }, apod: null, hydration: { news: 'loaded', apod: 'failed' } },
+    } as RootState;
+
+    it('return the hydration status of each source', () => {
+      expect(selectFeedCacheHydration(state, 'news')).toBe('loaded');
+      expect(selectFeedCacheHydration(state, 'apod')).toBe('failed');
+    });
 
     it('return the entry, items and savedAt of each source', () => {
       expect(selectFeedCacheEntry(state, 'news')).toEqual({ items: NEWS, savedAt: T1 });

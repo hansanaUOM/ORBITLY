@@ -1,4 +1,4 @@
-import { formatDate } from '@/utils/format-date';
+import { formatDate, formatDateTime } from '@/utils/format-date';
 
 describe('formatDate', () => {
   describe('date-only values (NASA APOD "date")', () => {
@@ -55,4 +55,36 @@ describe('formatDate', () => {
       }
     );
   });
+});
+
+describe('formatDateTime (T33 "Last updated")', () => {
+  // Expected values are built from the same instant in the device's local time zone, so the test
+  // holds in any time zone.
+  const local = (iso: string) => {
+    const date = new Date(iso);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${date.getDate()} ${months[date.getMonth()]} ${date.getFullYear()}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  };
+
+  it('formats a saved timestamp as a local date and 24-hour time', () => {
+    expect(formatDateTime('2026-12-13T08:15:00.000Z')).toBe(local('2026-12-13T08:15:00.000Z'));
+    expect(formatDateTime('2026-12-13T08:15:00.000Z')).toMatch(/^\d{1,2} Dec 2026, \d{2}:\d{2}$/);
+  });
+
+  it('pads hours and minutes', () => {
+    const value = new Date(2026, 0, 5, 7, 4).toISOString(); // 07:04 local
+    expect(formatDateTime(value)).toBe('5 Jan 2026, 07:04');
+  });
+
+  it('accepts more than millisecond precision', () => {
+    expect(formatDateTime('2026-12-13T17:20:18.773837Z')).toBe(local('2026-12-13T17:20:18.773Z'));
+  });
+
+  it.each([null, undefined, '', '   ', '2026-12-13', 'yesterday', '2026-13-45T99:99:00Z', 'Not a date'])(
+    'returns null for %p (no time to show)',
+    (value) => {
+      expect(formatDateTime(value)).toBeNull();
+    }
+  );
 });

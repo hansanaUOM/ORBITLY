@@ -123,6 +123,8 @@ describe('DiscoveryCard', () => {
       ]);
       expect(image).toHaveProp('recyclingKey', apodVideo.id);
       expect(image).toHaveProp('contentFit', 'cover');
+      // T34: kept on disk (and in memory) so a picture seen online can be shown again offline.
+      expect(image).toHaveProp('cachePolicy', 'memory-disk');
       expect(screen.queryByTestId('discovery-card-image-fallback')).toBeNull();
     });
 

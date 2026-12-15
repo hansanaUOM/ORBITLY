@@ -7,6 +7,14 @@ import { Radius, Spacing } from '@/constants/theme';
 import type { DiscoveryItem, DiscoverySource } from '@/features/discovery/types';
 import { useTheme } from '@/hooks/use-theme';
 
+/**
+ * expo-image cache policy for every discovery picture (cards, the APOD highlight, Details). The
+ * documented `memory-disk` keeps a decoded copy in memory (instant when returning to a screen) and
+ * stores the downloaded file on disk, so a picture loaded once can be shown again offline. The
+ * placeholder covers pictures that were never loaded or are no longer cached.
+ */
+export const DISCOVERY_IMAGE_CACHE_POLICY = 'memory-disk' as const;
+
 /** Icon per source: the badge in `DiscoveryCard` and the image placeholder. */
 export const SOURCE_ICONS: Record<DiscoverySource, IconName> = {
   news: 'file-text',
@@ -26,7 +34,7 @@ export type DiscoveryImageProps = {
 /**
  * The picture area of a discovery item (T23, shared with the APOD highlight in T25).
  *
- * - expo-image with its default disk cache (previously seen images work offline) and
+ * - expo-image with an explicit memory + disk cache (previously seen images work offline) and
  *   `recyclingKey`, so recycled list rows never show the previous item's picture while loading.
  * - A themed placeholder (the source icon) when `imageUrl` is `null` or the image fails to load. The
  *   failed URL is remembered, so a reused view showing another item tries that item's image.
@@ -45,6 +53,7 @@ export function DiscoveryImage({ item, aspectRatio, placeholderIconSize = 40, te
           source={{ uri: item.imageUrl ?? undefined }}
           style={styles.image}
           contentFit="cover"
+          cachePolicy={DISCOVERY_IMAGE_CACHE_POLICY}
           recyclingKey={item.id}
           transition={{ duration: 200, skipOnCacheHit: 'all' }}
           accessible={false}

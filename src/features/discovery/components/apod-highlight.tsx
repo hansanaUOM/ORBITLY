@@ -5,18 +5,16 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
 import { Opacity, Radius, Spacing, TouchTarget } from '@/constants/theme';
-import { useGetRecentApodQuery } from '@/features/discovery/api/apod-api';
 import { DiscoveryImage } from '@/features/discovery/components/discovery-image';
+import { useDiscoveryFeed } from '@/features/discovery/hooks/use-discovery-feed';
 import type { DiscoveryItem } from '@/features/discovery/types';
+import { LastUpdatedNotice } from '@/features/offline/components/last-updated-notice';
 import { useTheme } from '@/hooks/use-theme';
 import { toAppError } from '@/services/api/app-error';
 import { formatDate } from '@/utils/format-date';
 
-/**
- * Days searched for the latest APOD. A few days (not 1) so a day NASA skipped, or today's picture
- * not being published yet, still leaves the most recent one in the result (newest first).
- */
-export const APOD_HIGHLIGHT_DAYS = 3;
+/** Days searched for the latest APOD (see `use-discovery-feed.ts`). */
+export { APOD_HIGHLIGHT_DAYS } from '@/features/discovery/hooks/use-discovery-feed';
 
 const FEATURED_ASPECT_RATIO = 4 / 3;
 const SECTION_TITLE = 'Astronomy Picture of the Day';
@@ -41,15 +39,21 @@ export function getApodHighlightLabel(item: DiscoveryItem): string {
  * Featured APOD section on Home (T25). Owns its own RTK Query request, independent of the news
  * feed: its loading, error (Retry → this query's `refetch` only) and empty states are compact
  * cards, so Home never blanks or blocks the news because of APOD (decision D6).
+ *
+ * Content comes from `useDiscoveryFeed('apod')` (T33): the newest live picture, otherwise the newest
+ * saved one with a "Last updated" notice.
  */
 export function ApodHighlight({ onPressItem, testID = 'apod-highlight' }: ApodHighlightProps) {
-  const { data, error, isError, refetch } = useGetRecentApodQuery({ days: APOD_HIGHLIGHT_DAYS });
-  const latest = data?.[0];
+  const feed = useDiscoveryFeed('apod');
+  const { refetch } = feed;
+  const latest = feed.items[0];
 
   let content;
   if (latest) {
     content = <FeaturedApod item={latest} onPress={() => onPressItem(latest)} testID={testID} />;
-  } else if (data) {
+  } else if (feed.isLoading) {
+    content = <CompactLoading testID={`${testID}-loading`} />;
+  } else if (feed.isEmpty) {
     // A valid but empty response (nothing published in the window): not an error.
     content = (
       <CompactNotice
@@ -61,22 +65,21 @@ export function ApodHighlight({ onPressItem, testID = 'apod-highlight' }: ApodHi
         testID={`${testID}-empty`}
       />
     );
-  } else if (isError) {
-    // `isError` is false while a Retry is in flight, so the loading card replaces this meanwhile.
+  } else {
+    // Only reached with an error: `isError` is false while a Retry is in flight, so the loading
+    // card replaces this meanwhile.
     content = (
       <CompactNotice
         icon="alert-triangle"
         iconColor="danger"
         title="Couldn't load the picture of the day"
-        message={toAppError(error).message}
+        message={toAppError(feed.error).message}
         actionLabel="Retry"
         onAction={() => void refetch()}
         isAlert
         testID={`${testID}-error`}
       />
     );
-  } else {
-    content = <CompactLoading testID={`${testID}-loading`} />;
   }
 
   return (
@@ -84,6 +87,9 @@ export function ApodHighlight({ onPressItem, testID = 'apod-highlight' }: ApodHi
       <ThemedText type="heading" accessibilityRole="header">
         {SECTION_TITLE}
       </ThemedText>
+      {latest && feed.origin === 'cache' && (
+        <LastUpdatedNotice subject="picture" savedAt={feed.savedAt} testID={`${testID}-last-updated`} />
+      )}
       {content}
     </View>
   );

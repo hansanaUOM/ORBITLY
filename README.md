@@ -52,8 +52,10 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Favourites tab: every saved news and APOD item, newest saved first, from local storage only (no network); the heart removes an item at once; tapping a card opens Details; "No favourites yet" with an Explore button to Home; a loading state while favourites load | Implemented |
 | Connectivity monitoring: one NetInfo subscription at app start, mapped to online / offline / unknown in Redux (`useIsOnline()`) | Implemented |
 | Offline banner: "You're offline — showing saved content" above every signed-in screen (Home, Favourites, Profile, Details) while the device is offline; hidden when online or still unknown | Implemented |
-| Feed cache: the last successful news and APOD lists saved to the device (write-on-success only; not shown yet) | Implemented |
-| Cached feed on Home, offline Details, auto-refresh on reconnect | Planned |
+| Feed cache: the last successful news and APOD lists saved to the device (write-on-success only) | Implemented |
+| Saved lists on Home: loaded at launch, shown per section when live data isn't available (offline, failure, empty response) with "Saved news · Last updated …"; works on an offline cold start | Implemented |
+| Offline Details: items from Home's lists, the saved feed or favourites open fully offline without a request; anything else says "Not available offline" (no waiting for a timeout) | Implemented |
+| Auto-refresh on reconnect | Planned |
 | Profile tab: name, username, email, avatar with fallback icon | Implemented |
 | Space-themed design tokens (colours, spacing, radii, typography), dark by default | Implemented |
 | Feather icons via a shared `Icon` component | Implemented |
@@ -291,8 +293,8 @@ All styling comes from `src/constants/theme.ts`:
 |---|---|---|---|
 | Access/refresh tokens, minimal profile | `expo-secure-store` | Encrypted Keychain/Keystore, as the assignment requires | Storage service implemented (T11); used by login from T13 |
 | Favourites (per user) | AsyncStorage (`orbitly.favourites.v1.<userId>`) | Non-sensitive; must survive restarts and work offline | Implemented (T27): full item snapshots, validated on load, kept on logout |
-| Last successful feed (news, APOD) | AsyncStorage (`orbitly.feedCache.v1.news`, `orbitly.feedCache.v1.apod`) | Offline browsing | Implemented (T32): saved on success only; shown offline from T33 |
-| Images | `expo-image` disk cache | Previously viewed images available offline | Used by the Profile avatar (T16); feed images planned |
+| Last successful feed (news, APOD) | AsyncStorage (`orbitly.feedCache.v1.news`, `orbitly.feedCache.v1.apod`) | Offline browsing | Implemented: saved on success only (T32), loaded at launch and shown on Home (T33) |
+| Images | `expo-image` disk cache (`cachePolicy="memory-disk"` on discovery images) | Previously viewed images available offline | Implemented: cards, APOD highlight and Details (T34), Profile avatar (T16). Pictures never loaded online show the placeholder |
 
 **Feed cache (T32).** After the news list or the recent-APOD list loads successfully, a listener saves it to AsyncStorage as `{ version, source, savedAt, items }`, with full item snapshots. News and APOD are stored and updated separately. The cache is only ever replaced by a newer, successful, valid and non-empty list:
 
@@ -300,7 +302,28 @@ All styling comes from `src/constants/theme.ts`:
 - A slow, older request that finishes after a newer one is ignored.
 - Writes happen one at a time, and the in-memory copy in Redux is updated only after a write succeeds.
 
-On load, the whole record is validated (version, source, timestamp and every item); anything else is treated as invalid. Showing the cache when offline comes in T33.
+On load, the whole record is validated (version, source, timestamp and every item); anything else is treated as invalid.
+
+**Showing saved lists on Home (T33).** When the app starts, both saved lists are read in the background. Nothing waits for this: sign-in restoration, the splash screen and navigation carry on as before. Each Home section (APOD and news) then picks what to show on its own, through `useDiscoveryFeed(source)`:
+
+| Live request | Saved list | Section shows |
+|---|---|---|
+| Returned items | any | Live items |
+| Loading, failed, or returned an empty list | Present | Saved items + "Saved news · Last updated 13 Dec 2026, 09:15" |
+| Failed / empty | None (after it was read) | The existing error (Retry) / empty state |
+| Any | Still being read | The loading state (never an early error) |
+
+A late read never replaces a newer list saved during the same session, and a failed read never clears anything. Retry and pull-to-refresh refetch only their own section.
+
+**Offline Details (T34).** Details looks for the item on the device first, in this order:
+
+1. lists already loaded in this session (RTK Query's memory cache);
+2. the saved news/APOD lists;
+3. the signed-in user's favourites, which store complete items.
+
+Only if none has it does Details request the item. While offline it doesn't try. It waits if the saved lists or favourites are still loading, and otherwise shows "Not available offline" straight away, instead of a network error after a timeout. Once the connection is back, it loads the item automatically.
+
+> **Two different caches.** On Android, React Native's HTTP client also keeps a short-lived HTTP cache (Spaceflight News responses may be reused for up to 10 minutes, APOD for 1 minute). A section served from that cache looks live and has no "Last updated" label. Only Orbitly's own saved lists show the label.
 
 **Favourites persistence (T27).** Each user's favourites are saved under their own key as full item snapshots (so they can be shown offline), newest first.
 - They load automatically after sign-in or when the app restores a saved session, and they stay on the device after logout.

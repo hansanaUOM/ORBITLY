@@ -4,9 +4,11 @@ import { authReducer } from '@/features/auth/auth-slice';
 import { startFavouritesPersistence, type FavouritesStartListening } from '@/features/favourites/favourites-persistence';
 import { favouritesReducer } from '@/features/favourites/favourites-slice';
 import { connectivityReducer } from '@/features/offline/connectivity-slice';
+import { startFeedCacheHydration } from '@/features/offline/feed-cache-hydration';
 import { startFeedCachePersistence, type FeedCacheStartListening } from '@/features/offline/feed-cache-persistence';
 import { feedCacheReducer } from '@/features/offline/feed-cache-slice';
 import { baseApi } from '@/services/api/base-api';
+import { storeInitialised } from '@/store/actions';
 import { redactSensitiveActionArgs } from '@/store/devtools';
 
 const rootReducer = combineReducers({
@@ -33,6 +35,7 @@ export function setupStore(preloadedState?: PreloadedState) {
   const listenerMiddleware = createListenerMiddleware();
   startFavouritesPersistence(listenerMiddleware.startListening as FavouritesStartListening);
   startFeedCachePersistence(listenerMiddleware.startListening as FeedCacheStartListening);
+  startFeedCacheHydration(listenerMiddleware.startListening as FeedCacheStartListening);
 
   const store = configureStore({
     reducer: rootReducer,
@@ -54,7 +57,7 @@ export function setupStore(preloadedState?: PreloadedState) {
   });
   // Listeners react to actions, so a store created with a signed-in user (tests) needs one action
   // to load that user's favourites. A no-op for every reducer.
-  store.dispatch({ type: 'store/initialised' });
+  store.dispatch(storeInitialised());
   return store;
 }
 
