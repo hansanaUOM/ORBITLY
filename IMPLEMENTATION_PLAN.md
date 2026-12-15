@@ -46,7 +46,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | 4 – Main application | T23–T29 | NOT STARTED |
 | 5 – Offline-first (mandatory) | T30–T36 | NOT STARTED |
 | 6 – Testing & quality | T37–T40 | NOT STARTED |
-| 7 – Finalisation | T41–T46 | IN PROGRESS (T41, T42 completed) |
+| 7 – Finalisation | T41–T46 | IN PROGRESS (T41, T42 completed; T43 README done, screenshots pending) |
 
 **Requirement → task traceability**
 
@@ -2618,12 +2618,55 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **Not verified:** how the animations look and feel on a phone (Jest only checks timing and end states), and reduced motion on a real device.
 
 ## T43 — README finalisation and screenshots
-- **Status:** NOT STARTED
+- **Status:** README COMPLETED (2026-12-15). Screenshots PENDING: the user must capture them on a physical phone (REQUIRED manual step). The README links no images until the files exist.
 - **Objective:** Final README: screenshots, accurate feature list, architecture, state-management reasoning, Key decisions.
 - **Prerequisites:** T41 (T42 if done)
 - **Scope:** User captures screenshots into `docs/screenshots/`; Claude updates README text and links.
 - **Acceptance criteria:** No "planned" items remain that are actually implemented (and vice versa).
 - **Expected outcome:** Submission-quality README.
+- **Outcome:**
+  - **README restructured, not replaced.** Most existing content is kept; the order is now:
+    1. intro (problem, value, offline-first, highlights, status, no backend);
+    2. Screenshots (pending table);
+    3. Features, grouped by area;
+    4. Tech stack (packages the app actually uses, each with its purpose);
+    5. External APIs;
+    6. Architecture (layers, accurate folder tree, navigation, API and normalisation, authentication);
+    7. a new **State management** section with a data-ownership table and the reasoning;
+    8. a new **Offline-first design** section (a Mermaid data-flow diagram, 8 behaviour rules, images-offline limits, storage overview, verification checklist A–E);
+    9. Design system, accessibility and motion;
+    10. Getting started (real clone URL);
+    11. **Testing and quality** (a quality-checks table, then the suites by area in a collapsible block);
+    12. Maestro, Manual QA, Key decisions (now 14), Future backend, Academic information, License.
+  - **Outdated statements corrected:**
+    - the Tech stack said Reanimated was "not used directly by app code";
+    - Key decision 2 said RTK Query "provides refetch-on-reconnect", contradicting decision 10 (D13);
+    - the test results were T37's (72 suites, 1184 tests);
+    - "Maestro … covers the main journey" implied a run that never happened. Maestro is now marked **written but not run**, with no result claimed;
+    - the folder tree listed `services/api` twice and lacked `hooks/use-hide-splash-screen`, `store/actions` and `devtools`, `test-utils/`, `test/`, `docs/` and `.maestro/`;
+    - "Status" columns that marked everything "Implemented"/"Installed" were removed;
+    - the Jest "worker failed to exit" note now says it isn't limited to cold runs (seen on warm runs under load in T42; no open handles in-band);
+    - the prerequisites no longer require an emulator;
+    - the "Typed routes" and "CSS imports" notes moved out of the Maestro section.
+  - **New Key decisions:** no custom backend; shared token-based components; accessibility built into components; motion is cosmetic and optional. Existing decisions are kept, and D13 is reflected consistently.
+  - **Accuracy verification:**
+    - every quoted UI string was checked against the source with grep (offline banner, "Not available offline", "Couldn't update …", "You're still viewing saved content.", "Saved … · Last updated …", "N saved items · newest first", "Registration request sent", "Incorrect username or password.", Home section titles, tab titles);
+    - `NEWS_FEED_LIMIT` = 20 and `APOD_HIGHLIGHT_DAYS` = 3;
+    - versions come from `package.json`, scripts from `package.json` `scripts`, and the clone URL from `git remote -v`;
+    - every listed package was confirmed by grep to be imported by app code.
+  - **Screenshots:**
+    - `docs/screenshots/README.md` is the capture guide: Expo Go on a phone, no emulator. It gives required states, steps and filenames: `login.png`, `home.png`, `details.png`, `favourites.png`, `offline-home.png`, `profile.png`, plus optional `register.png` and `offline-not-available.png`.
+    - **None captured.** The README lists them as "Pending capture" with no image links.
+  - **Link check:** a script (GitHub slug rules) found 35 links in README.md with 0 broken anchors or missing files, and 0 active image references.
+  - **Checks (actual):**
+    - First coverage run: 12 suites failed, all environmental. There were 12 × 15 s timeouts, and suites failed to start with Windows `realpath` "unknown error"s on existing files, under heavy machine load (491 s).
+    - **Re-run (warm):** `npx jest --coverage`: 75/75 suites and 1249/1249 tests pass, Jest exit 0 (113 s). Statements 98.54%, branches 97.05%, functions 97.86%, lines 98.72%.
+    - `npm run lint`: 0 problems. `npx tsc --noEmit`: exit 0.
+    - `npx expo export --platform android` (to a temp dir): exit 0.
+    - `npx expo-doctor`: 20/20. `npx expo install --check`: up to date. `git diff --check`: clean.
+  - **Open for the user:**
+    - capture the screenshots (T43 follow-up: then the README gallery is added);
+    - `LICENSE` is still the Expo template's MIT file (Copyright 650 Industries). The README now says so; replacing it is the user's decision.
 
 ## T44 — AI_USAGE.md finalisation
 - **Status:** NOT STARTED

@@ -2,108 +2,402 @@
 
 > **Explore Beyond the Ordinary.**
 
-Orbitly is a cross-platform mobile app (Android & iOS) built with **Expo** and **React Native** for exploring astronomy pictures, spaceflight news and scientific discoveries. You can save the discoveries you like and keep browsing them **offline**.
+Orbitly is a cross-platform mobile app for Android and iOS, built with **Expo**, **React Native** and **TypeScript**. It brings spaceflight news and NASA's Astronomy Picture of the Day into one place. You can save the discoveries you care about and keep reading them **without a connection**.
 
-> **Project status:** all mandatory features, including the offline-first twist, are implemented and covered by automated tests (see [Testing](#testing)). Branding (T41) and the bonus Reanimated interactions (T42) are done. Remaining work is finalisation: screenshots, documentation, the release build and the demo video (tasks T43–T46 in [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md)). On-device checks are listed in the [Manual QA checklist](#manual-qa-checklist-physical-phone).
+Space news and astronomy imagery are spread across many websites, and reading them usually needs a steady connection. That isn't available in flight, on poor mobile data or in remote areas. Orbitly is built **offline-first**, the mandatory twist of this assignment:
+- every successful load is kept on the device;
+- saved content stays readable offline;
+- the app refreshes by itself when the connection returns;
+- a failed refresh never destroys what you already have.
+
+**Highlights**
+
+- Sign in with the DummyJSON demo account (registration is simulated by DummyJSON, see [Authentication](#authentication)). The session is stored in the device Keychain/Keystore.
+- **Home:** the latest spaceflight news plus a featured NASA Astronomy Picture of the Day. Each section has its own loading, error and empty state.
+- **Details** by ID; full content, in-app browser for the original article.
+- **Favourites:** saved per user, kept after restarts and logout, and readable offline.
+- **Offline-first:** saved lists with a "Last updated" time, an offline banner, offline Details, automatic refresh on reconnection, and a non-blocking notice when a refresh fails.
+- An accessible, dark, space-themed design system with Feather icons and 48 dp touch targets.
+- **Bonus:** subtle Reanimated feedback on the favourite heart and on card presses, which respects the phone's reduce-motion setting.
+
+> **Project status:** every mandatory feature and the bonus are implemented and covered by automated tests (see [Testing and quality](#testing-and-quality)). What remains:
+> - the screenshots, which must be captured on a phone ([Screenshots](#screenshots));
+> - the release-build check (T45);
+> - the demo video (T46).
+>
+> Orbitly has **no custom backend**: it calls three public APIs directly and keeps its data on the device.
 
 ---
 
 ## Contents
-1. [Overview](#overview)
+1. [Screenshots](#screenshots)
 2. [Features](#features)
-3. [Offline-first](#offline-first-mandatory-feature)
-4. [Tech stack](#tech-stack)
-5. [External APIs](#external-apis)
-6. [Architecture](#architecture)
-7. [Getting started](#getting-started)
-8. [Testing](#testing)
-9. [Manual QA checklist](#manual-qa-checklist-physical-phone)
-10. [Screenshots](#screenshots)
-11. [Key decisions](#key-decisions)
-12. [Future backend](#future-nodejs-backend)
-13. [Academic information](#academic-information)
+3. [Tech stack](#tech-stack)
+4. [External APIs](#external-apis)
+5. [Architecture](#architecture)
+6. [State management](#state-management)
+7. [Offline-first design](#offline-first-design)
+8. [Design system, accessibility and motion](#design-system-accessibility-and-motion)
+9. [Getting started](#getting-started)
+10. [Testing and quality](#testing-and-quality)
+11. [Manual QA checklist](#manual-qa-checklist-physical-phone)
+12. [Key decisions](#key-decisions)
+13. [Future backend](#future-nodejs-backend)
+14. [Academic information](#academic-information)
 
 ---
 
-## Overview
+## Screenshots
 
-Space news and astronomy imagery are spread across many sources and usually need a constant connection to read. Orbitly brings astronomy pictures and spaceflight news into one place, lets users keep the discoveries they care about, and keeps that content available when the connection drops (in flight, on poor mobile data, or in remote areas).
+> **Not captured yet.** Each screenshot must be a genuine capture from a physical phone running Orbitly in Expo Go. The capture steps, required states and filenames are in [`docs/screenshots/README.md`](docs/screenshots/README.md). This section will show the images once the files exist; until then it deliberately links to none.
+
+| Screen | File | What it shows | Status |
+|---|---|---|---|
+| Login | `docs/screenshots/login.png` | Signed out, Orbitly emblem, tagline, demo-account hint | Pending capture |
+| Home | `docs/screenshots/home.png` | Greeting, Astronomy Picture of the Day, space news cards (online) | Pending capture |
+| Details | `docs/screenshots/details.png` | A news article with image, source, date, summary, saved heart | Pending capture |
+| Favourites | `docs/screenshots/favourites.png` | Two or more saved items, newest first | Pending capture |
+| Offline Home | `docs/screenshots/offline-home.png` | Offline banner plus saved lists with "Last updated" | Pending capture |
+| Profile | `docs/screenshots/profile.png` | Avatar, name, username, email, Log out | Pending capture |
 
 ## Features
 
-| Feature | Status |
-|---|---|
-| Navigation: separate auth flow, bottom tabs (Home, Favourites, Profile), Home → Details stack with typed route params | Implemented |
-| Login/registration form validation rules (pure, tested) | Implemented |
-| DummyJSON auth API layer: login, simulated registration, current user (RTK Query; tokens kept out of Redux) | Implemented |
-| Login screen: validation, DummyJSON sign-in, session saved to SecureStore before entering the app, friendly errors, demo-account hint | Implemented |
-| Registration screen: validation, simulated DummyJSON registration, return to Login with the username pre-filled and an honest notice | Implemented |
-| Secure session storage service (Keychain / Keystore via `expo-secure-store`) | Implemented |
-| Session restore on launch (offline, splash kept until checked, retry on storage errors) | Implemented |
-| Logout: deletes the saved session from SecureStore first, then signs out and clears the API cache; stays signed in with a retry if deletion fails | Implemented |
-| Spaceflight News API layer: latest articles and single article by ID (RTK Query; validated, normalised to `DiscoveryItem`, typed errors) | Implemented |
-| NASA APOD API layer (APOD Basic API, no key): recent pictures and one picture by date (RTK Query; validated, normalised, typed errors) | Implemented |
-| Discovery card: image with placeholder, News/APOD badge, title, date, summary, favourite heart, one accessible button (Home and Favourites) | Implemented |
-| Home: Spaceflight News feed (cards, loading, error with Retry, empty state, pull-to-refresh; tapping a card opens its details route by ID) | Implemented |
-| Home: "Hello, <first name>" greeting and a featured NASA Astronomy Picture of the Day (own loading, error with Retry, and empty state; independent of the news feed; tapping it opens its details route by ID) | Implemented |
-| Loading, error (with retry) and empty states | Implemented (Home news and APOD, Details, Favourites) |
-| Details screen (loaded by ID only; from the cache when possible, otherwise fetched): full content, image or placeholder, video still frame, "Read full article" / "Open on NASA" in the in-app browser (HTTPS links only), loading / retryable error / not-found states | Implemented |
-| Favourites data layer: per-user Redux state with full item snapshots, saved to AsyncStorage, restored after sign-in or app restart, kept on logout | Implemented |
-| Favourite toggle: a heart on every news card and on the Details screen (news and APOD), updating everywhere at once and saved per user | Implemented |
-| Favourites tab: every saved news and APOD item, newest saved first, from local storage only (no network); the heart removes an item at once; tapping a card opens Details; "No favourites yet" with an Explore button to Home; a loading state while favourites load | Implemented |
-| Connectivity monitoring: one NetInfo subscription at app start, mapped to online / offline / unknown in Redux (`useIsOnline()`) | Implemented |
-| Offline banner: "You're offline — showing saved content" above every signed-in screen (Home, Favourites, Profile, Details) while the device is offline; hidden when online or still unknown | Implemented |
-| Feed cache: the last successful news and APOD lists saved to the device (write-on-success only) | Implemented |
-| Saved lists on Home: loaded at launch, shown per section when live data isn't available (offline, failure, empty response) with "Saved news · Last updated …"; works on an offline cold start | Implemented |
-| Offline Details: items from Home's lists, the saved feed or favourites open fully offline without a request; anything else says "Not available offline" (no waiting for a timeout) | Implemented |
-| Auto-refresh on reconnect: when the device comes back online, the news and APOD refresh once each, automatically; saved content stays on screen until the new data arrives | Implemented |
-| Refresh-failure notice: if updating the news or the APOD fails while their cards are shown, a small "Couldn't update … You're still viewing saved content." notice with Retry appears above that section only; the cards, saved lists and favourites stay as they are (not shown while offline, where the banner applies) | Implemented |
-| Profile tab: name, username, email, avatar with fallback icon | Implemented |
-| Space-themed design tokens (colours, spacing, radii, typography), dark by default | Implemented |
-| Feather icons via a shared `Icon` component | Implemented |
-| Reusable accessible controls: `Button`, `IconButton`, `TextField` | Implemented |
-| Reusable layout components: `Screen` (safe area, tablet max width), `Card`, `LoadingState`/`ErrorState`/`EmptyState` | Implemented |
-| **Bonus (T42): smooth Reanimated interactions.** The favourite heart pops when an item is added and dips when it is removed, then settles. Discovery cards shrink slightly while pressed. Both respect the system "reduce motion" setting. | Implemented |
+Every feature below is implemented and covered by automated tests. On-device checks are in the [Manual QA checklist](#manual-qa-checklist-physical-phone).
 
-## Offline-first (mandatory feature)
+**Accounts and session**
+- **Login** with inline validation and DummyJSON sign-in.
+  - The session (tokens and a minimal profile) is saved to SecureStore *before* the app opens.
+  - Errors are friendly, and the demo account is shown on the Login screen.
+- **Registration**, simulated by DummyJSON.
+  - The form validates all six fields and sends `POST /users/add`.
+  - DummyJSON returns a user but **doesn't save it**, so Orbitly returns to Login with the username filled in and an honest notice. It never pretends the account exists.
+- **Session restore** at launch. It works offline, and the splash stays up until it's done. A storage error shows a "Try again" screen instead of signing the user out.
+- **Background session check:** an expired access token is renewed silently. Being offline never signs you out.
+- **Logout** deletes the saved session first, then signs out and clears the API cache. If deletion fails, the user stays signed in and can try again.
+- **Profile tab:** avatar (with a fallback icon), name, username and email. Home greets the user by first name ("Hello, Emily").
 
-Orbitly is designed to work **offline-first**:
+**Discovery**
+- **Home**, in two independent sections:
+  - a featured **NASA Astronomy Picture of the Day** (the newest of the last 3 days);
+  - the latest **Space news** (20 articles from the Spaceflight News API).
+  - Each section has its own loading, error-with-Retry and empty state. Pull-to-refresh is available, and an APOD outage never breaks the news, or vice versa.
+- **Discovery cards:** image or placeholder, News/APOD badge, title, publisher, date, summary and a favourite heart. Each card is one accessible button.
+- **Details** receives only an item ID (`/discovery/news-41418`, `/discovery/apod-2026-12-13`).
+  - It shows the full content: picture or video still frame, title, source, date, author or credit, and summary.
+  - **Read full article** / **Open on NASA** open in an in-app browser (HTTPS links only).
+  - It has loading, retryable error, not-found and invalid-link states.
 
-1. **Online:** discovery content is fetched from the public APIs.
-2. **Cache on success only:** the last *successful, valid* list is saved on the device. A failed, empty or malformed response **never** overwrites it.
-3. **Offline banner:** a banner appears as soon as the device loses connectivity.
-4. **Offline browsing:** the previously loaded list and its details are still available, with a "Last updated" time.
-5. **Offline favourites:** favourites are stored as full snapshots on the device, so they open without internet and survive restarts.
-6. **Auto-refresh:** when connectivity returns, the feed refreshes automatically.
-7. **Safe failure:** if the refresh fails, the cached list and favourites stay as they are, and a non-blocking "Couldn't update …" notice with Retry appears above the affected section (news and APOD separately).
+**Favourites**
+- A heart on every card and on Details. It updates everywhere at once and is disabled until the user's favourites have loaded.
+- The **Favourites tab** lists every saved news article and picture, newest first.
+  - It reads only from the device (no network), so it works offline.
+  - It has empty ("No favourites yet" with **Explore**), loading and read-error states.
+- Saved per user as complete item snapshots in AsyncStorage. They survive restarts and are kept after logout.
 
-> The app can only show content that has been downloaded at least once. It cannot fetch new information without a connection.
+**Offline-first** (details in [Offline-first design](#offline-first-design))
+- The last successful news list and picture list are saved on the device, **only after a successful, valid response**.
+- On launch, the saved lists are loaded and shown with "Saved news · Last updated …", even on an offline cold start.
+- An **offline banner** ("You're offline — showing saved content") appears above every signed-in screen.
+- **Details offline:** anything on Home, in the saved lists or in favourites opens without a request. Anything else says "Not available offline" at once, without waiting for a timeout.
+- **Automatic refresh** of both sections when the connection returns.
+- **Refresh failure:** a small "Couldn't update …" notice with Retry. The saved lists and favourites are never touched.
+
+**Interface**
+- A space-themed design system (colour, spacing, radius, typography and motion tokens) with Feather icons.
+- Accessible controls: roles, labels and states, 48 dp touch targets, WCAG AA text contrast, and text that grows with the system font size.
+- Responsive layout: content is limited to 800 dp on wide screens.
+- **Bonus (Reanimated):**
+  - the favourite heart pops when an item is added and dips when it is removed;
+  - cards shrink slightly while pressed;
+  - both are skipped when the phone's reduce-motion setting is on.
+- An Orbitly app icon, Android adaptive and themed icons, a branded splash screen, and the emblem on Login.
+
+## Tech stack
+
+Only packages that the app actually uses are listed. A few template dependencies are installed but unused (see `CLAUDE.md` §3.12).
+
+| Area | Technology | Used for |
+|---|---|---|
+| Framework | Expo SDK 58, React Native 0.88, React 19, TypeScript 6 (`strict`) | The app itself; runs in Expo Go |
+| Navigation | Expo Router 58 (built on React Navigation) | File-based routes, `Stack.Protected` auth guard, bottom tabs, typed routes |
+| State | Redux Toolkit 2 + React Redux 9 | Slices (auth, favourites, connectivity, feed cache) and listener middleware |
+| Data fetching | RTK Query (part of Redux Toolkit) | All API requests: caching, loading/error state, request de-duplication |
+| Secure storage | `expo-secure-store` | The session (tokens + minimal profile) in the iOS Keychain / Android Keystore |
+| Local storage | `@react-native-async-storage/async-storage` 2.2 | Favourites (per user) and the offline feed cache |
+| Connectivity | `@react-native-community/netinfo` 12 | Online / offline / unknown state, offline banner, refresh on reconnect |
+| Images | `expo-image` | Card, APOD, Details and avatar images with a memory and disk cache |
+| Links | `expo-web-browser` | Opening the original article / NASA page in an in-app browser |
+| Animation | `react-native-reanimated` 4.7 | Favourite-heart and card-press feedback (bonus) |
+| Icons | Feather via `@react-native-vector-icons/feather` 14 | All icons, through one shared `Icon` component (works in Expo Go) |
+| Launch | `expo-splash-screen` | Splash kept up until the saved session has been checked |
+| Layout | `react-native-safe-area-context` | Safe areas on every screen and under the offline banner |
+| Quality | ESLint 9 (`eslint-config-expo`), `tsc --noEmit` | Linting and type checks |
+| Testing | Jest 30 (`jest-expo`), React Native Testing Library 14, `expo-router/testing-library` | Unit, component and full-route integration tests |
+| E2E (optional) | Maestro | One flow, written but **not yet run** (see [Maestro](#end-to-end-flow-maestro-optional-not-yet-run)) |
+
+## External APIs
+
+| API | Used for | Auth / key |
+|---|---|---|
+| [DummyJSON](https://dummyjson.com/docs/auth) | Login (`/auth/login`), current user (`/auth/me`), token refresh (`/auth/refresh`), simulated registration (`/users/add`) | None |
+| [Spaceflight News API v4](https://api.spaceflightnewsapi.net/v4/docs/) | Space news articles (`/v4/articles/`, `/v4/articles/{id}/`) | None |
+| [NASA APOD Basic API](https://api.nasa.gov/assets/files/apod/APOD-APIs-and-RSS-info.pdf) | Astronomy Picture of the Day (`science.nasa.gov/wp-json/wp/v2/apod-basic`: recent entries by date range, one entry by date) | None |
+
+All three are public, so **no API keys or environment variables are needed**. Every base URL lives in one module, `src/services/config.ts`.
+
+> ⚠️ NASA retired the original APOD API (`api.nasa.gov/planetary/apod`) on 1 December 2026; it returned HTTP 503 during development checks. Orbitly uses NASA's replacement **APOD Basic** JSON API, which needs no API key. The picture is still a separate section with its own error and cache handling, so the news keeps working if NASA is unavailable.
+
+## Architecture
+
+### Layers
 
 ```
- NetInfo ──► connectivity slice ──► Offline banner / reconnect refetch
-                                         │
- RTK Query request ──success+valid──► Redux cache ──► AsyncStorage feed cache
-          │                                                  ▲
-          └──failure──► keep existing cache ──────────────────┘ (untouched)
+Routes (src/app, Expo Router)        thin screens: read hooks, pass navigation callbacks
+   │
+Feature modules (src/features/*)     components, hooks, slices, RTK Query endpoints, normalisers
+   │
+Store (src/store)                    Redux store: slices + RTK Query + listener middleware
+   │
+Services (src/services)              base URLs, shared base query and error mapping,
+   │                                 SecureStore and AsyncStorage wrappers, in-app browser
+   │
+Public APIs + device storage         DummyJSON, Spaceflight News, NASA APOD · Keychain/Keystore · AsyncStorage
 ```
 
-*Status: Implemented (T30–T36).*
+Rules that keep it maintainable:
+- Screens never call `fetch` or storage directly.
+- Only the services touch native storage.
+- Side effects (saving favourites, writing the feed cache, refreshing on reconnect) run in store listeners, not in components.
 
-**When the "Couldn't update" notice appears (T36).** It appears above a section (news or APOD) only when all of these are true:
-- the section is showing cards (its saved list, or content loaded earlier);
-- its latest request failed (server error, invalid response, or a network error);
-- the device is known to be online.
+### Folder structure
 
-It never replaces the cards and never shows technical error details. Retry, pull-to-refresh or the next successful refresh removes it. It is **not** shown:
-- while offline (the offline banner explains that instead);
-- while connectivity is still unknown;
-- while a refresh is running;
-- after a valid empty response (the saved list simply stays);
-- when the section has nothing to show (its full error state with Retry appears instead, as before).
+The code is organised by **feature**. Tests live next to the code in `__tests__/` folders.
+
+```
+src/
+  app/                       Expo Router routes only
+    _layout.tsx              Redux Provider, theme, splash, session restore, auth guard (Stack.Protected)
+    (auth)/                  login.tsx, register.tsx            (signed out only)
+    (app)/                   offline banner above a Stack       (signed in only)
+      (tabs)/                index.tsx (Home), favourites.tsx, profile.tsx
+      discovery/[id].tsx     Details
+  features/
+    auth/                    validation, DummyJSON endpoints (api/), auth slice, session storage,
+                             launch restore, background session check, logout, Login/Register forms
+    discovery/               DTO types + DiscoveryItem model, IDs, normalisers, news + APOD endpoints (api/),
+                             useDiscoveryFeed / useDiscoveryItem hooks, cards, news feed, APOD highlight, Details
+    favourites/              slice + selectors, per-user persistence listener, stored-data validation,
+                             FavouriteButton, FavouritesList
+    offline/                 connectivity slice + NetInfo listener, feed cache (storage, slice, write-on-success,
+                             launch hydration), reconnect refresh, offline banner, "Last updated", refresh notice
+    profile/                 greeting, avatar, profile details
+  components/                ThemedText, ThemedView
+    ui/                      Icon, Button, IconButton, TextField, Screen, Card, Loading/Error/Empty states
+  constants/theme.ts         design tokens (colours, spacing, radius, typography, motion, touch target)
+  hooks/                     useTheme, useHideSplashScreen (+ unused useColorScheme, kept from the template)
+  services/
+    config.ts                API base URLs
+    api/                     base-api.ts (single RTK Query API, 15 s timeout), app-error.ts, query-errors.ts
+    storage/                 secure-storage.ts (SecureStore), local-storage.ts (validated JSON in AsyncStorage)
+    browser.ts               in-app browser, HTTPS-only
+  store/                     setupStore, typed hooks, DevTools redaction, store actions
+  test-utils/                shared test helpers (SecureStore mock, fetch stubs, storage and animation helpers)
+  utils/                     date formatting
+test/                        Jest setup (native mocks, Reanimated setup and resolver, CSS stub)
+assets/images/               app icon, adaptive-icon layers, splash, favicon, Login brand mark
+scripts/                     generate-brand-assets.js (regenerates every image in assets/images/)
+docs/screenshots/            README screenshots and the capture guide
+.maestro/                    optional Maestro E2E flow
+```
+
+### Navigation
+
+```
+src/app/_layout.tsx            Redux Provider + theme + auth guard (Stack.Protected)
+├── (auth)/                    shown only when signed out
+│   ├── login.tsx              /login
+│   └── register.tsx           /register
+└── (app)/                     shown only when signed in (offline banner + Stack)
+    ├── (tabs)/                bottom tabs with Feather icons
+    │   ├── index.tsx          /            Home
+    │   ├── favourites.tsx     /favourites
+    │   └── profile.tsx        /profile
+    └── discovery/[id].tsx     /discovery/news-41418   Details, pushed above the tabs
+```
+
+- **Auth flow:** the guards read `auth.status` from Redux. Signing in or out switches flows automatically; no screen navigates by itself. Deep links into the app go to Login when signed out.
+- **App flow:** bottom tabs **Home · Favourites · Profile**. Details sits on top of the tabs, so it can be opened from Home and from Favourites.
+- **Details receives only an `id`** (`news-41418`, `apod-2026-12-13`), never the item object. The route and its parameter are type-checked with Expo Router's typed routes, and the ID is validated (`parseDiscoveryId`) before use.
+
+### API communication and data normalisation
+
+- **One RTK Query API** (`src/services/api/base-api.ts`). Each feature injects its endpoints, with full URLs from `src/services/config.ts`.
+  - Every request has a **15-second timeout**.
+  - Errors are converted to a fixed set of user-facing messages (`toAppError`). Response bodies and stack traces are never shown.
+- **One app model.** Spaceflight News articles and NASA APOD entries are validated and converted into the same `DiscoveryItem`: `id`, `source`, `title`, `summary`, `imageUrl`, `mediaType`, `publishedAt`, `sourceName`, `externalUrl`, `credit`. Screens, favourites and the offline cache only ever see this model.
+- **Defensive normalisers** (`features/discovery/normalizers.ts`):
+  - they never throw;
+  - they drop items without a valid ID or title, and remove duplicates;
+  - they turn HTML into plain text;
+  - they accept only HTTPS images, and never use a video page as a picture.
+  - A response in which nothing is valid is reported as an "unexpected response" error, not as an empty list.
+
+### Authentication
+
+**Sign-in**
+1. The Login form validates the fields and shows errors inline.
+2. It calls DummyJSON `POST /auth/login`, sending the password exactly as typed.
+3. Inside the request handler, the session (tokens plus profile) is saved to SecureStore. Only after that succeeds is the profile returned, and `signedIn(user)` switches to the Home tabs.
+4. If the session can't be saved, sign-in fails with a friendly message. The app never enters the signed-in area without a stored session.
+5. Tokens never reach Redux. The password is cleared from the form after every attempt. Redux DevTools redacts the arguments of the login, registration, current-user and refresh requests.
+
+Demo account: `emilys` / `emilyspass`.
+
+**Staying signed in**
+1. On launch the splash screen stays up while Orbitly reads the saved session from SecureStore. This works offline and makes no network request.
+2. With a session the app opens on Home; without one, on Login. Neither flashes first.
+3. If secure storage can't be read, Orbitly does **not** treat that as "signed out". It shows a "Try again" screen and keeps the session. A 10-second safety timeout means the splash can't hang.
+
+**Checking the session online**
+1. After a restore, Orbitly checks the session with `GET /auth/me` in the background. The app is already open.
+2. On HTTP 401 (expired access token), it renews the tokens with `POST /auth/refresh` and saves them, with nothing visible on screen.
+3. If the refresh token itself is rejected (401/403), Orbitly logs out the normal way.
+4. **Being offline never signs you out:** network errors, timeouts and server errors keep the session for the next launch.
+5. A late answer can't undo a logout or overwrite a newer sign-in.
+
+**Registration (simulated by DummyJSON)**
+1. The Register form validates all six fields, then calls `POST /users/add`.
+2. DummyJSON returns a new user but **does not save it**: we checked, and a newly added user can't log in.
+3. Orbitly returns to Login with the username filled in and a notice that the account wasn't saved, pointing to the demo account.
+4. Registration never signs in, never creates a session, and never puts passwords in navigation parameters or app state.
+
+**Profile and logout**
+1. The Profile tab shows the avatar, full name, username and email from app state. A missing or broken picture falls back to a user icon.
+2. **Log out** deletes the saved session first. Only after that succeeds is the user signed out and the API cache cleared, and the app returns to Login by itself.
+3. If deletion fails, the user stays signed in (the session still exists) and sees a friendly error with Try again. Favourites and the saved feed stay on the device.
+
+## State management
+
+Orbitly uses **Redux Toolkit**, with **RTK Query** for server data. Not everything lives in one place: each kind of data has one owner, and only the right data is persisted, in the right storage.
+
+| Data | Owner in the app | Persisted in | Why there |
+|---|---|---|---|
+| API data: news list and articles, APOD list and entries | RTK Query cache (`state.api`) | Memory only | Caching, loading/error state, de-duplication and refetching come for free |
+| Auth requests (login, register, current user, refresh) | RTK Query **mutations** | — (results hold the profile only) | Their arguments contain passwords or tokens. RTK Query stores the arguments of *queries* in state, but not of mutations, and the background session check isn't tracked in state at all |
+| Auth status + user profile | `auth` slice | SecureStore (with the tokens, as one session) | Needed by the route guard, Home and Profile; restored offline at launch |
+| Access and refresh tokens | **Never in Redux** | SecureStore only | Keychain/Keystore encryption, as the assignment requires |
+| Favourites (signed-in user) | `favourites` slice | AsyncStorage, one key per user | Saved by a listener; full snapshots so they open offline |
+| Saved news and APOD lists | `feedCache` slice | AsyncStorage, one key per source | Written only after a valid success; read at launch |
+| Connectivity | `connectivity` slice | Not persisted | Online / offline / unknown from NetInfo |
+
+**How the parts work together**
+- **Screens use hooks only.** For example, Home's sections call `useDiscoveryFeed(source)`. It combines the live RTK Query result with the saved list from the `feedCache` slice and returns what to show (live, saved, loading, error or empty).
+- **Listeners** on the store's listener middleware do the side effects:
+  - persist favourites;
+  - write the feed cache when a list request fulfils with valid data;
+  - load the saved lists at launch;
+  - refresh both lists when the device reconnects.
+  - Because they react to actions, the rules (such as "never overwrite the cache on failure") are explicit and tested in one place.
+- **Services** wrap native storage. Components never touch SecureStore or AsyncStorage.
+
+**Why this approach**
+- **RTK Query** handles requests, caching, loading and error state and de-duplication with little code. Hand-written thunks would repeat all of that for every endpoint.
+- **Slices** hold client state that isn't server data. Each is small, typed and unit-tested.
+- **No `redux-persist`.** It would save the whole state automatically. That makes it hard to guarantee that tokens never reach AsyncStorage, and that a failed refresh never replaces good saved data. Orbitly's own listeners persist exactly the two things that need it, and only after a successful, validated result.
+- **Refresh on reconnection** uses Orbitly's own listener, not RTK Query's `refetchOnReconnect` (see [Key decision 10](#key-decisions)).
+
+## Offline-first design
+
+**Guarantee:** the app shows the newest content it has *successfully* loaded, and nothing that fails can take that content away. It can't fetch new information without a connection, and it can only show content that was loaded at least once.
+
+### Data flow
+
+```mermaid
+flowchart TD
+  APIs["Spaceflight News / NASA APOD"] --> RTKQ["RTK Query list requests"]
+  RTKQ -->|"valid, non-empty success only"| Persist["feed-cache persistence listener"]
+  Persist -->|"1. write"| Storage[("AsyncStorage<br/>orbitly.feedCache.v1.news / .apod")]
+  Persist -->|"2. only after the write succeeds"| Slice["feedCache slice"]
+  Storage -->|"read at launch (hydration)"| Slice
+  RTKQ --> Hook["useDiscoveryFeed(source)"]
+  Slice --> Hook
+  Hook --> Home["Home section: live list,<br/>or saved list + Last updated"]
+  NetInfo["NetInfo (one subscription)"] --> Conn["connectivity slice<br/>online / offline / unknown"]
+  Conn --> Banner["Offline banner"]
+  Conn -->|"offline → online"| Reconnect["reconnect-refresh listener"]
+  Reconnect -->|"refetch news + APOD once"| RTKQ
+```
+
+### How it behaves
+
+1. **Caching on success only.**
+   - When the news list or the picture list loads, a listener checks that it is valid and non-empty, then saves it as `{ version, source, savedAt, items }`.
+   - News and APOD are saved separately.
+   - A failed request, an empty list or a list with any invalid item **never writes or clears anything**. A slow, older request that finishes late is ignored.
+   - The in-memory copy is updated only after the device write succeeds.
+2. **Launch hydration.**
+   - Both saved lists are read in the background at launch. Nothing waits for them: the splash, session restore and navigation carry on.
+   - A saved record is used only if every field and item validates.
+3. **What a Home section shows:**
+
+   | Live request | Saved list | Section shows |
+   |---|---|---|
+   | Returned items | any | Live items |
+   | Loading, failed, or returned an empty list | Present | Saved items + "Saved news · Last updated 13 Dec 2026, 09:15" |
+   | Failed / empty | None | The error (Retry) / empty state |
+   | Any | Still being read | Loading, never an early error |
+
+4. **Offline.** Connectivity comes from one NetInfo subscription.
+   - If either "connected" or "internet reachable" is false, the app is offline. Until NetInfo reports, the state is unknown, and the banner isn't shown.
+   - The banner appears above every signed-in screen (Home, Favourites, Profile, Details), never on Login.
+5. **Details offline.** Details looks on the device first, in this order:
+   1. lists already loaded in this session;
+   2. the item's own cached request;
+   3. the saved lists;
+   4. the signed-in user's favourites.
+   - Only if none has it does Details make a request.
+   - While offline it makes no request at all. It shows "Not available offline" straight away (after waiting for the saved lists or favourites to load), and loads the item by itself once the connection is back.
+6. **Favourites offline.** The Favourites tab never uses the network. Favourites are complete snapshots, so each one opens in Details offline and survives restarts.
+7. **Reconnection.** On a real offline → online change, and only while signed in, a listener refreshes the news and the picture **once each**.
+   - The first online report at launch doesn't count, nor does online → unknown → online. A flapping connection doesn't duplicate requests: a refresh already running is joined, not repeated.
+   - The cards stay on screen while the refresh runs.
+8. **Refresh failure.** If a section is showing cards, its latest request failed and the device is known to be online, a notice appears above that section only: "Couldn't update the news" / "…the picture of the day", with "You're still viewing saved content." and **Retry**.
+   - It never shows technical details.
+   - It isn't shown offline (the banner explains that), while a refresh is running, or after a valid empty response.
+   - When a section has nothing to show at all, the full error state with Retry appears instead.
+
+### Images offline
+
+Discovery images use `expo-image` with `cachePolicy="memory-disk"`, so a picture that was **displayed** while online can usually be shown offline later. This is a cache, not a download:
+- pictures never displayed online aren't available;
+- the system may evict cached files.
+
+Either way, a themed placeholder is shown instead. Orbitly doesn't promise that every image is available offline.
+
+> **Two different caches on Android.** React Native's HTTP client keeps its own short-lived HTTP cache. Spaceflight News responses may be reused for up to 10 minutes and APOD for 1 minute, so a request made "offline" can briefly succeed from it. Such a section looks live and has no "Last updated" label. Only Orbitly's own saved lists show that label.
+
+### Storage overview
+
+| Data | Storage | Key |
+|---|---|---|
+| Session: access/refresh tokens + minimal profile | `expo-secure-store` (Keychain / Keystore) | `orbitly.session` |
+| Favourites | AsyncStorage | `orbitly.favourites.v1.<userId>` |
+| Saved lists | AsyncStorage | `orbitly.feedCache.v1.news`, `orbitly.feedCache.v1.apod` |
+| Images | `expo-image` memory and disk cache | managed by `expo-image` |
+
+- **Favourites persistence:**
+  - favourites load automatically after sign-in or a restored session, and stay on the device after logout;
+  - saved data is validated on load, and corrupt entries are ignored;
+  - if storage can't be read, favourites still work for that session but aren't written, so an intact saved list is never overwritten;
+  - writes for one user are applied in order.
+- **Session storage:**
+  - the session is one validated entry, and corrupt data is deleted;
+  - a storage failure is reported as an error rather than as "signed out";
+  - the `expo-secure-store` config plugin in `app.json` excludes it from Android Auto Backup, because restored entries couldn't be decrypted.
 
 ### Offline verification checklist
 
-A manual check on a real device (Expo Go is fine). Sign in first (demo account below).
+A manual check on a real device (Expo Go is fine). Sign in first with the demo account.
 
 **A. Offline cold start**
 1. Open Orbitly while online.
@@ -161,325 +455,125 @@ Airplane mode alone **cannot** produce this notice: the app knows it is offline,
 
 > **Expo Go note:** Expo Go loads the app's JavaScript from the Metro dev server on your computer. A cold start in airplane mode works only if Expo Go has kept the bundle. If it can't load, keep Wi-Fi on and unplug the router's internet connection instead: the phone then reports no internet, and the app behaves as offline.
 
-## Tech stack
-
-| Area | Technology | Status |
-|---|---|---|
-| Framework | Expo SDK 58, React Native 0.88, React 19, TypeScript (strict) | Installed |
-| Navigation | Expo Router (file-based, built on React Navigation), protected routes, JS tabs, typed routes | Implemented |
-| Images | `expo-image` (memory and disk cache for offline pictures) | Implemented |
-| Animation | `react-native-reanimated` 4 | Installed (used by navigation; not used directly by app code) |
-| State / data fetching | Redux Toolkit 2 + RTK Query, React Redux 9 | Implemented: store and listeners, auth, news and APOD endpoints, shared 15 s request timeout and `AppError` mapping |
-| Secure storage | `expo-secure-store` | Implemented (session: tokens and minimal profile) |
-| Local storage | `@react-native-async-storage/async-storage` 2.2.0 | Implemented (favourites and the offline feed cache) |
-| Connectivity | `@react-native-community/netinfo` 12.0.1 (included in Expo Go) | Implemented (online/offline/unknown state, offline banner, refresh on reconnect) |
-| Icons | Feather (`@react-native-vector-icons/feather`, works in Expo Go) | Implemented |
-| Linting | ESLint 9 flat config (`eslint-config-expo`) | Configured |
-| Testing | Jest 30 (`jest-expo`) + React Native Testing Library 14 | Configured |
-
-## External APIs
-
-| API | Used for | Auth / key |
-|---|---|---|
-| [DummyJSON](https://dummyjson.com/docs/auth) | Login (`/auth/login`), current user (`/auth/me`), token refresh, simulated registration (`/users/add`) | None |
-| [Spaceflight News API v4](https://api.spaceflightnewsapi.net/v4/docs/) | Space news articles (`/v4/articles/`, `/v4/articles/{id}/`) | None |
-| [NASA APOD Basic API](https://api.nasa.gov/assets/files/apod/APOD-APIs-and-RSS-info.pdf) | Astronomy Picture of the Day (`science.nasa.gov/wp-json/wp/v2/apod-basic`: recent list by date range, one entry by date) | None |
-
-API responses are validated and normalised into a single `DiscoveryItem` app model, so screens don't depend on the response format of any particular API.
-
-> ⚠️ NASA retired the original APOD API (`api.nasa.gov/planetary/apod`) on 1 December 2026; it returned HTTP 503 during development checks. Orbitly uses NASA's replacement **APOD Basic** JSON API, which needs no API key. APOD is still a separate section with its own error and cache handling, so the news feed keeps working if APOD is unavailable.
-
-## Architecture
-
-Layers:
-
-```
-Screens (src/app, Expo Router)        ← thin route files
-   │ use hooks / selectors
-Feature modules (src/features/*)      ← components, slices, RTK Query endpoints, normalisers
-   │
-Store (src/store)                     ← Redux Toolkit store + RTK Query middleware + listeners
-   │
-Services (src/services)               ← config/base URLs, base query, secure & local storage wrappers
-   │
-Public APIs (DummyJSON, Spaceflight News, NASA APOD)   → future: Orbitly Node.js backend
-```
-
-### Folder structure
-
-
-```
-src/
-  app/            routes: _layout.tsx (Provider + auth guard), (auth)/, (app)/(tabs)/, (app)/discovery/[id].tsx
-  features/discovery/ components/news-feed.tsx (Home news list: loading/error/empty/pull-to-refresh),
-                  components/apod-highlight.tsx (featured APOD), components/discovery-image.tsx (shared picture),
-                  components/discovery-details.tsx + discovery-item-view.tsx (Details), hooks/use-discovery-item.ts
-                  (ID → item: cache first, then fetch),
-                  types.ts (DTOs + DiscoveryItem), discovery-id.ts (news-41423 / apod-2026-12-13),
-                  normalizers.ts (validate + normalise news and APOD), __fixtures__/ (real API responses),
-                  api/news-api.ts, api/apod-api.ts (Spaceflight News and NASA APOD RTK Query endpoints),
-                  components/discovery-card.tsx (card for Home and Favourites)
-  features/auth/  auth-slice.ts, types.ts (auth status, user profile, Session), validation.ts (form rules),
-                  session-storage.ts (save/load/clear session in SecureStore),
-                  session-restore.ts (launch restore), session-validation.ts (online check + refresh),
-                  logout.ts + use-logout.ts (logout),
-                  auth-parsers.ts (runtime validation), api/auth-api.ts (DummyJSON endpoints)
-  features/profile/ components/profile-details.tsx, profile-avatar.tsx (Profile tab UI)
-  services/config.ts  API base URLs (no API keys needed)
-  services/browser.ts in-app browser (expo-web-browser), HTTPS-only link check
-  services/storage/ local-storage.ts (typed JSON in AsyncStorage, never secrets)
-  features/favourites/ components/favourite-button.tsx (heart toggle), favourites-slice.ts (state + selectors),
-                  favourites-persistence.ts (per-user save/restore),
-                  favourites-storage.ts (key + validation of stored data),
-                  components/favourites-list.tsx (Favourites tab)
-  features/offline/ connectivity-slice.ts + connectivity-listener.ts + use-is-online.ts (NetInfo → online/offline/unknown),
-                  feed-cache.ts (stored record), feed-cache-slice.ts, feed-cache-persistence.ts (write on success),
-                  feed-cache-hydration.ts (load at launch), reconnect-refresh.ts (refresh on reconnection),
-                  components/offline-banner.tsx, last-updated-notice.tsx, refresh-failed-notice.tsx
-  services/api/     base-api.ts (single RTK Query API, 15 s timeout), app-error.ts (toAppError → { kind, message }),
-                  query-errors.ts (safe endpoint errors)
-  services/storage/ secure-storage.ts (thin expo-secure-store wrapper)
-  components/     themed-text.tsx, themed-view.tsx
-    ui/           icon, button, icon-button, text-field, screen, card, state-views (+ __tests__/)
-  constants/      theme.ts (Orbitly design tokens)
-  hooks/          use-theme.ts, use-color-scheme(.web).ts
-  services/api/   base-api.ts (shared RTK Query API)
-  store/          index.ts (store, setupStore, types), hooks.ts (typed hooks)
-  utils/          format-date.ts (+ __tests__/)
-  global.css      web font variables (from template)
-assets/images/    Orbitly app icon, Android adaptive-icon layers, splash image, favicon, Login brand mark
-scripts/          generate-brand-assets.js (regenerates every image in assets/images/)
-```
-
-### Navigation
-
-```
-src/app/_layout.tsx            Redux Provider + theme + auth guard (Stack.Protected)
-├── (auth)/                    shown only when signed out
-│   ├── login.tsx              /login
-│   └── register.tsx           /register
-└── (app)/                     shown only when signed in (Stack)
-    ├── (tabs)/                bottom tabs with Feather icons
-    │   ├── index.tsx          /            Home
-    │   ├── favourites.tsx     /favourites
-    │   └── profile.tsx        /profile
-    └── discovery/[id].tsx     /discovery/news-41418   Details, pushed above the tabs
-```
-
-- **Auth flow:** the `(auth)` group (Login and Register) is only available while signed out, and the `(app)` group only while signed in. The guards read `auth.status` from Redux, so signing in or out switches flows automatically, and deep links into the app redirect to Login when signed out.
-- **App flow:** bottom tabs **Home · Favourites · Profile** with Feather icons.
-- **Details:** `/discovery/[id]` sits on top of the tabs and receives only an `id`, such as `news-41418`. The route and its `id` parameter are type-checked through Expo Router's typed routes.
-
-### Authentication
-
-**Sign-in (implemented, T13):**
-
-1. The Login form validates the fields and shows errors inline.
-2. It calls DummyJSON `POST /auth/login`, sending the password exactly as typed.
-3. Inside the request handler, the session (tokens plus profile) is saved to SecureStore. Only after that succeeds is the user's profile returned, and `signedIn(user)` switches the app to the Home tabs.
-4. If the session can't be saved, sign-in fails with a friendly message. The app never enters the signed-in area without a stored session.
-5. Tokens never reach Redux. The password is cleared from the form after every attempt. Redux DevTools is configured to redact login, registration and current-user request arguments.
-
-Demo account: `emilys` / `emilyspass`.
-
-**Staying signed in (implemented, T15):**
-
-1. On launch the splash screen stays up while Orbitly checks SecureStore for a saved session. This works offline and makes no network request.
-2. If a session is found, the app opens on the Home tabs. If none is found, it opens on Login. Neither screen flashes first.
-3. If the device's secure storage can't be read, Orbitly doesn't treat that as "signed out". It shows a "Try again" screen and keeps the saved session.
-4. A 10-second safety timeout means the splash can never hang.
-5. Only the user's profile is put into app state. Tokens stay in SecureStore.
-
-**Checking the session online (implemented, T17):**
-
-1. After a saved session has been restored, Orbitly checks it with DummyJSON (`GET /auth/me`) in the background. The app is already open, so the check never delays launch.
-2. If the access token has expired (HTTP 401), Orbitly renews it with `POST /auth/refresh` and saves the new tokens to SecureStore. Nothing changes on screen.
-3. If DummyJSON rejects the refresh token itself (HTTP 401/403), Orbitly logs out the normal way: the saved session is deleted first, then the app returns to Login.
-4. **Being offline never signs you out.** Network errors, timeouts and server errors keep the saved session, which is checked again on the next launch.
-5. A late answer can't undo a logout or overwrite a newer sign-in.
-
-**Registration (implemented, T14): simulated by DummyJSON.**
-
-1. The Register form validates all six fields, then calls `POST /users/add`.
-2. DummyJSON returns a new user but **does not save it** (we checked that a newly added user can't log in).
-3. Orbitly therefore returns to Login with the username pre-filled and a clear notice that the account wasn't saved, pointing to the demo account.
-4. Registration never signs the user in, never creates a session, and never puts passwords in navigation parameters or app state.
-
-**Profile and logout (implemented, T16):**
-
-1. The Profile tab shows the signed-in user's avatar, full name, username and email, read from app state. If the picture is missing or fails to load, a user icon is shown instead.
-2. **Log out** first deletes the saved session from SecureStore. Only after that succeeds is the user signed out and the API cache cleared, and the app returns to Login on its own.
-3. If the session can't be deleted, the user stays signed in (the session still exists) and sees a friendly error with the option to try again. Repeated taps while logging out are ignored.
-4. After logging out, reopening the app shows Login.
-
-Access/refresh tokens and a minimal profile are stored **only** in `expo-secure-store` (iOS Keychain / Android Keystore), never in AsyncStorage or app state.
-
-The user's first name is also shown on Home ("Hello, Emily").
-
-### State management
-
-**Implemented foundation (T08):**
-
-- `src/store/index.ts` creates the Redux store with a `setupStore()` factory, so tests get a fresh store. `RootState` and `AppDispatch` are derived from it, and `useAppSelector`/`useAppDispatch` in `src/store/hooks.ts` are pre-typed.
-- The store is provided to the whole app in `src/app/_layout.tsx`.
-- `src/services/api/base-api.ts` is the single RTK Query API. Features add their endpoints to it with `injectEndpoints`.
-- **Auth endpoints (`src/features/auth/api/auth-api.ts`):** `login`, `registerUser` and `getCurrentUser` are RTK Query **mutations**. RTK Query keeps a query's arguments in Redux state, and these endpoints take passwords or tokens. Each one validates the DummyJSON response and returns only the user's profile. Tokens from the login response stay inside the request handler (they go to SecureStore from T13), and server error bodies are replaced with safe messages.
-- **Spaceflight News endpoints (`src/features/discovery/api/news-api.ts`):** `getNewsArticles({ limit })` and `getNewsArticle(id)` are RTK Query **queries** that return `DiscoveryItem`s, never raw API objects. A response that doesn't match the API contract is reported as an error ("unexpected response"), not as an empty list. Malformed articles are skipped. Every result is tagged (`NewsArticle`: `LIST` plus one tag per article), so the feed and an article can be refetched by invalidating their tags.
-- The base query has no fixed base URL. Orbitly calls three different hosts (DummyJSON, Spaceflight News, NASA), so each endpoint uses a full URL from one config module. Pointing a feature at a future Orbitly backend only means changing those URLs.
-
-**Why Redux Toolkit with RTK Query:**
-
-- **RTK Query** handles API requests, caching, loading and error state, de-duplication and refetching, with much less boilerplate than hand-written thunks. Refreshing after a reconnection is done by Orbitly's own listener rather than RTK Query's `refetchOnReconnect` (see Key decision 10).
-- **Slices** hold client state that isn't server data: auth session, favourites, connectivity, and the persisted feed cache.
-- **Listener middleware** persists favourites and writes the feed cache only when a request succeeds. This makes "never overwrite the cache on failure" explicit and testable.
-- `redux-persist` was not chosen, because it would persist the whole state automatically and make it harder to guarantee that tokens never reach AsyncStorage and that failed refreshes never replace good data.
+## Design system, accessibility and motion
 
 ### Design system
 
-All styling comes from `src/constants/theme.ts`:
+All styling comes from `src/constants/theme.ts`. Components use tokens, never raw colours or sizes.
 
-- **Colours:** a dark deep-space palette (default, background `#0B0D17`, nebula-violet primary `#8C7CFF`, cyan accent `#3DD6F5`) and a light palette with the same semantic keys (`background`, `surface`, `text`, `primary`, `warning`, …). Text colours meet WCAG AA contrast (≥ 4.5:1) on every background.
-- **`Spacing`, `Radius`, `Typography`** (`display`, `title`, `heading`, `body`, `caption`, `label`) using system fonts.
-- **`TouchTarget = 48`** for minimum touch-target size.
-- `ThemedText` and `ThemedView` apply these tokens. The app is always dark, regardless of the phone's setting.
-- **Controls:** `Button` (primary, secondary and ghost; loading and disabled states), `IconButton` and `TextField` (label, error message, password toggle). They enforce 48 dp touch targets, screen-reader labels and input outlines of at least 3:1 contrast.
-- **Layout and states:** `Screen` handles safe areas and keeps content at a readable width on tablets. `Card` is the shared surface. `LoadingState`, `ErrorState` (with Retry) and `EmptyState` give every screen consistent loading, error and empty UI.
-- **Branding:** the Orbitly emblem is a violet planet inside a tilted cyan orbit, with a small moon, on the deep-space background. It uses the palette's `primary`, `accent` and `text` colours. It appears as the app icon (including Android adaptive and themed icons), on the splash screen above an "Orbitly" wordmark, and on the Login screen. The images are generated by `node scripts/generate-brand-assets.js`, which needs no extra packages. The installed-app icon and the native splash can't be seen in Expo Go, which shows its own icon. They are checked on the release build (T45).
-- **Motion (bonus, T42):** two short feedback animations built with Reanimated 4, both timed by the `Motion` tokens in `theme.ts`.
-  - **Favourite heart:** pressing it pops the heart to 1.25× and back when adding, or dips it to 0.85× and back when removing (about 0.3 s in all).
-    - The favourite is saved first, and the filled circle, label and selected state come from Redux. The animation never delays or decides what the heart shows.
-    - Each tap replaces the running animation and every animation ends at normal size, so fast repeated taps can't leave the heart stuck.
-    - It runs only when you press the heart, not when favourites load after sign-in, so lists don't flicker.
-  - **Cards:** shrink to 0.97× while a finger is down and ease back on release, using the card button's own press-in/press-out. Press-out also fires when a press is cancelled (for example by scrolling), so a card never stays shrunk. The heart on a card is still a separate button and doesn't trigger the card.
-  - **Reduced motion:** when the phone's "reduce motion" / "remove animations" setting is on, neither animation runs. The heart's filled circle and the card's existing dimming on press still show what happened. Reanimated reads this setting when the app starts, so changing it takes effect after the app is restarted.
-  - **Performance:** the scale lives in a Reanimated shared value and is animated on the UI thread. There are no React state updates or re-renders per frame, and no new packages (Reanimated was already installed).
-- **Icons:** all icons are rendered by one component, `src/components/ui/icon.tsx` (`<Icon name="star" color="accent" />`). Feather glyph names are type-checked and colours come from the palette. Using `@react-native-vector-icons/feather` (Expo's recommended replacement for the deprecated `@expo/vector-icons`) through a single component means the icon package can be swapped in one place.
+- **Colours:** a dark deep-space palette is the default and the only active theme:
+  - background `#0B0D17`, nebula-violet primary `#8C7CFF`, cyan accent `#3DD6F5`;
+  - a matching light palette has the same semantic keys (`background`, `surface`, `text`, `primary`, `warning`, …).
+- **Tokens:**
+  - `Spacing`, `Radius` and `Typography` (`display`, `title`, `heading`, `body`, `caption`, `label`), using system fonts;
+  - `Opacity`, `BorderWidth` and `Motion`;
+  - `TouchTarget = 48` and `MaxContentWidth = 800`.
+- **Shared components:**
+  - `ThemedText` and `ThemedView`;
+  - `Button` (primary, secondary, ghost; loading and disabled), `IconButton` and `TextField` (label, error, password toggle);
+  - `Screen` (safe areas, max width, optional scrolling and keyboard avoidance) and `Card`;
+  - `LoadingState`, `ErrorState` (with Retry) and `EmptyState`, for consistent states on every screen.
+- **Icons:** all icons go through one component, `src/components/ui/icon.tsx`. The Feather glyph names are type-checked. `@react-native-vector-icons/feather` is Expo's recommended replacement for the deprecated `@expo/vector-icons`.
+- **Branding:** the Orbitly emblem is a violet planet in a tilted cyan orbit, with a small moon, on the deep-space background.
+  - It is used for the app icon (including Android adaptive and themed icons), on the splash screen above an "Orbitly" wordmark, and on Login.
+  - The images are generated by `node scripts/generate-brand-assets.js`, which needs no extra packages.
+  - Expo Go shows its own icon and not the configured splash, so these are checked on the release build.
 
 ### Accessibility and responsiveness
 
-Audited in T39 by reading the source and with automated tests. Real devices were not used; see "Not yet checked on a device" below.
+Audited in T39 by reading the source and with automated tests.
 
-- **Touch targets:** every control is at least 48 × 48 dp.
-  - Buttons, icon buttons (including the favourite heart and the password toggle) and text fields set `minHeight`/`minWidth` to `TouchTarget`.
-  - Discovery and APOD cards are at least 48 dp tall, and tab items have `minHeight: 48`.
-  - The heart on a card is a separate control next to the card's button, never nested inside it.
+- **Touch targets:** every control is at least 48 × 48 dp, including the favourite heart, the password toggle and tab items. The heart on a card is a separate control next to the card's button, never nested inside it.
 - **Screen readers:**
-  - Every control has a role and a name. Cards are one button whose label includes the source, title and favourite state.
-  - Toggles report `selected`, and disabled or busy controls report their state.
-  - Decorative icons and pictures are hidden. Section titles are headers.
-  - Loading is a busy progress indicator. Errors, the offline banner and refresh failures are polite alerts.
-  - On iOS, which has no live regions, the offline banner and form field errors are announced once each time they appear. Field errors are queued, so all of them are read.
-- **Contrast:** all text colours are at least 4.5:1 on every surface in both palettes (guarded by `theme-contrast-test.ts`), and input outlines are at least 3:1.
+  - every control has a role and a name;
+  - a card is one button whose label includes the source, title, publisher, date and favourite state;
+  - toggles report `selected`, and disabled or busy controls report their state;
+  - decorative icons and pictures are hidden, and section titles are headers.
+  - Errors, the offline banner and refresh failures are polite alerts. On iOS, which has no live regions, the banner and form field errors are announced once each.
+- **Contrast:** every text colour is at least 4.5:1 on every surface in both palettes, guarded by `theme-contrast-test.ts`. Input outlines are at least 3:1.
 - **Text size and narrow screens:**
-  - Text follows the system font size.
-  - Button labels wrap instead of being cut off.
-  - Every row containing text lets the text shrink and wrap, and nothing has a fixed width.
-  - Card titles and summaries are limited to 3 lines. The full title is in the card's screen-reader label (the summary is left out to keep it short), and Details shows everything.
-- **Wide screens:** `Screen` centres content at no more than 800 dp (`MaxContentWidth`), so lists stay one readable column on tablets. The app is portrait-only.
+  - text follows the system font size;
+  - button labels wrap instead of being cut off;
+  - rows let text shrink and wrap;
+  - card titles and summaries are limited to 3 lines, and Details shows everything.
+- **Wide screens:** content is centred at no more than 800 dp. The app is portrait-only.
 
 **Not yet checked on a device:**
+- the smallest phone widths and tablets;
+- TalkBack and VoiceOver reading order and speech, including the platform-provided tab bar and back button;
+- the tab bar at very large font sizes.
 
-- how the layouts look at the smallest phone width and on a tablet;
-- TalkBack and VoiceOver reading order and speech, including the tab bar and the Details back button, whose labels come from the platform;
-- how the tab bar copes with very large font sizes.
+### Motion (bonus)
 
-### Local persistence
+Two short feedback animations use Reanimated 4 shared values on the UI thread. There are no per-frame React re-renders and no new packages.
 
-| Data | Storage | Why | Status |
-|---|---|---|---|
-| Access/refresh tokens, minimal profile | `expo-secure-store` | Encrypted Keychain/Keystore, as the assignment requires | Storage service implemented (T11); used by login from T13 |
-| Favourites (per user) | AsyncStorage (`orbitly.favourites.v1.<userId>`) | Non-sensitive; must survive restarts and work offline | Implemented (T27): full item snapshots, validated on load, kept on logout |
-| Last successful feed (news, APOD) | AsyncStorage (`orbitly.feedCache.v1.news`, `orbitly.feedCache.v1.apod`) | Offline browsing | Implemented: saved on success only (T32), loaded at launch and shown on Home (T33) |
-| Images | `expo-image` disk cache (`cachePolicy="memory-disk"` on discovery images) | Previously viewed images available offline | Implemented: cards, APOD highlight and Details (T34), Profile avatar (T16). Pictures never loaded online show the placeholder |
-
-**Feed cache (T32).** After the news list or the recent-APOD list loads successfully, a listener saves it to AsyncStorage as `{ version, source, savedAt, items }`, with full item snapshots. News and APOD are stored and updated separately. The cache is only ever replaced by a newer, successful, valid and non-empty list:
-
-- A failed request, an empty list, or a list with any invalid item never writes or clears anything.
-- A slow, older request that finishes after a newer one is ignored.
-- Writes happen one at a time, and the in-memory copy in Redux is updated only after a write succeeds.
-
-On load, the whole record is validated (version, source, timestamp and every item); anything else is treated as invalid.
-
-**Showing saved lists on Home (T33).** When the app starts, both saved lists are read in the background. Nothing waits for this: sign-in restoration, the splash screen and navigation carry on as before. Each Home section (APOD and news) then picks what to show on its own, through `useDiscoveryFeed(source)`:
-
-| Live request | Saved list | Section shows |
-|---|---|---|
-| Returned items | any | Live items |
-| Loading, failed, or returned an empty list | Present | Saved items + "Saved news · Last updated 13 Dec 2026, 09:15" |
-| Failed / empty | None (after it was read) | The existing error (Retry) / empty state |
-| Any | Still being read | The loading state (never an early error) |
-
-A late read never replaces a newer list saved during the same session, and a failed read never clears anything. Retry and pull-to-refresh refetch only their own section.
-
-**Offline Details (T34).** Details looks for the item on the device first, in this order:
-
-1. lists already loaded in this session (RTK Query's memory cache);
-2. the saved news/APOD lists;
-3. the signed-in user's favourites, which store complete items.
-
-Only if none has it does Details request the item. While offline it doesn't try. It waits if the saved lists or favourites are still loading, and otherwise shows "Not available offline" straight away, instead of a network error after a timeout. Once the connection is back, it loads the item automatically.
-
-> **Two different caches.** On Android, React Native's HTTP client also keeps a short-lived HTTP cache (Spaceflight News responses may be reused for up to 10 minutes, APOD for 1 minute). A section served from that cache looks live and has no "Last updated" label. Only Orbitly's own saved lists show the label.
-
-**Favourites persistence (T27).** Each user's favourites are saved under their own key as full item snapshots (so they can be shown offline), newest first.
-- They load automatically after sign-in or when the app restores a saved session, and they stay on the device after logout.
-- Saved data is validated when it loads; corrupt entries are ignored.
-- If storage can't be read, favourites still work for that session but aren't written, so an intact saved list is never overwritten.
-- Writes for the same user are applied in order, so a slow older save can never replace a newer one.
-
-The session is stored as one validated JSON entry (`orbitly.session`). Corrupt data is deleted. A storage failure is reported as an error instead of being treated as "signed out", so a temporary Keychain or Keystore problem doesn't log the user out. The `expo-secure-store` config plugin in `app.json` excludes this data from Android Auto Backup, because restored entries could not be decrypted.
+- **Favourite heart:** pressing it pops the heart to 1.25× and back when adding, or dips it to 0.85× and back when removing (about 0.3 s).
+  - The favourite is saved **first**. The filled circle, label and selected state come from Redux, so they are correct immediately.
+  - Each tap replaces the running animation and every animation ends at normal size, so fast taps can't leave it stuck.
+  - It animates only on the user's press, not when favourites load after sign-in.
+- **Cards:** shrink to 0.97× while pressed and ease back on release, using the card button's own press-in and press-out.
+  - Press-out also fires for a cancelled press (for example when scrolling), so a card never stays shrunk.
+  - The heart remains a separate button.
+- **Reduced motion:** with the phone's "Reduce motion" (iOS) or "Remove animations" (Android) setting on, neither animation runs. The heart's filled circle and the card's dimming on press still show what happened. Reanimated reads the setting when the app starts, so a change takes effect after restarting Orbitly.
 
 ## Getting started
 
 ### Prerequisites
 
-- Node.js LTS (developed with Node 22.19.0, npm 10.9.3)
-- An Android emulator, iOS simulator (macOS), or a physical device with **Expo Go**
+- **Node.js** LTS. The project was developed with Node 22.19.0 and npm 10.9.3; `package.json` doesn't pin an engine.
+- A phone with **Expo Go** (recommended). An Android emulator or iOS simulator also works but isn't needed.
+- Internet access for the first load: the three public APIs need no accounts or keys.
 
 ### Install
 
 ```bash
-git clone <this-repo-url>
+git clone https://github.com/hansanaUOM/ORBITLY.git
 cd ORBITLY
 npm install
 ```
 
-### Environment configuration
-
-**No environment variables or API keys are needed.** All API base URLs live in one module, `src/services/config.ts`. DummyJSON, the Spaceflight News API and NASA's APOD Basic API are all public.
-
-Earlier versions read an optional NASA key from `EXPO_PUBLIC_NASA_API_KEY`. The APOD Basic API that replaced NASA's retired APOD endpoint needs no key, so that variable and `.env.example` were removed in T22. If you still have a `.env.local` from before, you can delete it.
-
-> If a variable is added in future: Expo inlines `EXPO_PUBLIC_*` values into the app's JavaScript bundle, so they are **not secret**. Real secrets belong on a backend.
+**No environment variables or API keys are needed.** All base URLs are in `src/services/config.ts`.
+- Earlier versions read an optional NASA key from `EXPO_PUBLIC_NASA_API_KEY`. It was removed in T22, together with `.env.example`, because the APOD Basic API needs no key. An old `.env.local` can be deleted.
+- If a variable is ever added, remember that Expo inlines `EXPO_PUBLIC_*` values into the app bundle. They are **not secret**.
 
 ### Run
 
-These are the scripts currently in `package.json`:
-
 ```bash
-npm start          # expo start (dev server, then scan the QR code with Expo Go)
+npm start          # expo start: dev server; scan the QR code with Expo Go (phone on the same Wi-Fi)
 npm run android    # expo start --android
-npm run ios        # expo start --ios
+npm run ios        # expo start --ios (needs macOS for the simulator)
 npm run web        # expo start --web (web is not a target platform)
-npm run lint       # expo lint (ESLint flat config, eslint-config-expo)
-npm run typecheck  # tsc --noEmit
-npm test           # jest (jest-expo preset), runs once
 ```
 
-### Demo account
+Then sign in with the DummyJSON demo account **`emilys` / `emilyspass`**. It is also shown on the Login screen.
 
-DummyJSON test user: **`emilys` / `emilyspass`**.
+**Typed routes:** Expo generates the route types (`.expo/types/router.d.ts`, gitignored) when the dev server starts. Run `npm start` once after cloning or after changing routes, so that `npm run typecheck` checks routes strictly.
 
-## Testing
+## Testing and quality
+
+### Quality checks
+
+| Check | Command | Last result (T43, 2026-12-15) |
+|---|---|---|
+| Unit, component and integration tests | `npm test` | **75 suites, 1249 tests, all passing** |
+| Coverage | `npm test -- --coverage` | Statements 98.54% · Branches 97.05% · Functions 97.86% · Lines 98.72% |
+| Lint | `npm run lint` | 0 problems |
+| Type check | `npm run typecheck` (`tsc --noEmit`) | No errors |
+| Android bundle | `npx expo export --platform android` | Exports successfully |
+| Expo project health | `npx expo-doctor` | 20/20 checks passed |
+| SDK-compatible versions | `npx expo install --check` | Dependencies are up to date |
+
+The table shows automated checks only. Behaviour on a real phone is checked by hand with the [Manual QA checklist](#manual-qa-checklist-physical-phone). There is no CI pipeline; the checks are run locally.
 
 ### Tools
 
 - **Jest 30** with the **`jest-expo`** preset. Tests run as iOS by default and switch to Android where behaviour differs.
 - **React Native Testing Library 14** (with its `test-renderer` peer) for components. Elements are queried by role and accessible name, the way a screen reader finds them.
 - **`expo-router/testing-library`** (`renderRouter`) for integration tests that render the real routes, root layout, Redux store and listeners.
-- Native modules are replaced by their official Jest mocks (AsyncStorage, NetInfo) or a small shared mock (`src/test-utils/secure-store-mock.ts` for SecureStore).
-- **Reanimated (T42)** runs its real JS implementation, set up as its testing guide describes. `test/jest-resolver.js` puts Reanimated's resolver in front of the preset's, and `test/jest-setup-after-env.ts` calls `setUpTests()`. Animation tests advance Jest's fake timers and read the actual animated scale (`src/test-utils/animated-style.ts`). This checks timing and end states, not how the animation looks on a phone.
-- The network is always stubbed (`jest.spyOn(globalThis, 'fetch')`) with fixtures copied from real API responses (`src/features/discovery/__fixtures__/`). No test calls a live API.
+- **Native modules** are replaced by their official Jest mocks (AsyncStorage, NetInfo) or a small shared mock (`src/test-utils/secure-store-mock.ts` for SecureStore).
+- **Reanimated** runs its real JS implementation, set up as its testing guide describes (`test/jest-resolver.js`, `test/jest-setup-after-env.ts`). Animation tests advance Jest's fake timers and read the actual animated scale. This checks timing and end states, not how an animation looks on a phone.
+- **The network is always stubbed** with fixtures copied from real API responses (`src/features/discovery/__fixtures__/`). No test calls a live API.
+- **CSS imports** are mapped to an empty stub (`test/style-mock.js`), so components that import the theme can be tested.
 
 Test files are named `*-test.ts(x)` and live in `__tests__/` folders next to the code they test. Jest treats **every** file in a `__tests__/` folder as a suite, so shared helpers go in `src/test-utils/` or a `__fixtures__/` folder.
 
@@ -494,32 +588,23 @@ npm test -- -t "never overwrites"                           # only tests whose n
 npx jest --watch                                            # re-run affected tests while editing
 ```
 
-- `coverage/` is gitignored.
-- Coverage is collected from every file under `src/` except tests, fixtures and test helpers (`collectCoverageFrom` in `package.json`), so a file that no test imports still shows up, as 0%.
-- There is deliberately no coverage threshold.
+- **Coverage:**
+  - `coverage/` is gitignored;
+  - it is collected from every file under `src/` except tests, fixtures and test helpers, so a file no test imports still shows up, as 0%;
+  - there is deliberately no coverage threshold.
+- **Speed and Jest warnings:**
+  - Jest uses half the CPU cores (`maxWorkers: "50%"`), because each worker is a full React Native test environment. One worker per core ran out of memory on an 8 GB PC.
+  - A warm run takes about 20 s on an idle machine, and much longer under heavy load.
+  - The first run after installing dependencies or changing the Jest config re-transforms every file and is slower. If a heavy suite times out then, run it again; warm runs must pass.
+  - Jest may print "A worker process has failed to exit gracefully". The tests have passed, and a run in a single process with `--detectOpenHandles` finds no open handles. It is teardown timing under load.
 
-> **First run after installing dependencies or changing the Jest config:** Jest has to transform every file again (more so with `--coverage`, which instruments them), so that run is slower.
-> - Jest uses half the CPU cores (`maxWorkers: "50%"`), because each worker is a full React Native test environment, and the default (one worker per core) ran out of memory on an 8 GB PC. Since this change, a cold `--coverage` run passed with no timeouts, and warm runs take about 20 s.
-> - On a cold run Jest may print "A worker process has failed to exit gracefully". It is harmless: the tests passed, and no handle is left open.
-> - If a heavy suite ever times out on a first run, run the command again; warm runs must pass.
+### What the tests cover
 
-### Results (T37, 2026-12-15)
+- **Unhappy paths:** failures, races and invalid data are tested as deliberately as the happy paths.
+- **Offline rules** are tested end to end on the real store, listeners and (mocked) storage. For example, after a failed refresh the saved lists and favourites are compared byte for byte.
 
-`npm test -- --coverage`: **72 suites, 1184 tests, all passing.** Coverage of `src/`:
-
-| Statements | Branches | Functions | Lines |
-|---|---|---|---|
-| 98.52% | 97.02% | 97.83% | 98.70% |
-
-High coverage doesn't prove every behaviour is right. The suites below were written against behaviours (including failures and races), not lines. What remains uncovered:
-
-- Defensive branches the app can't reach, for example:
-  - the compile-time exhaustiveness fallback in `app-error.ts`;
-  - a double-submit guard behind an already disabled button;
-  - Details' "no history" fallback, which the stack anchor makes unreachable.
-- The `use-color-scheme` hooks, which are intentionally unused (kept for the dark-mode bonus).
-
-### Suites by area
+<details>
+<summary><strong>Suites by area</strong> (click to expand)</summary>
 
 **Validation**
 - `src/features/auth/__tests__/validation-test.ts`: Login and Registration rules.
@@ -564,7 +649,7 @@ High coverage doesn't prove every behaviour is right. The suites below were writ
   - Labels, selected state and the 48 dp target.
   - Disabled until favourites are loaded.
   - Saved under the user's key, and every heart for an item stays in sync.
-- `src/features/favourites/components/__tests__/favourite-button-animation-test.tsx`: the heart animation (T42).
+- `src/features/favourites/components/__tests__/favourite-button-animation-test.tsx`: the heart animation.
   - Adding pops and removing dips; both settle at normal size.
   - State, label and selected look change at once.
   - Five rapid taps end at normal size in the correct state.
@@ -611,7 +696,7 @@ High coverage doesn't prove every behaviour is right. The suites below were writ
   - Title, summary and badges.
   - The image placeholder: missing image, failed load, reused card.
   - A separate favourite heart, one accessible button with a descriptive label, and missing optional fields.
-- `src/features/discovery/components/__tests__/discovery-card-press-test.tsx`: the card press animation (T42).
+- `src/features/discovery/components/__tests__/discovery-card-press-test.tsx`: the card press animation.
   - Shrinks while pressed, and returns to normal size on release and after a cancelled press.
   - A full press opens Details exactly once.
   - The label, hint, role and 48 dp target are unchanged.
@@ -638,20 +723,22 @@ High coverage doesn't prove every behaviour is right. The suites below were writ
   - The auth guard and deep links.
   - Details by ID, and Home's independent sections.
 
+</details>
+
 ### What still needs a device
 
-Jest can't reproduce real connectivity changes, the keyboard, scrolling, safe-area insets, native image caching, screen-reader speech, or how animations look and feel. Check those by hand with the [Offline verification checklist](#offline-verification-checklist) and in Expo Go.
+Jest can't reproduce real connectivity changes, the keyboard, scrolling, safe-area insets, native image caching, screen-reader speech, or how animations look and feel. Check those by hand with the [Manual QA checklist](#manual-qa-checklist-physical-phone) and the [Offline verification checklist](#offline-verification-checklist), in Expo Go.
 
-One optional end-to-end flow covers the main journey on a real emulator; see the next section.
+### End-to-end flow (Maestro, optional, not yet run)
 
-### End-to-end flow (Maestro, optional)
+> **Status: written but not run.** The flow file exists, but no run has been recorded: it needs an Android emulator or a USB-debugging device, which weren't used for this project. **No Maestro result is claimed.**
 
-[Maestro](https://docs.maestro.dev/) drives the real app on an Android emulator or device by tapping and reading the screen, the way a user would. Orbitly has **one** optional flow, `.maestro/login-and-favourite.yaml`. It is evidence for the main journey, not a full automated test of the app: the Jest suites above remain the main safety net.
+[Maestro](https://docs.maestro.dev/) drives the real app by tapping and reading the screen, the way a user would. Orbitly has **one** optional flow, `.maestro/login-and-favourite.yaml`. It is meant as evidence for the main journey, not a full test of the app; the Jest suites above remain the main safety net.
 
-**What the flow verifies:**
+**What the flow is written to verify:**
 
 1. **Fresh start.** It opens Orbitly in Expo Go. If a saved session goes straight to Home, it logs out first, so the login screen is always used.
-2. **Login.** It signs in with the DummyJSON demo account (`emilys` / `emilyspass`, also shown on the Login screen) and checks that the tabs replace the Login screen.
+2. **Login.** It signs in with the DummyJSON demo account (`emilys` / `emilyspass`) and checks that the tabs replace the Login screen.
 3. **Home.** It waits for the news feed (the live list, or the saved list) and opens the first news card.
 4. **Details.** It checks that Details shows the **same** title as the card that was tapped.
 5. **Favourite.** It waits until the heart is enabled and taps it, then checks that the heart's accessibility label changes from `Add "…" to favourites` to `Remove "…" from favourites`.
@@ -673,7 +760,7 @@ One optional end-to-end flow covers the main journey on a real emulator; see the
   4. Open a new terminal and run `maestro --version`.
   - On macOS/Linux: `curl -fsSL "https://get.maestro.mobile.dev" | bash`.
   - See the [install guide](https://docs.maestro.dev/maestro-cli/how-to-install-maestro-cli).
-- **Emulator:** an Android emulator (Android Studio → Device Manager) or a USB-debugging device, visible in `adb devices`. Keep the on-screen keyboard enabled; the flow closes it with the Back key after typing.
+- **Device:** an Android emulator (Android Studio → Device Manager) or a USB-debugging device, visible in `adb devices`. Keep the on-screen keyboard enabled; the flow closes it with the Back key after typing.
 - **Network:** internet access for DummyJSON (login) and the Spaceflight News API (the feed).
 
 **Run it:**
@@ -687,7 +774,7 @@ maestro test .maestro/login-and-favourite.yaml
 - **Physical device, or a different port.** Pass the URL Expo prints, e.g. `maestro test -e EXPO_URL=exp://192.168.1.20:8081 .maestro/login-and-favourite.yaml`.
 - **Other credentials.** Override them with `-e USERNAME=… -e PASSWORD=…`.
 
-**A successful run** ends with every step green and `[Passed] login-and-favourite`. The article it opened then appears first on the Favourites tab.
+**A successful run** would end with every step green and `[Passed] login-and-favourite`, and the article it opened would appear first on the Favourites tab.
 
 **Common reasons for a failure that isn't an app bug:**
 
@@ -696,10 +783,6 @@ maestro test .maestro/login-and-favourite.yaml
 - **Metro not running, or the wrong URL.** Expo Go shows a connection error. Check `npx expo start` and `EXPO_URL`.
 - **First bundle too slow.** The flow allows 2 minutes for the first JavaScript bundle. Run it again once the bundle is cached.
 - **Expo Go prompts.** Expo Go may show its own prompts on first use (the developer-menu introduction is dismissed automatically). Dismiss any other prompt once by hand and run the flow again.
-
-**Typed routes:** Expo generates the route types (`.expo/types/router.d.ts`, gitignored) when the dev server starts. Run `npx expo start` once after cloning or after changing routes, so that `npm run typecheck` checks routes strictly.
-
-CSS imports are mapped to an empty stub (`test/style-mock.js`) so components that import the theme can be tested.
 
 ## Manual QA checklist (physical phone)
 
@@ -763,42 +846,59 @@ Also check:
 | 18 | Yes | Signed in | Set the phone's font size to the largest (Settings → Display / Accessibility) and look at Login, Home, Details and the Favourites empty state. | Text grows. Button labels wrap instead of ending in "…". Nothing is cut off at the sides, and the screens scroll. |
 | 19 | Yes | Signed in | Turn on TalkBack (Android) or VoiceOver (iOS) and swipe through Home and one card. | Each card is read as one button with its source, title, publisher (news) and date; the heart is a separate "Add … to favourites" button. Tabs are read as tabs with the selected one. |
 | 20 | No | Signed in | Tap small controls: hearts, the password eye icon, tab buttons. | Each is easy to hit (at least about a fingertip wide). Tapping a card's heart never opens Details. |
-| 21 | Yes | Signed in | *(Optional, bonus T42)* Press and hold a Home card, then release. On Details, tap the heart to add, then again to remove; then tap it quickly several times. If possible, turn on the phone's "Remove animations" / "Reduce motion" setting, **restart Orbitly**, and repeat. | The card shrinks a little while held and eases back; releasing opens Details. The heart briefly grows when added and shrinks when removed, then returns to normal size; after fast taps it ends at normal size, filled only if saved. With reduced motion, nothing moves, but the filled circle and labels still change. |
+| 21 | Yes | Signed in | *(Optional, bonus)* Press and hold a Home card, then release. On Details, tap the heart to add, then again to remove; then tap it quickly several times. If possible, turn on the phone's "Remove animations" / "Reduce motion" setting, **restart Orbitly**, and repeat. | The card shrinks a little while held and eases back; releasing opens Details. The heart briefly grows when added and shrinks when removed, then returns to normal size; after fast taps it ends at normal size, filled only if saved. With reduced motion, nothing moves, but the filled circle and labels still change. |
 
-**Not covered here:** tablets and emulators (not used by choice), and the optional Maestro flow, which needs an emulator (see "End-to-end flow (Maestro, optional)").
-
-## Screenshots
-
-*Screenshots will be added once the screens are implemented (task T43).*
-
-| Login | Home | Details | Favourites | Offline |
-|---|---|---|---|---|
-| _coming soon_ | _coming soon_ | _coming soon_ | _coming soon_ | _coming soon_ |
+**Not covered here:**
+- tablets and emulators (not used by choice);
+- the optional Maestro flow, which needs an emulator or a USB-debugging device;
+- the installed app icon and native splash screen. Expo Go shows its own icon, so these are checked on the release build.
 
 ## Key decisions
 
-1. **Expo Router instead of adding React Navigation directly.** The project already uses Expo Router, which is built on React Navigation and provides typed routes, file-based stacks and tabs, and `Stack.Protected` auth guards. Adding a second navigation setup would duplicate it.
-2. **RTK Query for server data, slices for client data.** RTK Query provides caching, loading and error states and refetch-on-reconnect. Favourites, session and connectivity stay in small, testable slices.
-3. **Custom write-on-success feed cache instead of `redux-persist`.** This makes it explicit that only valid, successful responses update the offline cache, which is what the offline requirement asks for.
-4. **Split storage by sensitivity.** Tokens go in SecureStore (Keychain/Keystore). Non-sensitive favourites and the feed cache go in AsyncStorage.
-5. **News-first Home with an independent APOD section.** The Spaceflight News API was reliable during development checks, while NASA APOD returned errors. Keeping them independent means one API outage doesn't break the Home screen.
-6. **Dark-first design (approved).** A space app reads best on a deep-space background, so dark is the default and the only active theme. The palette is fixed in code, so it is dark even in Expo Go, where `userInterfaceStyle` isn't applied. A matching light palette exists for an optional theme toggle later.
-7. **Honest simulated registration (approved).** DummyJSON can't create real accounts, so after registering, Orbitly returns to Login with the username filled in and an informational notice explaining the limitation. It doesn't pretend the account exists or sign the user in automatically. A future Orbitly backend would replace this with real accounts.
-8. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
-9. **NASA's APOD Basic API instead of the retired APOD API (approved).** `api.nasa.gov/planetary/apod` went offline on 1 December 2026. Its replacement (`science.nasa.gov/wp-json/wp/v2/apod-basic`) needs no API key, so Orbitly has no NASA key configuration at all. Requests use NASA's legacy `YYMMDD` date codes, and at most 25 entries per request.
-10. **Automatic refresh on reconnection through our own listener (T35).** When the connectivity state changes from offline to online, a store listener refreshes the news and the APOD once each. It reuses the app's single NetInfo subscription. RTK Query's built-in `refetchOnReconnect` was not used: it refreshes whenever it is told the app is online (including at launch), and only for queries a screen currently subscribes to.
+1. **No custom backend for this assignment.**
+   - The app calls the public APIs directly and keeps its data on the device (SecureStore and AsyncStorage). The assignment scope doesn't include a server, and DummyJSON provides authentication.
+   - Base URLs and endpoints are isolated, so a future backend can replace them (see [Future backend](#future-nodejs-backend)).
+2. **Expo Router instead of adding React Navigation directly.** Expo Router is built on React Navigation and already provides typed routes, file-based stacks and tabs, and `Stack.Protected` auth guards. A second navigation setup would duplicate it.
+3. **RTK Query for server data, slices for client data.**
+   - RTK Query provides caching, loading and error state and request de-duplication.
+   - Session, favourites, connectivity and the saved feed are client state, kept in small, testable slices.
+   - Endpoints whose arguments contain passwords or tokens are mutations, so those arguments never sit in Redux state.
+4. **Custom write-on-success feed cache instead of `redux-persist`.** Only a valid, non-empty, successful response can update the offline cache. A failed refresh therefore can't replace good data, which is exactly what the offline requirement asks for.
+5. **Split storage by sensitivity.**
+   - Tokens and the minimal profile go in SecureStore (Keychain/Keystore), never in AsyncStorage, Redux or logs.
+   - Non-sensitive favourites and the saved feed go in AsyncStorage.
+   - A storage failure is never treated as "signed out".
+6. **News-first Home with an independent APOD section.** The Spaceflight News API was reliable during development, while NASA's APOD service failed. Each section has its own request, cache and error state, so one outage doesn't break Home.
+7. **Dark-first design (approved).** A space app reads best on a deep-space background, so dark is the default and the only active theme. The palette is fixed in code, so it's dark even in Expo Go. A matching light palette exists for a possible theme toggle.
+8. **Honest simulated registration (approved).** DummyJSON can't create real accounts. After registering, Orbitly returns to Login with the username filled in and a notice explaining the limitation; it doesn't pretend the account exists. A future backend would add real accounts.
+9. **One normalised `DiscoveryItem` model.** Screens, favourites and the cache don't depend on API-specific formats, so a future backend can replace the public APIs without rewriting the UI.
+10. **Refresh on reconnection through our own listener.**
+    - When connectivity changes from offline to online, a store listener refreshes the news and the picture once each, reusing the app's single NetInfo subscription.
+    - RTK Query's `refetchOnReconnect` was not used. It refreshes whenever it's told the app is online (including at launch), and only for queries a screen currently subscribes to.
+11. **NASA's APOD Basic API instead of the retired APOD API (approved).** `api.nasa.gov/planetary/apod` went offline on 1 December 2026. Its replacement needs no API key, so Orbitly has no key configuration at all.
+12. **Shared, token-based components.**
+    - Every screen is built from the same `Screen`, `Card`, `Button`, `IconButton`, `TextField` and state views, styled only with tokens from `theme.ts`.
+    - Consistency, accessibility and touch-target rules are enforced in one place.
+    - All icons go through one `Icon` component, so the icon package can be swapped in one file.
+13. **Accessibility is part of each component, not an afterthought.**
+    - 48 dp minimum targets, roles, labels and states on every control, and polite alerts for errors and the offline banner.
+    - WCAG AA contrast is guarded by a test.
+    - A card and its heart are separate, never nested, controls.
+14. **Motion is cosmetic and optional.**
+    - The bonus animations only add feedback: the favourite state always comes from Redux, every animation ends at normal size, and nothing waits for an animation.
+    - They are skipped when the reduce-motion setting is on, so nothing depends on motion.
 
-*(Decisions are tracked in `CLAUDE.md` §10 and may be refined during development.)*
+The decisions are also tracked in `CLAUDE.md` §10.
 
 ## Future Node.js backend
 
 This assignment does **not** include a custom backend. Later, a Node.js/Express backend (PostgreSQL or MongoDB) could add:
 
-- Server-side authentication and real user accounts (replacing the simulated registration)
-- API aggregation and caching of NASA and news data (hiding API keys server-side)
-- Favourites synced across devices
+- server-side authentication and real user accounts (replacing the simulated registration);
+- aggregation and caching of NASA and news data;
+- favourites synced across devices.
 
-API base URLs and endpoint definitions are kept in dedicated modules so the app can switch to that backend later without changing the screens.
+API base URLs and endpoint definitions are kept in dedicated modules (`src/services/config.ts`, `src/features/*/api/`), so the app could switch to that backend by changing URLs, endpoints and normalisers, without rewriting screens or slices.
 
 ## Academic information
 
@@ -810,4 +910,4 @@ API base URLs and endpoint definitions are kept in dedicated modules so the app 
 
 ## License
 
-See [`LICENSE`](./LICENSE).
+See [`LICENSE`](./LICENSE). It is currently the MIT license file inherited from the Expo project template.
