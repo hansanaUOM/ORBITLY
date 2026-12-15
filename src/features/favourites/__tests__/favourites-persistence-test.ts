@@ -18,6 +18,7 @@ import {
   toggleFavourite,
 } from '@/features/favourites/favourites-slice';
 import { setupStore, type AppStore } from '@/store';
+import { interceptNextRead } from '@/test-utils/async-storage';
 import { resetSecureStoreMock, type SecureStoreMock } from '@/test-utils/secure-store-mock';
 
 // logOut() clears the session in SecureStore first (T16): use the in-memory stand-in.
@@ -286,7 +287,7 @@ describe('race conditions', () => {
     await AsyncStorage.setItem(KEY_1, JSON.stringify([{ item: NEWS, savedAt: T1 }]));
     await AsyncStorage.setItem(KEY_2, JSON.stringify([{ item: APOD, savedAt: T2 }]));
     const slowRead = deferred<string | null>();
-    storage.getItem.mockImplementationOnce(() => slowRead.promise); // Emily's read hangs
+    interceptNextRead(KEY_1, () => slowRead.promise); // Emily's read hangs
     const store = setupStore();
 
     store.dispatch(signedIn(EMILY));
@@ -301,7 +302,7 @@ describe('race conditions', () => {
 
   it('a slow read is ignored if the user logged out meanwhile', async () => {
     const slowRead = deferred<string | null>();
-    storage.getItem.mockImplementationOnce(() => slowRead.promise);
+    interceptNextRead(KEY_1, () => slowRead.promise);
     const store = setupStore();
 
     store.dispatch(signedIn(EMILY));
@@ -397,7 +398,7 @@ describe('unreadable storage', () => {
     await AsyncStorage.setItem(KEY_1, JSON.stringify([{ item: NEWS, savedAt: T1 }]));
     storage.setItem.mockClear(); // count only the app's writes
     const store = setupStore();
-    storage.getItem.mockRejectedValueOnce(new Error('Storage unavailable'));
+    interceptNextRead(KEY_1, () => Promise.reject(new Error('Storage unavailable')));
 
     await signInAndHydrate(store, EMILY);
     store.dispatch(toggleFavourite(APOD, T2));
@@ -412,7 +413,7 @@ describe('unreadable storage', () => {
   it('reads again on the next sign-in and recovers the stored list', async () => {
     await AsyncStorage.setItem(KEY_1, JSON.stringify([{ item: NEWS, savedAt: T1 }]));
     const store = setupStore();
-    storage.getItem.mockRejectedValueOnce(new Error('Storage unavailable'));
+    interceptNextRead(KEY_1, () => Promise.reject(new Error('Storage unavailable')));
     await signInAndHydrate(store, EMILY);
     expect(savedIds(store)).toEqual([]);
 

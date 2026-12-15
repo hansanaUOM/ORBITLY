@@ -11,9 +11,9 @@ import type { DiscoveryItem } from '@/features/discovery/types';
 import { FavouriteButton, getFavouriteButtonLabel } from '@/features/favourites/components/favourite-button';
 import { selectFavourites, selectFavouritesHydrated, toggleFavourite } from '@/features/favourites/favourites-slice';
 import { setupStore, type AppStore } from '@/store';
+import { interceptNextRead } from '@/test-utils/async-storage';
 
 // Real store with the real T27 slice and persistence listener; AsyncStorage is the official mock.
-const storage = AsyncStorage as jest.Mocked<typeof AsyncStorage>;
 const asItem = (item: DiscoveryItem | null): DiscoveryItem => {
   if (!item) throw new Error('fixture did not normalise');
   return item;
@@ -111,7 +111,8 @@ describe.each([
 describe('FavouriteButton — loading and signed out', () => {
   it('is disabled (dimmed, not selected) until the favourites are loaded, then usable', async () => {
     let finishRead: (value: string | null) => void = () => undefined;
-    storage.getItem.mockImplementationOnce(
+    interceptNextRead(
+      'orbitly.favourites.v1.1',
       () =>
         new Promise((resolve) => {
           finishRead = resolve;

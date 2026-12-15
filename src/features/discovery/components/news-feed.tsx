@@ -3,14 +3,16 @@ import { FlatList, RefreshControl, StyleSheet, View, type ListRenderItem } from 
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/state-views';
 import { Spacing } from '@/constants/theme';
-import { DEFAULT_NEWS_LIMIT, useGetNewsArticlesQuery } from '@/features/discovery/api/news-api';
 import { DiscoveryCard } from '@/features/discovery/components/discovery-card';
+import { useDiscoveryFeed } from '@/features/discovery/hooks/use-discovery-feed';
 import type { DiscoveryItem } from '@/features/discovery/types';
+import { LastUpdatedNotice } from '@/features/offline/components/last-updated-notice';
+import { RefreshFailedNotice } from '@/features/offline/components/refresh-failed-notice';
 import { useTheme } from '@/hooks/use-theme';
 import { toAppError } from '@/services/api/app-error';
 
 /** Articles requested per load (one page; the API allows up to 100, see `news-api.ts`). */
-export const NEWS_FEED_LIMIT = DEFAULT_NEWS_LIMIT;
+export { NEWS_FEED_LIMIT } from '@/features/discovery/hooks/use-discovery-feed';
 
 /** Cards are tall (16:9 image + text), so a few fill the first screen. */
 const INITIAL_CARDS = 4;
@@ -39,13 +41,19 @@ const Separator = () => <View style={styles.separator} />;
  * `ListHeaderComponent`, and RTK Query refetches a failed query when it gains a new subscriber, so a
  * news state change would silently re-request the APOD (T25 independence).
  *
- * - No data yet: a loading state, or the error state once the request has failed.
- * - Data loaded (even an empty list): cards (or the empty state) with pull-to-refresh. A refresh keeps
- *   the current cards visible; if it fails, RTK Query keeps the last successful list.
+ * Content comes from `useDiscoveryFeed('news')` (T33): live articles when there are any, otherwise
+ * the saved list (with a "Last updated" notice) while the request loads, after it failed or when it
+ * returned nothing. Loading/error/empty only appear when there are no cards to show at all.
+ * - Cards (live or saved) or the empty state: pull-to-refresh, which refetches the news only. A
+ *   refresh keeps the current cards visible; if it fails, the cards stay.
+ * - T36: when the latest request failed while cards are shown (and the device is online), a
+ *   non-blocking "Couldn't update the news" notice with Retry appears above the cards instead of
+ *   any error state; it goes away while a retry runs and after a success.
  */
 export function NewsFeed({ onPressItem, ListHeaderComponent, testID = 'news-feed' }: NewsFeedProps) {
   const theme = useTheme();
-  const { data, error, isError, refetch } = useGetNewsArticlesQuery({ limit: NEWS_FEED_LIMIT });
+  const feed = useDiscoveryFeed('news');
+  const { items, refetch } = feed;
   // Only a pull-to-refresh shows the list's spinner (not background refetches).
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -63,7 +71,19 @@ export function NewsFeed({ onPressItem, ListHeaderComponent, testID = 'news-feed
   );
 
   let emptyState;
-  if (data !== undefined) {
+  if (feed.isLoading) {
+    emptyState = <LoadingState message="Loading space news…" testID={`${testID}-loading`} />;
+  } else if (feed.error) {
+    // `isError` is false while a Retry is in flight, so the spinner replaces the error.
+    emptyState = (
+      <ErrorState
+        title="Couldn't load space news"
+        message={toAppError(feed.error).message}
+        onRetry={() => void refetch()}
+        testID={`${testID}-error`}
+      />
+    );
+  } else {
     emptyState = (
       <EmptyState
         icon="inbox"
@@ -72,24 +92,11 @@ export function NewsFeed({ onPressItem, ListHeaderComponent, testID = 'news-feed
         testID={`${testID}-empty`}
       />
     );
-  } else if (isError) {
-    // `isError` is false while a Retry is in flight, so the spinner replaces the error.
-    emptyState = (
-      <ErrorState
-        title="Couldn't load space news"
-        message={toAppError(error).message}
-        onRetry={() => void refetch()}
-        testID={`${testID}-error`}
-      />
-    );
-  } else {
-    emptyState = <LoadingState message="Loading space news…" testID={`${testID}-loading`} />;
   }
-  const items = data ?? [];
 
-  // Pull-to-refresh once there is a result (before that, Retry covers the error state).
+  // Pull-to-refresh once there is something to show (before that, Retry covers the error state).
   const refreshControl =
-    data === undefined ? undefined : (
+    items.length === 0 && !feed.isEmpty ? undefined : (
       <RefreshControl
         refreshing={isRefreshing}
         onRefresh={() => void refresh()}
@@ -106,7 +113,28 @@ export function NewsFeed({ onPressItem, ListHeaderComponent, testID = 'news-feed
       renderItem={renderItem}
       initialNumToRender={INITIAL_CARDS}
       ItemSeparatorComponent={Separator}
-      ListHeaderComponent={ListHeaderComponent}
+      ListHeaderComponent={
+        // Always this one View, so the screen's header is never remounted when the notice toggles.
+        <View>
+          {ListHeaderComponent}
+          {feed.refreshFailed && (
+            <RefreshFailedNotice
+              subject="the news"
+              onRetry={() => void refetch()}
+              style={styles.notice}
+              testID={`${testID}-refresh-failed`}
+            />
+          )}
+          {feed.origin === 'cache' && (
+            <LastUpdatedNotice
+              subject="news"
+              savedAt={feed.savedAt}
+              style={styles.lastUpdated}
+              testID={`${testID}-last-updated`}
+            />
+          )}
+        </View>
+      }
       ListEmptyComponent={emptyState}
       contentContainerStyle={[styles.content, items.length === 0 && styles.emptyContent]}
       refreshControl={refreshControl}
@@ -125,5 +153,11 @@ const styles = StyleSheet.create({
   },
   separator: {
     height: Spacing.three,
+  },
+  lastUpdated: {
+    marginBottom: Spacing.three,
+  },
+  notice: {
+    marginBottom: Spacing.three,
   },
 });

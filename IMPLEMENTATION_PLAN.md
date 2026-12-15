@@ -1959,7 +1959,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 5 — Offline-first (mandatory twist)
 
 ## T30 — Connectivity monitoring
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; manual verification NONE (no UI yet; checked on a device with the banner in T31)
 - **Objective:** Track online/offline status in Redux via NetInfo.
 - **Prerequisites:** T08
 - **Scope:** `npx expo install @react-native-community/netinfo`; `features/offline/connectivity-slice.ts` (`isOnline: boolean | null`); `connectivity-listener.ts` subscribing with `NetInfo.addEventListener` at app start (unsubscribe on teardown); `useIsOnline()` hook. Tests for the state-mapping function (`isConnected`/`isInternetReachable` → online/offline/unknown).
@@ -1967,9 +1967,25 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Verified with the banner in T31.
 - **Expected outcome:** Reliable connectivity signal.
+- **Outcome (T30):**
+  - **Dependency:** `@react-native-community/netinfo` **12.0.1** via `npx expo install` (the SDK 58 docs' recommended version; "Included in Expo Go"). No config plugin; `app.json` unchanged.
+  - **`src/features/offline/connectivity-slice.ts` (new):** `{ isOnline: boolean | null }`, initial `null`; `connectivityChanged(boolean | null)`; `selectIsOnline`; pure `toIsOnline({ isConnected, isInternetReachable })`: either explicit `false` → offline, both `true` → online, anything else (incl. `true`/`null` = Wi-Fi with reachability not yet known) → unknown. Added to `rootReducer` as `connectivity`.
+  - **`src/features/offline/connectivity-listener.ts` (new):** `startConnectivityListener(dispatch)` subscribes with `NetInfo.addEventListener`, dispatches only the mapped value, returns an idempotent unsubscribe. An `active` flag drops events after cleanup, because NetInfo's first event can arrive through `latest().then(handler)`, which removal doesn't cancel (verified in the installed source). No polling, timers or requests. `useConnectivityMonitoring()` wraps it in a `useEffect` keyed on the store's `dispatch` (a replaced store moves the subscription; unmount removes it).
+  - **Root layout:** `RootNavigator` calls `useConnectivityMonitoring()` once, before the restore effect; auth restore, session validation, splash and navigation are unchanged.
+  - **`src/features/offline/use-is-online.ts` (new):** `useIsOnline()` → `useAppSelector(selectIsOnline)`; no NetInfo access, no local state.
+  - **Test setup:** `test/jest-setup.ts` mocks NetInfo globally with its official Jest mock (the root layout subscribes in every router test; the mock never emits, so existing tests see `null`).
+  - **Tests (36 new; 946 total, 57 suites):**
+    - `connectivity-slice-test.ts` (20): every row of the decision table plus absent `isInternetReachable`; initial `null`; `connectivityChanged(true/false/null)` from every state; selector on the real store; other slices untouched.
+    - `connectivity-listener-test.tsx` (10): initial event, mapping of a sequence of updates, only the mapped value dispatched, unsubscribe stops updates, a late initial event after cleanup ignored, idempotent cleanup, start→stop→start leaves one subscription, only the given store receives events; the hook subscribes once across re-renders, unsubscribes on unmount, and moves to a replaced store.
+    - `use-is-online-test.tsx` (4): `null` initially, follows `connectivityChanged`, preloaded state, never subscribes to NetInfo.
+    - `src/__tests__/connectivity-monitoring-flow-test.tsx` (2, real router): one subscription at launch, `null` until reported, updates without affecting auth or route; unsubscribed when the root unmounts.
+    - `store-test.ts`: the exact slice-key list now includes `connectivity`, and its initial state is asserted.
+    - Mutation check: removing the `active` guard fails the late-event test.
+  - **Checks (actual):** `npm test -- --watchAll=false` → **946/946, 57 suites** (~54 s). The first run of the new router suite alone timed out once on a cold transform cache (92 s suite) and passed warm (11 s), as CLAUDE.md §3.11 describes. `npm run lint` → exit 0 (two `react/display-name` errors in new test wrappers fixed first). `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (3.5 MB Hermes bundle, scratch folder). `npx expo-doctor` → 20/20.
+  - **Limitations:** no UI yet; real-device behaviour is checked in T31. iOS doesn't deliver NetInfo events while the app is in the background (NetInfo README); the next foreground event updates the state.
 
 ## T31 — Offline banner
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; manual check on a device REQUIRED
 - **Objective:** Visible banner when offline ("You're offline — showing saved content").
 - **Prerequisites:** T30, T07
 - **Scope:** `features/offline/components/offline-banner.tsx` (warning colour token, `wifi-off` icon, `accessibilityLiveRegion="polite"` / `accessibilityRole="alert"`); shown in the `(app)` layout above content on all tabs. RNTL test: renders only when offline.
@@ -1977,9 +1993,22 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Toggle airplane mode → banner appears within a few seconds → turn off → banner disappears.
 - **Expected outcome:** Offline requirement 3 met.
+- **Outcome (T31):**
+  - **`src/features/offline/components/offline-banner.tsx` (new):** `OfflineBanner({ testID? = 'offline-banner' })` reads `useIsOnline()` and renders only for `false`; `true` and `null` render nothing (no space). Exported `OFFLINE_BANNER_MESSAGE` = "You're offline — showing saved content".
+    - Styling: `SafeAreaView` (`top`/`left`/`right` edges) on `surfaceElevated` with a `warning` bottom border (`BorderWidth.default`); a row centred at `MaxContentWidth` with `Spacing.three`/`Spacing.two` padding, a 20 dp `wifi-off` `Icon` and `label` text, both `warning` (≥ 4.5:1 on `surfaceElevated` per the palette contract). No new colours.
+    - Accessibility: one `accessible` view, `accessibilityRole="alert"`, `accessibilityLiveRegion="polite"`, label = message; the icon is decorative (not announced separately). iOS has no live regions, so the banner calls `AccessibilityInfo.announceForAccessibility(message)` once each time it appears.
+  - **`src/app/(app)/_layout.tsx`:** `OfflineBanner` above the existing `(app)` Stack (same screens and options), inside a themed `flex: 1` View, so it appears on Home, Favourites, Profile and Details and never overlays content or the tab bar. The Stack is wrapped in an always-mounted nested `SafeAreaProvider`: react-native-safe-area-context 5.11.1 computes a provider's insets from its own frame (Android `getSafeAreaInsets` overlap, iOS `safeAreaInsets`; checked in the installed source), so headers and screens under a visible banner don't add the status-bar inset a second time, and nothing remounts when the banner toggles.
+  - Auth, navigation structure, tabs, T30 mapping/listener, RTK Query and API endpoints unchanged.
+  - **Tests (13 new; 959 total, 59 suites):**
+    - `offline-banner-test.tsx` (7): exact message offline; nothing (empty tree) online and unknown; `warning` text/icon/border on `surfaceElevated`; `wifi-off` glyph; single polite alert labelled with the message, icon hidden; iOS announcement once per appearance; appears/disappears with Redux state.
+    - `src/__tests__/offline-banner-flow-test.tsx` (6, real router): exactly one banner on `/`, `/favourites`, `/profile`, `/discovery/news-41423` while offline; on Profile it is hidden for unknown/online, shows when offline and hides again on reconnect without leaving the screen; none on Login.
+    - Mutation check: rendering for `null` as well (`!isOnline`) fails 2 tests.
+  - **Checks (actual):** `npm test -- --watchAll=false` → **959/959, 59 suites** (first full run; no timeouts). `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (scratch folder). `npx expo-doctor` → 20/20. During development one assertion was wrong (a Feather icon renders as glyph text, not a `name` prop) and was rewritten as in `icon-test.tsx`.
+  - **No dependencies added.**
+  - **Limitations:** the banner is only a connectivity indicator; Home's news/APOD error states still show offline until the cached feed (T32/T33). Safe-area spacing and real NetInfo timing can only be checked on a device.
 
 ## T32 — Feed cache persistence (write-on-success only)
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-14) — automated checks pass; manual verification NONE (nothing visible until T33)
 - **Objective:** Save the last successful, valid news and APOD lists to AsyncStorage.
 - **Prerequisites:** T21, T22, T27 (AsyncStorage wrapper)
 - **Scope:** `features/offline/feed-cache.ts` (`saveFeedCache(source, items)`, `loadFeedCache(source)` with versioned key and shape validation); listener middleware on `matchFulfilled` of list endpoints → save only if `items.length > 0`; `feedCache` slice (`items`, `savedAt`). Tests: fulfilled valid → saved; rejected → not saved; empty → not saved; corrupt stored JSON → null.
@@ -1987,9 +2016,39 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Not directly visible — verified in T33.
 - **Expected outcome:** Offline requirements 2 and 8 met.
+- **Outcome (T32):**
+  - **`src/features/offline/feed-cache.ts` (new):**
+    - Keys `orbitly.feedCache.v1.news` / `.apod` (the naming CLAUDE.md §3.9 already used).
+    - Record `{ version: 1, source, savedAt, items }` with full `DiscoveryItem` snapshots.
+    - `saveFeedCache(source, items, now?)` → `saved` / `rejected` (empty, non-array, any invalid item, wrong source or duplicate ID; storage untouched) / `error`.
+    - `loadFeedCache(source)` → `found` / `missing` / `invalid` / `error`, through T27's `readJson`/`writeJson`.
+    - Item validation reuses `parseStoredDiscoveryItem` from `favourites-storage.ts` (not duplicated; T27 code unchanged).
+  - **`src/features/offline/feed-cache-slice.ts` (new):** `{ news, apod }` entries `{ items, savedAt } | null`; `feedCacheSaved` is ignored for invalid payloads (unknown source, bad timestamp, empty list, items of the other source) or anything older than the current entry. Selectors: `selectFeedCacheEntry`, `selectFeedCacheItems`, `selectFeedCacheSavedAt`. Registered as `feedCache` in `rootReducer`. No hydration and no consumer yet.
+  - **`src/features/offline/feed-cache-persistence.ts` (new, on each store's listener middleware):**
+    - Matches only `getNewsArticles.matchFulfilled` and `getRecentApod.matchFulfilled`. Rejected requests and detail endpoints are never matched.
+    - Invalid or empty payloads are dropped before anything else.
+    - Per source: results from requests that started before the newest accepted one (`meta.startedTimeStamp`) are ignored. Writes run in a serial queue, and superseded queued writes are skipped.
+    - `feedCacheSaved` is dispatched only after `saveFeedCache` returned `saved`, so Redux mirrors storage. A failed write changes nothing, and the next success retries.
+  - `src/store/index.ts` registers the reducer and the listener. `store-test.ts` asserts the new `feedCache` key and its initial state.
+  - **Tests (71 new; 1030 total, 62 suites):**
+    - `feed-cache-test.ts` (38): keys; save of news and APOD (full snapshots, version, source, `savedAt`, default time); replacement on success; unknown fields stripped; 9 rejected inputs (empty, non-list, null, raw DTOs, blank title, bad ID, non-HTTPS image, other source, duplicates) leave the stored cache untouched; unknown source; write failure → `error`, previous record kept; independent loads; timestamp round trip; missing; corrupt JSON; 14 invalid records (version, source, timestamps, list shape, empty list, invalid or mismatched items, bare array, string); read failure → `error`; a corrupt record of one source doesn't affect the other.
+    - `feed-cache-slice-test.ts` (14): initial state; news/APOD independence both ways; newer replaces; older ignored; 6 invalid payloads ignored; selectors (stable empty array, real store).
+    - `feed-cache-persistence-test.ts` (19, real store + real endpoints, mocked `fetch`):
+      - saving: news saved and mirrored in Redux; APOD saved; normalised items stored, never DTOs;
+      - failures: network error / HTTP 500 / unusable body neither write nor clear; APOD failure keeps the APOD cache; **success → failure → empty → success** keeps the first list until the last; empty APOD keeps the cache; invalid data written into the query cache is never saved, valid data is;
+      - scope: detail endpoints never write; news/APOD independent;
+      - ordering: **an older request finishing late can't overwrite a newer list**; an older valid list still saves when the newer request was empty; back-to-back successes end with the newest in storage and Redux;
+      - storage: a failed write leaves Redux and storage unchanged; per-store isolation; a previous session's stored cache is replaced only by a new success.
+    - Mutation checks: removing the stale-request check, and dispatching on a failed write, each fail a test.
+  - **Checks (actual):** `npm test -- --watchAll=false` → **1030/1030, 62 suites** (first full run; no timeouts, no console output). `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (scratch folder). `npx expo-doctor` → 20/20.
+  - **No dependencies added.** API endpoints, normalisers, Home, favourites and auth unchanged.
+  - **Limitations:**
+    - Requests that start in the same millisecond count as equally new, so the later-arriving one wins.
+    - Invalid stored records are left in place until the next successful save overwrites them.
+    - The cache is not loaded at launch or shown yet (T33).
 
 ## T33 — Show cached feed on Home when offline / on failure
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15) — automated checks pass; manual offline cold-start check on a device REQUIRED
 - **Objective:** Home falls back to the cached list when live data isn't available.
 - **Prerequisites:** T31, T32, T25
 - **Scope:** Hydrate `feedCache` at startup; `useDiscoveryFeed()` hook returns `{ items, origin: 'live' | 'cache', savedAt, isLoading, error, refetch }`; Home shows "Last updated <time>" when using cache; error state only when there is neither live nor cached data.
@@ -1997,9 +2056,78 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Open app online → let feed load → close app → airplane mode → reopen → banner + cached cards + "Last updated".
 - **Expected outcome:** Offline requirement 4 met.
+- **Outcome (T33):**
+  - **Startup hydration:**
+    - New `src/features/offline/feed-cache-hydration.ts` (`startFeedCacheHydration`) is a one-shot listener on the new typed `storeInitialised` action. The action lives in `src/store/actions.ts`; `setupStore` dispatches it instead of the old plain `{ type: 'store/initialised' }`, which has the same type string.
+    - The listener unsubscribes itself, then reads `news` and `apod` in parallel with `loadFeedCache`. `found` → entry; `missing`/`invalid` → loaded with no entry; `error` → `failed`. It is read-only, and nothing waits for it.
+  - **Slice (`feed-cache-slice.ts`):**
+    - New `hydration: { news, apod }` (`pending | loaded | failed`).
+    - New `feedCacheHydrated` takes an entry only if it is valid and newer than the current one, so a late read never replaces a list saved this session, and `failed` never clears anything.
+    - New `feedCacheCleared` resets the in-memory lists only. App code doesn't use it; it lets tests reset the shared store.
+    - New selector `selectFeedCacheHydration`. T32 behaviour is unchanged.
+  - **`useDiscoveryFeed(source)` (`src/features/discovery/hooks/use-discovery-feed.ts`, new):**
+    - **Deviation:** it takes a `source` argument (the plan wrote `useDiscoveryFeed()`), so news and APOD stay independent sections with their own request, state and Retry.
+    - It returns `{ items, origin, savedAt, isLoading, isEmpty, error, refetch }`. `isEmpty` was added so the existing empty states remain reachable.
+    - It uses the existing list query (the other source's query is skipped, so there are no extra requests). The pure `selectDiscoveryFeed` picks, in order:
+      1. a non-empty live list;
+      2. else the saved list (while loading, after a failure or an empty response);
+      3. else loading while hydration is pending;
+      4. else empty / error / loading.
+    - The query arguments `NEWS_FEED_LIMIT` and `APOD_HIGHLIGHT_DAYS` moved into the hook; the components re-export them.
+  - **UI:**
+    - `NewsFeed` and `ApodHighlight` use the hook. Their loading, error (Retry), empty and pull-to-refresh behaviour is unchanged when there is no saved list.
+    - New `LastUpdatedNotice` (`features/offline/components/last-updated-notice.tsx`) shows "Saved news · Last updated 13 Dec 2026, 09:15" / "Saved picture · …" only while that section shows its saved list, with a `clock` icon and `textSecondary` caption. An unreadable time shows "…time unknown".
+    - New `formatDateTime` in `utils/format-date.ts` (local date and 24-hour time, `null` for invalid input).
+    - The news notice sits inside one always-present header `View`, so Home's header (and APOD's query) is never remounted.
+    - Pull-to-refresh is also available while saved news is shown.
+  - **HTTP cache finding:**
+    - React Native's Android OkHttp keeps a 10 MB disk cache in `cacheDir/http-cache` (`OkHttpClientProvider.kt`, checked in `node_modules`).
+    - Live headers (checked 2026-12-15): Spaceflight News `Cache-Control: max-age=600`, APOD `max-age=60`. For up to ~10 min, an offline news request can succeed from that cache and is then shown as live, with no label.
+    - No HTTP caching was changed. Documented in CLAUDE.md §3.9 and README.
+  - **Test infrastructure changes (assertions unchanged):**
+    - `news-feed-test`, `apod-highlight-test` and `home-feed-flow-test` now `AsyncStorage.clear()` in `beforeEach`. Without it, a list saved by one test is (correctly) shown in place of the next test's error/empty state. The flow test also dispatches `feedCacheCleared()` on the shared store.
+    - `favourite-button-test`, `favourites-list-test` and `favourites-persistence-test` stubbed "the next `getItem` call", which store creation now makes for the feed keys first. Three tests failed. The persistence-test stubs still passed, but may no longer have hit the favourites read they were written for.
+      - All 8 stubs now target the favourites key via the new `interceptNextRead(key, read)` (`src/test-utils/async-storage.ts`).
+    - `store-test`, `feed-cache-slice-test` and `feed-cache-persistence-test`: whole-state expectations now include `hydration`.
+  - **Tests (69 new; 1099 total, 67 suites):**
+    - `feed-cache-hydration-test.ts` (10, fresh stores):
+      - both sources hydrate; independent (only news saved); missing; corrupt and wrong-version records (left in storage);
+      - a read failure marks only that source `failed` while the other hydrates; a slow read doesn't delay the other source;
+      - **a late read can't replace a newer saved list**;
+      - read-only (no `setItem`/`removeItem`/`multiSet`); exactly one read per source per store even if `storeInitialised` is dispatched again;
+      - session restore finishes while hydration is still pending.
+    - `feed-cache-slice-test.ts` (+10): hydration reducer cases and the selector.
+    - `use-discovery-feed-test.tsx` (23):
+      - pure `selectDiscoveryFeed`: live preferred, kept through a failed refresh; saved list while loading, after a failure or an empty response; no premature error/empty while `pending`; error/empty without a saved list; Retry in flight → loading; exactly one display state in all 24 combinations;
+      - hook on real stores: saved → live switch, failure and empty keep the saved list, error/empty without one, loading until a held read finishes, APOD's own list, news/APOD independence with Retry refetching only news, one shared request.
+    - `home-cold-start-test.tsx` (4): **offline cold start from AsyncStorage alone** on a fresh store (both requests fail, both saved lists and labels shown, hydration writes nothing); error states without a saved list; a corrupt news record → error while APOD shows its saved list; loading (not error) while the reads are held.
+    - `src/__tests__/home-cached-feed-flow-test.tsx` (8, real router; hydration results injected because the shared store hydrated at import):
+      - both saved lists offline, with greeting → APOD → news order, labels and no raw ISO text;
+      - live replaces saved (no labels); saved news + live APOD; live news + saved APOD; empty responses keep saved lists;
+      - news error + Retry beside saved APOD (Retry requests only news);
+      - pull-to-refresh on saved news requests only news and swaps in live data;
+      - saved cards keep the favourite toggle and open `/discovery/news-41422`.
+    - `last-updated-notice-test.tsx` (3) and `format-date-test.ts` (+11 for `formatDateTime`).
+    - **Mutation checks**, each caught:
+      - no "pending → loading" rule (4 failures);
+      - a late hydration overwriting a newer list (2 failures);
+      - "Last updated" also for live data (3 failures).
+    - Two timing problems in the new hook test were fixed in the test, not hidden:
+      - a fixed one-tick wait for hydration → `waitFor` on the hydration status;
+      - assertions right after a stubbed response → `waitFor`.
+      - Hooks are unmounted before `resetApiState` (a leaked RTK timer). The new files then passed 8 consecutive runs.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → **1099/1099, 67 suites**, twice, with no console output, teardown or open-handle warnings. The first full run had 3 favourites failures and a "worker failed to exit" warning, both fixed as described above.
+    - `npm run lint` → exit 0 (2 unused-variable warnings fixed first). `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (scratch folder). `npx expo-doctor` → 20/20.
+  - **No dependencies added.** API endpoints, normalisers, HTTP caching, favourites persistence, auth and Details are unchanged.
+  - **Limitations:**
+    - Details doesn't yet use the saved lists (T34). Opening a saved card offline can still show Details' retryable error unless the item is in RTK Query's cache or favourites.
+    - A failed refresh while a saved or live list is shown is silent (T36's notice).
+    - Images that were never loaded online show the placeholder offline.
+    - A cold start inside Expo Go needs Metro on the PC to load the JavaScript, which affects how the manual check can be done (see the task report).
 
 ## T34 — Offline details and favourites
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15) — automated checks pass; manual offline check on a device REQUIRED
 - **Objective:** Details and Favourites work fully offline.
 - **Prerequisites:** T33, T29
 - **Scope:** Extend the details resolver: RTK Query cache → feed cache → favourites → network; offline + not found → clear "Not available offline" state. Ensure expo-image uses disk caching for card/detail images; offline image fallback.
@@ -2007,9 +2135,57 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** In airplane mode, open a cached item and a favourite → both show details (images if previously loaded).
 - **Expected outcome:** Offline requirements 5 and 6 confirmed.
+- **Outcome (T34):**
+  - **Resolver (`use-discovery-item.ts`, extended in place; no second resolver):**
+    - New `selectLocalDiscoveryMatch(state, parsed)` → `{ item, source }`, read-only. Order:
+      1. `list-cache`: any cached news/APOD list query, as before;
+      2. `item-cache`: the item's own cached single-item result;
+      3. `feed-cache`: the hydrated feed cache of the item's source;
+      4. `favourites`: only when `selectFavouritesHydrated`, i.e. the signed-in user's own loaded list.
+      - `selectLocalDiscoveryItem` keeps its signature.
+    - New `selectLocalLookupPending(state, source)`: that source's feed hydration is `pending`, or the signed-in user's favourites aren't loaded.
+    - The ready state gains `source`. `origin` is unchanged: `'request'` for the item's own query result, `'cache'` for the other sources.
+    - **Hook:**
+      - A list, feed-cache or favourites hit skips the request.
+      - An `item-cache` hit keeps its query subscribed (cached, no request), so RTK doesn't drop the entry after 60 s and reload the screen.
+      - With `useIsOnline() === false` and no hit, no request is made: `loading` while a local source is pending, else the new `not-found` reason `'offline'`. When connectivity returns, the query un-skips and loads by itself.
+      - `null` (unknown) and `true` behave as before (request).
+      - The local match is selected with `shallowEqual`.
+  - **`discovery-item-view.tsx`:** the `offline` reason shows **"Not available offline"** (`OFFLINE_NOT_FOUND_TITLE`), with a `wifi-off` icon, "This item isn't saved on this device. Connect to the internet to load it." and Go back. Other not-found reasons and errors are unchanged.
+  - **Images (`discovery-image.tsx`):**
+    - `cachePolicy={DISCOVERY_IMAGE_CACHE_POLICY}` = `'memory-disk'`, documented in the installed expo-image 58.0.19 types; the default was already `'disk'`.
+    - This one shared component serves cards, the APOD highlight and Details. Placeholders, error fallback and video still frames are unchanged.
+  - **Not changed:** API endpoints, normalisers, Details/Favourites screens, favourites persistence, feed-cache writes, Home.
+  - **Tests (29 new; 1128 total, 69 suites):**
+    - `use-discovery-item-offline-test.tsx` (25, real stores hydrating from AsyncStorage):
+      - priority: list > item cache > feed cache > favourites, using the same ID with different titles;
+      - exact-ID/source matching; favourites ignored when not the signed-in user's or not loaded;
+      - read-only (no `setItem`/`removeItem`; slices unchanged);
+      - offline, without requests: news and APOD from the feed cache; favourite-only news and APOD video;
+      - offline: "offline" not-found at once; invalid ID stays `invalid-id`; item cache used; loading while the feed cache or favourites are still being read; user switch never shows the previous user's favourite (loading → offline not-found); reconnect → request → item;
+      - online/unknown: `null` still requests (error, not "offline"); online fetch; 503 → retryable error; 404 → `missing`; local item used without a request; local item kept after a failed list refresh; APOD list cache.
+    - `src/__tests__/offline-details-flow-test.tsx` (4, real router, offline):
+      - Favourites tab → favourite-only APOD video → full Details (title, credit, Open on NASA, still frame with `memory-disk`, selected heart, banner) with no item request;
+      - saved Home card → full Details with no request;
+      - `/discovery/news-99999` → "Not available offline" + Go back, no request;
+      - malformed link → "Content not found".
+    - Existing tests:
+      - `use-discovery-item-test` now clears AsyncStorage in `beforeEach`. Lists saved by earlier tests would otherwise resolve locally.
+      - Its 4 exact `toEqual` expectations now include the new `source`.
+      - Card, Details and APOD-highlight image tests also assert `cachePolicy`, and the Details image-failure test checks that the title and summary stay visible.
+    - **Mutation checks:** no pending wait (3 failures), still requesting offline (5), feed cache ahead of RTK lists (5). Removing the favourites owner guard first survived, because the slice already clears the previous user's entries. A selector-level test was added, and it is caught now (1).
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → **1128/1128, 69 suites**, twice, with no console output or teardown warnings. The first run of the new resolver tests printed React Redux "selector returned a different result" warnings: a real re-render defect, fixed with `shallowEqual`.
+    - Once, a run of `src/features/discovery/components` right after editing three of its test files failed `apod-highlight-test` › "Retry refetches APOD…". It passed alone 3/3, and in 6 further folder runs and both full runs. It was most likely cold-transform load, but it is unexplained.
+    - `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (scratch folder). `npx expo-doctor` → 20/20.
+  - **No dependencies added.**
+  - **Limitations:**
+    - Images are only available offline if expo-image cached them while online; otherwise the placeholder shows. The disk cache can be evicted (size limit, or the system clearing app caches).
+    - External links ("Read full article", "Open on NASA") still need a connection.
+    - T35 (auto refresh) and T36 (refresh-failure notice) not started.
 
 ## T35 — Automatic refresh on reconnection
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15) — automated checks pass; manual check on a device REQUIRED
 - **Objective:** When connectivity returns, refetch discovery data automatically.
 - **Prerequisites:** T30, T33
 - **Scope:** Wire NetInfo into RTK Query `setupListeners(dispatch, customHandler)` with `refetchOnReconnect: true` (verify RTK docs), or a listener that refetches on offline→online transition — pick one, document it. Avoid duplicate refetch storms (debounce/only on real transition).
@@ -2017,9 +2193,47 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Airplane mode on → off → banner disappears and feed refreshes ("Last updated" changes / newest article appears).
 - **Expected outcome:** Offline requirement 7 met.
+- **Outcome (T35):**
+  - **Choice (decision D13): a dedicated listener**, not `setupListeners` + `refetchOnReconnect`.
+    - Verified in the installed RTK 2.16.0: `onOnline` refetches every subscribed `refetchOnReconnect` query each time it is dispatched, with no notion of the previous state. It also covers only queries a screen is subscribed to.
+    - Using it would still need our own transition detection, plus a second NetInfo path or handler. The listener reuses T30's single subscription and `connectivityChanged`.
+  - **`src/features/offline/reconnect-refresh.ts` (new, `startReconnectRefresh`, registered in `setupStore`):**
+    - Per store, it remembers the last known connectivity. `null` never overwrites it, and it is seeded from `getOriginalState()`, so preloaded state counts.
+    - A reconnection is exactly `false → true`, including `false → null → true` (NetInfo's usual order: connected, then internet confirmed). Launch `null → true`, online at start, `true → true`, `true → null → true`, `→ false` and repeats never refresh.
+    - Only while `signedIn`, it dispatches `getNewsArticles.initiate({ limit: NEWS_FEED_LIMIT }, { subscribe: false, forceRefetch: true })` and `getRecentApod.initiate({ days: APOD_HIGHLIGHT_DAYS }, …)`. These are independent, on the same cache entries Home reads, with no added subscription and no Details refetch.
+    - RTK joins a request already in flight for the same entry (verified in `buildThunks.ts`), so a quick flap or a pull-to-refresh in progress never doubles a request.
+  - **Unchanged:** API endpoints, normalisers, T30 listener and slice, T32 write-on-success (a successful refresh is saved through it), T33 Home selection (data and saved lists stay visible during the refresh), T34 resolver, favourites.
+  - **Tests (19 new; 1147 total, 70 suites):**
+    - `reconnect-refresh-test.ts` (17, real stores and endpoints, requests counted per source):
+      - no refresh for launch `null → true`, an online preloaded store with repeats, `true → false`, staying offline, or unknown alone;
+      - exactly one news and one APOD request for `false → true`, for a preloaded-offline store, and for `false → null → true`;
+      - repeats add none; a flap while in flight is joined (1 each); a second real reconnection refreshes again (2 each); nothing while signed out; per-store tracking;
+      - several subscribers still give one request per source;
+      - the same cache entries Home reads are refreshed, with no subscription added;
+      - a failing news refresh doesn't stop APOD, and vice versa (the successful one is saved);
+      - the list stays shown (pending, data kept, Home's selection not loading) and the saved list unchanged until a response;
+      - a failed refresh leaves the saved list in storage and memory.
+    - `home-cached-feed-flow-test.tsx` (+2, real router):
+      - offline with saved lists → `null`, `true`, `true`: the banner disappears, live news and APOD replace the saved lists, the labels go, and exactly 1 + 1 requests are made;
+      - a refresh that fails again keeps the saved news, label and no error.
+    - `use-discovery-item-offline-test.tsx`: the T34 reconnect test asserted that the item URL was the only request. Now it asserts the item once plus T35's one refresh per list (3 exact requests). This is intended behaviour, not a loosened assertion.
+    - **Mutation checks**, each caught:
+      - treating "not known online" like offline (4 failures);
+      - letting `null` reset the remembered state (2);
+      - dropping `forceRefetch` (4);
+      - dropping the signed-in gate (1).
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → **1147/1147, 70 suites**, twice in a row. The first full run had 1 failure, the T34 assertion above, which was updated as described.
+    - The first run of the edited Home flow file alone failed 7 existing tests with `console.error` output. It then passed in 7 consecutive runs and in both full runs. Most likely Jest re-transforming the store's import chain cold, but that run's output wasn't captured.
+    - `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (run after the listener was added; only a test changed afterwards). `npx expo-doctor` → 20/20.
+  - **No dependencies added.**
+  - **Limitations:**
+    - A reconnection while signed out refreshes nothing; Home loads normally after sign-in.
+    - If NetInfo goes straight from unknown to online without ever reporting offline (e.g. the app started in airplane mode and NetInfo's first report was `null`), there is no known offline state, so no automatic refresh. A pull-to-refresh or Retry still works.
+    - T36 (refresh-failure notice) not started.
 
 ## T36 — Offline failure handling and verification
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15) — automated checks pass; manual check on a device REQUIRED
 - **Objective:** Prove a failed refresh never destroys cached content or favourites; polish failure messaging.
 - **Prerequisites:** T34, T35
 - **Scope:** Non-blocking error notice when a refresh fails while cached data is displayed; integration-style test: cache present → refetch rejected → cache + favourites unchanged; manual offline test checklist added to README.
@@ -2027,6 +2241,52 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Follow README offline checklist (cold start offline, toggle while browsing, flaky network, restart).
 - **Expected outcome:** Offline requirement 9 met; Phase 5 complete.
+- **Outcome (T36):**
+  - **Before T36:**
+    - A failed request never touched the cache or favourites: T32 writes only on a valid, non-empty `matchFulfilled`, RTK keeps `data` through a failed refetch, and `feedCacheHydrated` and `feedCacheSaved` never clear anything.
+    - The UI showed nothing about the failure. With saved content, the section showed the saved list plus "Last updated" and stayed silent. With live content, a failed pull-to-refresh was also silent.
+    - Only "nothing to show" had an error state: news `ErrorState`, APOD compact error card. Empty responses fell back to the saved list.
+  - **Notice:**
+    - `selectRefreshFailed(view, live, isOnline)` (pure, in `use-discovery-feed.ts`) drives `useDiscoveryFeed().refreshFailed`. It needs cards shown, RTK's `isError` (false while pending), and `isOnline === true`.
+    - So it is not shown offline (the banner applies), while connectivity is unknown (e.g. `false → null → true`), during a refresh, after a valid empty response, or when there is nothing to show (the existing error states remain).
+    - It also covers a failed refresh of live content still on screen (e.g. pull-to-refresh). This is the same condition, not a new state.
+    - `RefreshFailedNotice` (new, `features/offline/components/`): "Couldn't update the news" / "Couldn't update the picture of the day" + "You're still viewing saved content.", a warning icon, one polite `alert` view, and a ghost Retry button (that source's `refetch` only). It never shows API error text.
+    - Placed in `NewsFeed`'s always-present header `View` and in `ApodHighlight` above the featured card. Each section reads its own source, so the two are independent.
+  - **Unchanged:** feed-cache persistence, hydration, T35 listener, favourites, Details resolver, endpoints, normalisers, `selectDiscoveryFeed`. No new listener, retry policy or connectivity subscription.
+  - **Tests (22 new; 1169 total, 72 suites):**
+    - `src/__tests__/offline-refresh-failure-flow-test.tsx` (12, integration on the real routes, app store, T27, T32 and T35 listeners and AsyncStorage's mock; only `fetch` stubbed per source). Setup: saved news and APOD lists, two saved favourites (one favourite-only), an offline session, then a reconnection:
+      - news 503 + APOD live:
+        - saved news, its label and only the news notice; no error or loading state, no raw error text;
+        - live APOD with no notice; one request per source;
+        - news storage and in-memory entry unchanged, APOD saved by T32;
+        - favourites equal, storage string equal, no favourites `setItem`;
+        - a saved card opens Details;
+      - after a failed refresh, the Favourites tab lists both and the favourite-only item opens with no request;
+      - APOD fails + news live (mirror);
+      - both 503: both notices, snapshot of storage, entries and favourites unchanged;
+      - invalid 200 bodies: same as failure, nothing overwritten;
+      - empty bodies: no notice, no empty state, nothing overwritten;
+      - Retry on the news notice: 1 news request, notice gone, new list saved, APOD notice and storage kept;
+      - pull-to-refresh success clears the notice;
+      - no notice offline or while unknown; no notice or loading state during a held refresh, then live data;
+      - nothing saved + news 503: full error state, no notice;
+      - live content + failed pull-to-refresh: cards kept, news notice only.
+    - `use-discovery-feed-test.tsx` (+8, `selectRefreshFailed` truth table). `refresh-failed-notice-test.tsx` (2: text, alert and live region, Retry with hint).
+    - **Mutation checks**, each caught:
+      - unknown treated as online (2 failures);
+      - no "cards shown" check (1 unit, then 1 integration after a Home-level test was added);
+      - no `isError` check (10).
+  - **README:**
+    - "Offline verification checklist" (A cold start, B Details and Favourites, C reconnection, D failed refresh, E restart).
+    - D explains that airplane mode can't produce the notice. It describes blocking one API host on the network (with the HTTP-cache and DNS caveats) or running the integration suite.
+    - Also: a features row, item 7 and the notice conditions in the Offline-first section, and the new suites in Testing.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → **1169/1169, 72 suites**, twice, with no failures and no console output in the new suite.
+    - `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (scratch folder). `npx expo-doctor` → 20/20.
+  - **No dependencies added.**
+  - **Limitations:**
+    - While NetInfo reports unknown (`null`), no notice is shown, even for a real failure; the cards stay and pull-to-refresh still works.
+    - A real failure can only be produced on a device by blocking an API host on the network. Android's HTTP cache (news 10 min, APOD 1 min) can answer instead within its lifetime.
 
 ---
 

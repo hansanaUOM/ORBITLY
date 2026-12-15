@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { Provider } from 'react-redux';
 
@@ -30,7 +31,9 @@ const unanswered = () =>
   });
 let onPressItem: jest.Mock;
 
-beforeEach(() => {
+beforeEach(async () => {
+  // T33: a list saved by one test (T32) would otherwise be shown instead of the next test's state.
+  await AsyncStorage.clear();
   store = setupStore();
   fetchSpy = jest.spyOn(globalThis, 'fetch');
   onPressItem = jest.fn();
@@ -99,6 +102,7 @@ describe('ApodHighlight', () => {
     expect(screen.getByText(/^What's crashing into Earth's atmosphere\?/)).toHaveProp('numberOfLines', 4);
     expect(screen.getByText('Credit: Marcin Rosadziński')).toBeOnTheScreen();
     expect(screen.getByTestId('apod-highlight-image')).toHaveProp('source', [expect.objectContaining({ uri: IMAGE_URL })]);
+    expect(screen.getByTestId('apod-highlight-image')).toHaveProp('cachePolicy', 'memory-disk'); // T34
     expect(screen.queryByTestId('apod-highlight-video')).toBeNull();
   });
 

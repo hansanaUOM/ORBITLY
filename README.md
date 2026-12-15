@@ -50,7 +50,13 @@ Space news and astronomy imagery are spread across many sources and usually need
 | Favourites data layer: per-user Redux state with full item snapshots, saved to AsyncStorage, restored after sign-in or app restart, kept on logout | Implemented (no UI yet) |
 | Favourite toggle: a heart on every news card and on the Details screen (news and APOD), updating everywhere at once and saved per user | Implemented |
 | Favourites tab: every saved news and APOD item, newest saved first, from local storage only (no network); the heart removes an item at once; tapping a card opens Details; "No favourites yet" with an Explore button to Home; a loading state while favourites load | Implemented |
-| Offline banner, cached feed, offline favourites, auto-refresh on reconnect | Planned |
+| Connectivity monitoring: one NetInfo subscription at app start, mapped to online / offline / unknown in Redux (`useIsOnline()`) | Implemented |
+| Offline banner: "You're offline — showing saved content" above every signed-in screen (Home, Favourites, Profile, Details) while the device is offline; hidden when online or still unknown | Implemented |
+| Feed cache: the last successful news and APOD lists saved to the device (write-on-success only) | Implemented |
+| Saved lists on Home: loaded at launch, shown per section when live data isn't available (offline, failure, empty response) with "Saved news · Last updated …"; works on an offline cold start | Implemented |
+| Offline Details: items from Home's lists, the saved feed or favourites open fully offline without a request; anything else says "Not available offline" (no waiting for a timeout) | Implemented |
+| Auto-refresh on reconnect: when the device comes back online, the news and APOD refresh once each, automatically; saved content stays on screen until the new data arrives | Implemented |
+| Refresh-failure notice: if updating the news or the APOD fails while their cards are shown, a small "Couldn't update … You're still viewing saved content." notice with Retry appears above that section only; the cards, saved lists and favourites stay as they are (not shown while offline, where the banner applies) | Implemented |
 | Profile tab: name, username, email, avatar with fallback icon | Implemented |
 | Space-themed design tokens (colours, spacing, radii, typography), dark by default | Implemented |
 | Feather icons via a shared `Icon` component | Implemented |
@@ -68,7 +74,7 @@ Orbitly is designed to work **offline-first**:
 4. **Offline browsing:** the previously loaded list and its details are still available, with a "Last updated" time.
 5. **Offline favourites:** favourites are stored as full snapshots on the device, so they open without internet and survive restarts.
 6. **Auto-refresh:** when connectivity returns, the feed refreshes automatically.
-7. **Safe failure:** if the refresh fails, the cached list and favourites stay as they are.
+7. **Safe failure:** if the refresh fails, the cached list and favourites stay as they are, and a non-blocking "Couldn't update …" notice with Retry appears above the affected section (news and APOD separately).
 
 > The app can only show content that has been downloaded at least once. It cannot fetch new information without a connection.
 
@@ -80,7 +86,79 @@ Orbitly is designed to work **offline-first**:
           └──failure──► keep existing cache ──────────────────┘ (untouched)
 ```
 
-*Status: Planned (Phase 5 of the implementation plan).*
+*Status: Implemented (T30–T36).*
+
+**When the "Couldn't update" notice appears (T36).** It appears above a section (news or APOD) only when all of these are true:
+- the section is showing cards (its saved list, or content loaded earlier);
+- its latest request failed (server error, invalid response, or a network error);
+- the device is known to be online.
+
+It never replaces the cards and never shows technical error details. Retry, pull-to-refresh or the next successful refresh removes it. It is **not** shown:
+- while offline (the offline banner explains that instead);
+- while connectivity is still unknown;
+- while a refresh is running;
+- after a valid empty response (the saved list simply stays);
+- when the section has nothing to show (its full error state with Retry appears instead, as before).
+
+### Offline verification checklist
+
+A manual check on a real device (Expo Go is fine). Sign in first (demo account below).
+
+**A. Offline cold start**
+1. Open Orbitly while online.
+2. Wait for the news, the Astronomy Picture of the Day and their images to load.
+3. Close the app completely (swipe it away from recent apps).
+4. Turn on airplane mode.
+5. Reopen Orbitly.
+6. Expected:
+   - the offline banner "You're offline — showing saved content" is visible;
+   - the saved news and picture appear, each with "Saved … · Last updated …";
+   - there is no error screen and no "Couldn't update" notice.
+
+   Images appear only if the device still has them in its image cache; otherwise a placeholder is shown. In Expo Go, the app bundle itself must also be available offline (see the note below).
+
+**B. Offline Details and Favourites** (still in airplane mode)
+1. Tap a saved news card. Its Details screen opens with title, summary and source.
+2. Go back and tap the saved picture of the day. Its Details screen opens.
+3. Open the Favourites tab. Every favourite is listed.
+4. Tap a favourite that is not in the saved news or picture lists (for example, one saved days ago). Its Details screen opens from the saved snapshot.
+5. Expected: no loading spinner that waits for a timeout, and no error screens. An item that was never saved shows "Not available offline".
+
+**C. Reconnection**
+1. Go back to Home, still offline.
+2. Turn off airplane mode and wait for Wi-Fi or mobile data (usually 5–15 seconds).
+3. Expected:
+   - the offline banner disappears;
+   - the news and the picture refresh by themselves, with no pull-down needed;
+   - the cards stay visible while the refresh runs;
+   - the "Last updated" labels disappear once the live lists arrive.
+
+   Within about 10 minutes of the last load, Android's own HTTP cache may return the same articles. That is still a successful refresh.
+
+**D. Failed refresh**
+
+Airplane mode alone **cannot** produce this notice: the app knows it is offline, shows the banner instead, and the notice is deliberately hidden. The phone needs to be online while one API fails.
+- **On a device:** use a network where you can block a single host while the rest of the internet works, such as a router's site or domain blocking, or a Pi-hole or AdGuard DNS filter.
+  1. Block `api.spaceflightnewsapi.net` (news) or `science.nasa.gov` (APOD).
+  2. Wait until the last successful load is older than Android's HTTP cache lifetime (10 minutes for news, 1 minute for APOD). Until then, the request may be answered from that cache and succeed.
+  3. Pull down on Home, or reconnect after airplane mode so the automatic refresh runs.
+  4. Expected:
+     - a "Couldn't update the news" (or "…the picture of the day") notice appears above that section only;
+     - the cards stay;
+     - the other section is unaffected;
+     - Favourites are unchanged.
+  5. Unblock the host and tap **Retry** on the notice, or pull down. The notice disappears and fresh content appears.
+  - DNS caching can delay both the block and the unblock by a few minutes.
+- **Without network control:** the same scenarios are covered automatically by `npx jest src/__tests__/offline-refresh-failure-flow-test.tsx`. That suite uses the real store, listeners and storage, with the API answering 503, invalid data, empty lists or network errors per source.
+
+**E. Restart and persistence**
+1. Close Orbitly completely and reopen it, online or offline.
+2. Expected:
+   - the saved news, picture and favourites are still there;
+   - favourites keep their order;
+   - the app is fully usable (tabs, Details, hearts).
+
+> **Expo Go note:** Expo Go loads the app's JavaScript from the Metro dev server on your computer. A cold start in airplane mode works only if Expo Go has kept the bundle. If it can't load, keep Wi-Fi on and unplug the router's internet connection instead: the phone then reports no internet, and the app behaves as offline.
 
 ## Tech stack
 
@@ -93,7 +171,7 @@ Orbitly is designed to work **offline-first**:
 | State / data fetching | Redux Toolkit 2 + RTK Query, React Redux 9 | Store, auth endpoints, shared 15 s request timeout and `AppError` mapping implemented; discovery endpoints planned |
 | Secure storage | `expo-secure-store` | Implemented (session storage service) |
 | Local storage | `@react-native-async-storage/async-storage` 2.2.0 | Implemented (favourites) |
-| Connectivity | `@react-native-community/netinfo` | Planned |
+| Connectivity | `@react-native-community/netinfo` 12.0.1 (included in Expo Go) | Implemented (online/offline/unknown state in Redux; offline banner) |
 | Icons | Feather (`@react-native-vector-icons/feather`, works in Expo Go) | Implemented |
 | Linting | ESLint 9 flat config (`eslint-config-expo`) | Configured |
 | Testing | Jest 30 (`jest-expo`) + React Native Testing Library 14 | Configured |
@@ -288,8 +366,37 @@ All styling comes from `src/constants/theme.ts`:
 |---|---|---|---|
 | Access/refresh tokens, minimal profile | `expo-secure-store` | Encrypted Keychain/Keystore, as the assignment requires | Storage service implemented (T11); used by login from T13 |
 | Favourites (per user) | AsyncStorage (`orbitly.favourites.v1.<userId>`) | Non-sensitive; must survive restarts and work offline | Implemented (T27): full item snapshots, validated on load, kept on logout |
-| Last successful feed | AsyncStorage | Offline browsing | Planned |
-| Images | `expo-image` disk cache | Previously viewed images available offline | Used by the Profile avatar (T16); feed images planned |
+| Last successful feed (news, APOD) | AsyncStorage (`orbitly.feedCache.v1.news`, `orbitly.feedCache.v1.apod`) | Offline browsing | Implemented: saved on success only (T32), loaded at launch and shown on Home (T33) |
+| Images | `expo-image` disk cache (`cachePolicy="memory-disk"` on discovery images) | Previously viewed images available offline | Implemented: cards, APOD highlight and Details (T34), Profile avatar (T16). Pictures never loaded online show the placeholder |
+
+**Feed cache (T32).** After the news list or the recent-APOD list loads successfully, a listener saves it to AsyncStorage as `{ version, source, savedAt, items }`, with full item snapshots. News and APOD are stored and updated separately. The cache is only ever replaced by a newer, successful, valid and non-empty list:
+
+- A failed request, an empty list, or a list with any invalid item never writes or clears anything.
+- A slow, older request that finishes after a newer one is ignored.
+- Writes happen one at a time, and the in-memory copy in Redux is updated only after a write succeeds.
+
+On load, the whole record is validated (version, source, timestamp and every item); anything else is treated as invalid.
+
+**Showing saved lists on Home (T33).** When the app starts, both saved lists are read in the background. Nothing waits for this: sign-in restoration, the splash screen and navigation carry on as before. Each Home section (APOD and news) then picks what to show on its own, through `useDiscoveryFeed(source)`:
+
+| Live request | Saved list | Section shows |
+|---|---|---|
+| Returned items | any | Live items |
+| Loading, failed, or returned an empty list | Present | Saved items + "Saved news · Last updated 13 Dec 2026, 09:15" |
+| Failed / empty | None (after it was read) | The existing error (Retry) / empty state |
+| Any | Still being read | The loading state (never an early error) |
+
+A late read never replaces a newer list saved during the same session, and a failed read never clears anything. Retry and pull-to-refresh refetch only their own section.
+
+**Offline Details (T34).** Details looks for the item on the device first, in this order:
+
+1. lists already loaded in this session (RTK Query's memory cache);
+2. the saved news/APOD lists;
+3. the signed-in user's favourites, which store complete items.
+
+Only if none has it does Details request the item. While offline it doesn't try. It waits if the saved lists or favourites are still loading, and otherwise shows "Not available offline" straight away, instead of a network error after a timeout. Once the connection is back, it loads the item automatically.
+
+> **Two different caches.** On Android, React Native's HTTP client also keeps a short-lived HTTP cache (Spaceflight News responses may be reused for up to 10 minutes, APOD for 1 minute). A section served from that cache looks live and has no "Last updated" label. Only Orbitly's own saved lists show the label.
 
 **Favourites persistence (T27).** Each user's favourites are saved under their own key as full item snapshots (so they can be shown offline), newest first.
 - They load automatically after sign-in or when the app restores a saved session, and they stay on the device after logout.
@@ -381,6 +488,13 @@ npx jest src/utils            # run tests in one folder
 - `src/services/storage/__tests__/local-storage-test.ts`, `src/features/favourites/__tests__/favourites-slice-test.ts`, `favourites-persistence-test.ts`: favourites. Covers adding, removing and toggling full snapshots, no duplicates, newest-first order, per-user storage keys, restore after sign-in and session restore, keeping favourites on logout (including the real logout), corrupt or unreadable storage, and race conditions (slow reads after a user switch, slow or overlapping writes)
 - `src/features/favourites/components/__tests__/favourite-button-test.tsx`, `src/__tests__/favourites-flow-test.tsx`: the favourite heart. Covers saved and unsaved looks and labels, the selected state, 48 dp, disabled until favourites load, saving and removing full snapshots, cards and Details staying in sync, the card heart never opening Details, and per-user favourites across logout and login
 - `src/features/favourites/components/__tests__/favourites-list-test.tsx`, `src/__tests__/favourites-tab-flow-test.tsx`: the Favourites tab. Covers news and APOD items newest saved first, removal from the list, the empty state and Explore to Home, loading before favourites are read, a storage read error, per-user lists, opening Details, and that no network request is made
+- `src/__tests__/offline-refresh-failure-flow-test.tsx`, `src/features/offline/components/__tests__/refresh-failed-notice-test.tsx`: refresh failures (T36) on the real routes, store, listeners and storage. Starting from saved lists, saved favourites and an offline session, then reconnecting, it covers:
+  - news failing while APOD succeeds, the reverse, both failing, and invalid responses: the saved content stays, each section gets its own notice, and the saved lists and favourites are unchanged byte for byte;
+  - empty responses: no notice, nothing overwritten;
+  - Retry and pull-to-refresh clearing the notice;
+  - no notice offline, while connectivity is unknown or while a refresh is running;
+  - the full error state when nothing is saved;
+  - the app staying usable (Details, the Favourites tab and favourite-only items)
 - `src/__tests__/home-feed-flow-test.tsx`: the real Home route. Covers greeting → APOD → news order, news and APOD navigation by ID only, and **independence**: either source failing leaves the other visible, and APOD Retry, news Retry and pull-to-refresh each refetch only their own request
 - `src/__tests__/navigation-test.tsx`: renders the real routes with Expo Router's `renderRouter`. Covers the signed-out flow (Login/Register, deep links redirected to Login), the signed-in flow (tabs, tab switching, Details with its ID) and returning to Login on sign-out
 
@@ -419,6 +533,7 @@ An optional Maestro E2E flow is planned in T38.
 7. **Honest simulated registration (approved).** DummyJSON can't create real accounts, so after registering, Orbitly returns to Login with the username filled in and an informational notice explaining the limitation. It doesn't pretend the account exists or sign the user in automatically. A future Orbitly backend would replace this with real accounts.
 8. **One normalised `DiscoveryItem` model.** Screens don't depend on API-specific formats, so a future Orbitly backend can replace the public APIs without rewriting the UI.
 9. **NASA's APOD Basic API instead of the retired APOD API (approved).** `api.nasa.gov/planetary/apod` went offline on 1 December 2026. Its replacement (`science.nasa.gov/wp-json/wp/v2/apod-basic`) needs no API key, so Orbitly has no NASA key configuration at all. Requests use NASA's legacy `YYMMDD` date codes, and at most 25 entries per request.
+10. **Automatic refresh on reconnection through our own listener (T35).** When the connectivity state changes from offline to online, a store listener refreshes the news and the APOD once each. It reuses the app's single NetInfo subscription. RTK Query's built-in `refetchOnReconnect` was not used: it refreshes whenever it is told the app is online (including at launch), and only for queries a screen currently subscribes to.
 
 *(Decisions are tracked in `CLAUDE.md` §10 and may be refined during development.)*
 

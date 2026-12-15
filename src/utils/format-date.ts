@@ -45,3 +45,21 @@ export function formatDate(value: string | null | undefined): string | null {
   }
   return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
+
+/**
+ * Formats an ISO 8601 timestamp as a short local date and 24-hour time, e.g. `"14 Dec 2026, 10:30"`
+ * (device time zone). Returns `null` for anything that isn't a valid timestamp (date-only values
+ * included, since they have no time), so callers can fall back to a time-less label.
+ */
+export function formatDateTime(value: string | null | undefined): string | null {
+  const input = value?.trim();
+  if (!input || !ISO_TIMESTAMP.test(input)) {
+    return null;
+  }
+  const date = new Date(input.replace(EXTRA_FRACTION_DIGITS, '$1'));
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}

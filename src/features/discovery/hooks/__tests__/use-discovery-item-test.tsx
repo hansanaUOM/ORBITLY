@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import { Provider } from 'react-redux';
@@ -28,7 +29,10 @@ const unanswered = () =>
     settleUnanswered.push(() => reject(new TypeError('Network request failed')));
   });
 
-beforeEach(() => {
+beforeEach(async () => {
+  // T34: the resolver also reads the feed cache, which every successful list load saves (T32);
+  // start each test without a saved list.
+  await AsyncStorage.clear();
   store = setupStore();
   fetchSpy = jest.spyOn(globalThis, 'fetch');
 });
@@ -102,6 +106,7 @@ describe('cache-first resolution', () => {
       status: 'ready',
       item: normalizeNewsArticle(article41422),
       origin: 'cache',
+      source: 'list-cache', // T34
     });
     expect(requestedUrls()).toEqual([`${SPACEFLIGHT_NEWS_BASE_URL}/articles/?limit=20`]);
   });
@@ -130,6 +135,7 @@ describe('cache-first resolution', () => {
     expect(result.current).toMatchObject({
       status: 'ready',
       origin: 'cache',
+      source: 'list-cache', // T34
       item: { id: `apod-${listDate}`, mediaType: 'video', title: 'Parker: Sounds of the Solar Wind' },
     });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -155,7 +161,7 @@ describe('individual requests', () => {
 
     const { result } = await renderResolver('news-41423');
 
-    await waitFor(() => expect(result.current).toEqual({ status: 'ready', item: NEWS_ITEM, origin: 'request' }));
+    await waitFor(() => expect(result.current).toEqual({ status: 'ready', item: NEWS_ITEM, origin: 'request', source: 'item-cache' }));
     expect(requestedUrls()).toEqual([ARTICLE_URL]);
   });
 
@@ -164,7 +170,7 @@ describe('individual requests', () => {
 
     const { result } = await renderResolver('apod-2026-12-13');
 
-    await waitFor(() => expect(result.current).toEqual({ status: 'ready', item: APOD_ITEM, origin: 'request' }));
+    await waitFor(() => expect(result.current).toEqual({ status: 'ready', item: APOD_ITEM, origin: 'request', source: 'item-cache' }));
     expect(requestedUrls()).toEqual([APOD_URL]);
   });
 

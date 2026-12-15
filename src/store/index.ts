@@ -3,14 +3,21 @@ import { combineReducers, configureStore, createListenerMiddleware } from '@redu
 import { authReducer } from '@/features/auth/auth-slice';
 import { startFavouritesPersistence, type FavouritesStartListening } from '@/features/favourites/favourites-persistence';
 import { favouritesReducer } from '@/features/favourites/favourites-slice';
+import { connectivityReducer } from '@/features/offline/connectivity-slice';
+import { startFeedCacheHydration } from '@/features/offline/feed-cache-hydration';
+import { startFeedCachePersistence, type FeedCacheStartListening } from '@/features/offline/feed-cache-persistence';
+import { startReconnectRefresh, type ReconnectRefreshStartListening } from '@/features/offline/reconnect-refresh';
+import { feedCacheReducer } from '@/features/offline/feed-cache-slice';
 import { baseApi } from '@/services/api/base-api';
+import { storeInitialised } from '@/store/actions';
 import { redactSensitiveActionArgs } from '@/store/devtools';
 
-// Feature slices (connectivity, feed cache) are added here in later tasks.
 const rootReducer = combineReducers({
   [baseApi.reducerPath]: baseApi.reducer,
   auth: authReducer,
   favourites: favouritesReducer,
+  connectivity: connectivityReducer,
+  feedCache: feedCacheReducer,
 });
 
 /** Warning threshold for RTK's development-only serializable/immutable checks. */
@@ -28,6 +35,9 @@ export function setupStore(preloadedState?: PreloadedState) {
   // test, gets its own listeners and storage queue).
   const listenerMiddleware = createListenerMiddleware();
   startFavouritesPersistence(listenerMiddleware.startListening as FavouritesStartListening);
+  startFeedCachePersistence(listenerMiddleware.startListening as FeedCacheStartListening);
+  startFeedCacheHydration(listenerMiddleware.startListening as FeedCacheStartListening);
+  startReconnectRefresh(listenerMiddleware.startListening as ReconnectRefreshStartListening);
 
   const store = configureStore({
     reducer: rootReducer,
@@ -49,7 +59,7 @@ export function setupStore(preloadedState?: PreloadedState) {
   });
   // Listeners react to actions, so a store created with a signed-in user (tests) needs one action
   // to load that user's favourites. A no-op for every reducer.
-  store.dispatch({ type: 'store/initialised' });
+  store.dispatch(storeInitialised());
   return store;
 }
 

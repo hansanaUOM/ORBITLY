@@ -11,6 +11,7 @@ import { selectAuthStatus } from '@/features/auth/auth-slice';
 import { SessionRestoreError } from '@/features/auth/components/session-restore-error';
 import { restoreSession } from '@/features/auth/session-restore';
 import { validateSession } from '@/features/auth/session-validation';
+import { useConnectivityMonitoring } from '@/features/offline/connectivity-listener';
 import { useHideSplashScreen } from '@/hooks/use-hide-splash-screen';
 import { store, type AppDispatch } from '@/store';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
@@ -63,6 +64,10 @@ function RootNavigator() {
   const dispatch = useAppDispatch();
   const status = useAppSelector(selectAuthStatus);
   const restoreStarted = useRef(false);
+
+  // One NetInfo subscription for the app's lifetime (T30), independent of auth state and of the
+  // splash/restore flow; removed when the root unmounts.
+  useConnectivityMonitoring();
 
   useEffect(() => {
     // Once per mount (guards against effects running twice); the thunk itself also refuses to run

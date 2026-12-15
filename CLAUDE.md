@@ -40,7 +40,7 @@ Planned additions (each added in the task that first needs it, via `npx expo ins
 | `@reduxjs/toolkit` 2.16, `react-redux` 9.3 | State management + RTK Query — **installed** | T08 |
 | `expo-secure-store` ~58.0.4 | Keychain/Keystore token storage — **installed** (config plugin kept for Android backup rules) | T11 |
 | `@react-native-async-storage/async-storage` 2.2.0 (SDK 58 pin) | Non-secret local persistence (favourites, feed cache) — **installed** | T27 |
-| `@react-native-community/netinfo` | Connectivity monitoring | T30 |
+| `@react-native-community/netinfo` 12.0.1 (SDK 58 recommended, in Expo Go, no config plugin) | Connectivity monitoring — **installed** | T30 |
 
 ### 1.2 External APIs (verified 2026-12-13 — re-verify before implementing)
 
@@ -287,8 +287,39 @@ src/
 
 ### 3.9 Offline-first
 - **Connectivity**: `@react-native-community/netinfo` `addEventListener` → `connectivity` slice (`isOnline`). Treat `isConnected === false` or `isInternetReachable === false` as offline; `null` means unknown (don't show the banner).
+  - **Implemented (T30), `src/features/offline/`:**
+    - `connectivity-slice.ts`: state `{ isOnline: boolean | null }` (initial `null`), action `connectivityChanged(boolean | null)`, selector `selectIsOnline`, pure mapper `toIsOnline({ isConnected, isInternetReachable })` (either `false` → `false`; both `true` → `true`; otherwise `null`). Only the mapped value enters Redux.
+    - `connectivity-listener.ts`: `startConnectivityListener(dispatch)` → idempotent unsubscribe; `useConnectivityMonitoring()` is called **once**, in the root layout's `RootNavigator`, for the app's lifetime. Don't call it anywhere else and don't subscribe to NetInfo elsewhere.
+    - NetInfo delivers the initial state "soon after" subscribing, sometimes via a promise that **unsubscribing does not cancel** (`internal/state.ts`), so the listener ignores events after cleanup (`active` flag). Never assume online before the first event.
+    - **UI uses `useIsOnline()`** (`use-is-online.ts`) → `boolean | null`; treat only `false` as offline. T35 can watch `connectivityChanged` transitions on the listener middleware.
+  - **Offline banner (T31), `features/offline/components/offline-banner.tsx`:** `OfflineBanner` (message `OFFLINE_BANNER_MESSAGE`, `wifi-off` icon, `warning` text/icon/bottom border on `surfaceElevated`) renders **only** when `isOnline === false`; otherwise `null` (no space).
+    - It is mounted **once**, in `src/app/(app)/_layout.tsx`, above the `(app)` Stack, so it covers every tab and Details. Don't add it to individual screens. The auth group has no banner.
+    - **Safe areas:** the banner owns the top/side insets (`SafeAreaView edges={['top','left','right']}`). The Stack is wrapped in an always-mounted nested `SafeAreaProvider`, which measures insets for its own frame (native, per view: Android `getSafeAreaInsets` overlap, iOS `safeAreaInsets`), so headers and `Screen` below a visible banner get top inset 0 instead of padding twice. Keep both; removing the nested provider doubles the status-bar gap while offline. Jest can't check this; verify on a device.
+    - **Accessibility:** one `accessible` view with `accessibilityRole="alert"`, `accessibilityLiveRegion="polite"` (Android) and the message as its label; the icon is decorative. On iOS (no live regions) it calls `AccessibilityInfo.announceForAccessibility` once each time it appears.
+    - Tests drive it with `setupStore({ connectivity: { isOnline: false } })` or `connectivityChanged`. In router tests, count banners with `queryAllByTestId('offline-banner', { includeHiddenElements: true })` (screens below the active one stay mounted).
+  - **Tests:** `test/jest-setup.ts` mocks NetInfo globally with the package's official mock (`addEventListener` returns a no-op unsubscribe and never emits, so connectivity stays `null`). To drive events, `jest.mocked(NetInfo.addEventListener).mockImplementation(...)` with a small handler set (see `connectivity-listener-test.tsx`, `src/__tests__/connectivity-monitoring-flow-test.tsx`). To set state directly, `setupStore({ connectivity: { isOnline: false } })` or dispatch `connectivityChanged`; reset the shared `store` to `null` in router tests' `afterEach`.
 - **Feed cache**: after an RTK Query endpoint fulfils with a **valid, non-empty** normalised list, write `{ items, savedAt, version }` to AsyncStorage under a versioned key (e.g. `orbitly.feedCache.v1.news`). Writes happen **only** on success. Rejected/invalid responses never touch the cache.
+  - **Implemented (T32), `src/features/offline/`:**
+    - `feed-cache.ts`: key `feedCacheStorageKey(source)` = `orbitly.feedCache.v1.<news|apod>`; record `FeedCacheRecord { version: 1, source, savedAt (ISO), items: DiscoveryItem[] }`. `saveFeedCache(source, items, now?)` → `saved` (with the stored record) | `rejected` (storage untouched) | `error`; `loadFeedCache(source)` → T27 `LocalReadResult` (`found | missing | invalid | error`).
+    - Validation is **all-or-nothing**: `toCacheableItems` requires a non-empty array where every item passes `parseStoredDiscoveryItem` (reused from `favourites-storage.ts`), belongs to that source and has a unique ID. A record loads only if version, source, timestamp and every item are valid.
+    - `feed-cache-slice.ts`: `{ news: FeedCacheEntry | null, apod: … }` (`{ items, savedAt }`), action `feedCacheSaved({ source, items, savedAt })` (ignores invalid payloads and anything older than the current entry), selectors `selectFeedCacheEntry` / `selectFeedCacheItems` (stable empty array) / `selectFeedCacheSavedAt`.
+    - `feed-cache-persistence.ts` (`startFeedCachePersistence`, registered in `setupStore`): matches only `getNewsArticles` / `getRecentApod` **`matchFulfilled`**. Per source it ignores results whose `meta.startedTimeStamp` is older than the newest accepted one (empty/invalid results are never accepted), writes through a serial queue that skips superseded writes, and dispatches `feedCacheSaved` **only after a successful write**. A failed write leaves Redux unchanged.
+    - `upsertQueryData` on a list endpoint also fires `matchFulfilled`, so it goes through the same validation and is cached if valid.
+    - The feed cache is public data, kept on logout. Since T33 it is read at launch and shown on Home (below).
+    - **Tests:** drive the real endpoints with `initiate(args, { forceRefetch: true })` on a `setupStore()` store, then let the queue finish (a few `setTimeout(0)` turns; see `settle()` in `feed-cache-persistence-test.ts`). For ordering tests, mock `Date.now` to increase, because RTK's `startedTimeStamp` has millisecond resolution.
 - **Hydration**: on launch, load the cache into a `feedCache` slice. Screens show live RTK Query data when available, otherwise the cached list plus a "last updated" note.
+  - **Implemented (T33):**
+    - `feed-cache-hydration.ts` (`startFeedCacheHydration`, registered in `setupStore`): a one-shot listener on `storeInitialised` (`src/store/actions.ts`, dispatched by `setupStore`; it unsubscribes itself) reads both sources with `loadFeedCache` in parallel and dispatches `feedCacheHydrated` per source. Read-only: nothing is written or removed. Nothing waits for it (auth restore, splash and routes are independent).
+    - Slice: `hydration: { news, apod }` = `'pending' | 'loaded' | 'failed'` (`selectFeedCacheHydration`). `feedCacheHydrated` takes an entry only if it is valid and **newer** than the one held, so a late read never replaces a list saved this session; `failed` never clears anything. `feedCacheCleared()` resets the in-memory lists only; app code doesn't use it (tests reset the shared store with it).
+    - **Home reads only `useDiscoveryFeed(source)`** (`features/discovery/hooks/use-discovery-feed.ts`). It returns `{ items, origin: 'live' | 'cache', savedAt, isLoading, isEmpty, error, refetch }`. It runs that source's existing list query (the other one is skipped, so there are no extra requests) and combines it with the saved list through the pure `selectDiscoveryFeed(live, cache, hydration)`:
+      - a non-empty live list wins;
+      - otherwise the saved list (while loading, after a failure, or after an empty response);
+      - otherwise **loading while hydration is `pending`** (never a premature error/empty);
+      - otherwise empty (`data: []`), error, or loading.
+      - Exactly one of items / `isLoading` / `error` / `isEmpty` holds; `savedAt` is set only for `origin: 'cache'`.
+    - The query arguments live in the hook (`NEWS_FEED_LIMIT`, `APOD_HIGHLIGHT_DAYS`); the components re-export them.
+    - "Last updated" UI: `LastUpdatedNotice` (`features/offline/components/last-updated-notice.tsx`, text from `getLastUpdatedText(subject, savedAt)`, e.g. "Saved news · Last updated 13 Dec 2026, 09:15", local time via `formatDateTime` in `utils/format-date.ts`). It is shown only while `origin === 'cache'`. `NewsFeed` renders it inside one always-present header `View` (never remount the screen's header).
+    - **Two caches on Android:** React Native's OkHttp keeps its own HTTP disk cache (`cacheDir/http-cache`, 10 MB) and honours `Cache-Control` (Spaceflight News `max-age=600`, APOD `max-age=60`), so for a few minutes "offline" requests can still succeed from it. Only Orbitly's AsyncStorage feed cache produces `origin: 'cache'` and the "Last updated" label; use that label to tell them apart. Don't change HTTP caching for this.
 - **Favourites**: store a full `DiscoveryItem` snapshot (not just IDs) per user, under `orbitly.favourites.v1.<userId>`, so details render offline.
   - **Implemented (T27), `src/features/favourites/`:**
     - The slice holds only the **signed-in user's** entries (`{ item, savedAt }` keyed by discovery ID) plus `userId`, `hydrated`, `persistable` and `hydrationRequestId`.
@@ -300,8 +331,43 @@ src/
     - Storage operations go through a **per-key queue**: in order, superseded writes skipped, reads wait for that key's pending writes.
     - A read **error** → `persistable: false` for the session, so a possibly intact list is never overwritten.
   - **New stored data must use `services/storage/local-storage.ts`** (`readJson(key, parse)` with a validating `parse`, `writeJson`, `removeItem`). It never throws, and it never stores secrets.
-- **Details offline**: look up the item from RTK Query cache → feed cache → favourites before fetching. **T26:** the lookup lives in `selectLocalDiscoveryItem(state, parsed)` (`features/discovery/hooks/use-discovery-item.ts`). T34 adds the feed-cache and favourites sources **there**, after the RTK Query lists; `useDiscoveryItem` and the Details screen need no change.
+- **Details offline**: look up the item from RTK Query cache → feed cache → favourites before fetching. **T26:** the lookup lives in `selectLocalDiscoveryItem(state, parsed)` (`features/discovery/hooks/use-discovery-item.ts`).
+  - **Implemented (T34):**
+    - **Lookup order:** `selectLocalDiscoveryMatch(state, parsed)` → `{ item, source }`, read-only. The sources, in order:
+      1. `list-cache`: any cached news/APOD list query;
+      2. `item-cache`: the item's own successful `getNewsArticle`/`getApodByDate` result;
+      3. `feed-cache`: `state.feedCache[source]`;
+      4. `favourites`: only when `selectFavouritesHydrated`, i.e. the signed-in user's own loaded list.
+      - The ready state carries `origin` (`'request'` for `item-cache` / a fresh result, else `'cache'`) and `source`.
+      - Use it with `shallowEqual` in `useAppSelector`: it returns a new object per call. Without it, React Redux warned and the screen re-rendered on every store update.
+    - **Request:** skipped for list/feed/favourites hits. An `item-cache` hit keeps its query subscribed (cached, so no request), otherwise RTK drops that entry after 60 s and the screen would reload.
+    - **Offline (`useIsOnline() === false`) with no local hit:** no request at all.
+      - `selectLocalLookupPending(state, source)` (feed hydration `pending`, or the signed-in user's favourites not loaded) → `loading`;
+      - otherwise `not-found` with reason `'offline'`. `DiscoveryItemView` shows **"Not available offline"** (`OFFLINE_NOT_FOUND_TITLE`, `wifi-off`, Go back).
+      - When connectivity becomes `true`, the query un-skips and loads by itself. Unknown (`null`) behaves like online. Malformed IDs stay `invalid-id`.
 - **Reconnect**: on offline→online transition, refetch discovery queries (via RTK Query `setupListeners` custom handler + `refetchOnReconnect`, or an explicit refetch — decided in T35).
+  - **Implemented (T35, decision D13): an explicit refetch**, in `features/offline/reconnect-refresh.ts` (`startReconnectRefresh`, registered in `setupStore`).
+    - It is a listener on T30's `connectivityChanged`. It remembers the last **known** value per store (`null` never overwrites it; seeded from the original state, so preloaded state counts).
+    - Only `false → true` (also `false → null → true`) is a reconnection. Launch `null → true`, `true → null → true` and repeated notifications are not.
+    - On reconnection, while `signedIn` only: `getNewsArticles.initiate({ limit: NEWS_FEED_LIMIT }, { subscribe: false, forceRefetch: true })` and `getRecentApod.initiate({ days: APOD_HIGHLIGHT_DAYS }, …)`. These are independent dispatches on the same cache entries Home reads.
+    - RTK joins a request already in flight for an entry (checked in `buildThunks.ts`), so a flap never duplicates a request.
+    - Successful lists are saved by the T32 listener. Failures change nothing (the saved list stays).
+    - Details queries are not refetched here. T34's resolver un-skips its own query when `isOnline` becomes `true`.
+  - **Don't add `setupListeners`/`refetchOnReconnect` or another NetInfo subscription**: they would refresh the same queries a second time.
+  - **Tests:** any test that dispatches `connectivityChanged(false)` then `true` on a signed-in store also triggers these two list requests. Assert them explicitly, as in `use-discovery-item-offline-test.tsx`, rather than expecting no other requests. Router tests must reset `connectivityChanged(null)` in `afterEach`.
+- **Refresh failure (T36):** a failed refresh never changes the cache or favourites, because T32 writes only on a valid success. The UI reports it without blocking anything.
+  - `useDiscoveryFeed` returns `refreshFailed`, computed by the pure `selectRefreshFailed(view, live, isOnline)`. It is true only when all three hold:
+    - cards are shown;
+    - RTK's `isError` is set. `isError` is false while a request is pending, so a Retry or refresh in progress hides the notice and a success clears it;
+    - `isOnline === true`. Offline, the banner explains it; while unknown (`null`), a stale error from the offline period would mislead.
+  - A valid empty response is not a failure.
+  - **UI:** `RefreshFailedNotice` (`features/offline/components/refresh-failed-notice.tsx`):
+    - title "Couldn't update <subject>" plus the fixed `REFRESH_FAILED_MESSAGE`, a `warning` `alert-circle`, one polite `alert` view, and a ghost **Retry** button that refetches that source only;
+    - never shows API error text;
+    - placed in `NewsFeed`'s always-present header `View` (`news-feed-refresh-failed`) and above the featured picture in `ApodHighlight` (`apod-highlight-refresh-failed`);
+    - the sections' full error states remain for "nothing to show".
+  - **Don't** show the notice from `isError` alone, and don't add another retry or polling mechanism.
+  - **Integration test:** `src/__tests__/offline-refresh-failure-flow-test.tsx`, a pattern for asserting storage and favourites byte for byte with `snapshot()`. The manual checklist is in README "Offline verification checklist".
 - Images: rely on `expo-image` disk caching (`cachePolicy="disk"` or the default) for previously viewed images; images never seen online can't be shown offline (show fallback).
 
 ### 3.10 Expo rules (from AGENTS.md)
@@ -347,7 +413,11 @@ src/
     - To check async side effects (e.g. AsyncStorage writes), first `await act(async () => { await jest.runOnlyPendingTimersAsync(); })`, then read and assert normally. Example: `settle()` in `favourites-flow-test.tsx`.
     - To check Home while Details is open, query with `includeHiddenElements: true`: Home stays mounted under the stack. This avoids driving `router.back()` from tests.
 - **AsyncStorage in tests (T27):** `test/jest-setup.ts` (`jest.setupFiles`, concatenated with jest-expo's) mocks it globally with the package's official in-memory mock.
-  - Reset with `await AsyncStorage.clear(); jest.clearAllMocks();` in `beforeEach`. Fail a call with `(AsyncStorage as jest.Mocked<typeof AsyncStorage>).getItem.mockRejectedValueOnce(...)`.
+  - Reset with `await AsyncStorage.clear(); jest.clearAllMocks();` in `beforeEach`. Fail a call with `(AsyncStorage as jest.Mocked<typeof AsyncStorage>).getItem.mockRejectedValueOnce(...)` **only when nothing else reads storage**.
+  - **Since T33 every store reads both feed-cache keys at creation**, so "the next `getItem` call" is ambiguous in any test that creates a store. Stub reads **by key** with `interceptNextRead(key, () => promise)` (`src/test-utils/async-storage.ts`).
+  - **Any test that renders Home's sections (`NewsFeed`, `ApodHighlight`, the Home route) must `await AsyncStorage.clear()` in `beforeEach`**: a successful load saves the list (T32), and the next test's store would show it instead of its loading/error/empty state. Router tests on the shared app `store` also need `store.dispatch(feedCacheCleared())`, because the in-memory copy outlives tests. The shared store hydrated once, at import (before any test could seed storage). To show a saved list there, `saveFeedCache` **and** dispatch `feedCacheHydrated({ source, status: 'loaded', entry })` (see `home-cached-feed-flow-test.tsx`). Prove storage → Redux → UI on a fresh `setupStore()` instead (`home-cold-start-test.tsx`).
+  - Hydration is asynchronous: wait for `store.getState().feedCache.hydration` to leave `pending` with `waitFor`, never a fixed number of ticks (one tick was flaky).
+  - `renderHook` tests that subscribe to RTK queries: unmount the hooks **before** `resetApiState()` in `afterEach`. Otherwise RNTL's own cleanup unmounts afterwards and RTK's unused-data removal timer outlives the file ("torn down" / "failed to exit gracefully"). See `renderFeed` in `use-discovery-feed-test.tsx`.
   - The mock reports a stored `''` as missing (a device returns `''`), so stub `getItem` directly for that case.
   - Every real store loads AsyncStorage through the favourites listener, so don't remove this setup.
   - **Cold transform cache:** after a dependency change, the first full run can time out (15 s) in a few heavy suites while Jest transforms them. Re-run before investigating; warm runs must pass.
@@ -379,7 +449,7 @@ src/
   - `src/store/index.ts`: `rootReducer` (`combineReducers`), `setupStore(preloadedState?)`, types `RootState` / `PreloadedState` / `AppStore` / `AppDispatch`, and the app singleton `store` (provided in `src/app/_layout.tsx`).
   - **Add each new slice to `rootReducer`.** `RootState` is derived from it automatically.
   - **Side effects go on the store's listener middleware (T27):**
-    - `setupStore` creates one `createListenerMiddleware()` per store (prepended) and registers feature listeners, e.g. `startFavouritesPersistence(listenerMiddleware.startListening as FavouritesStartListening)`. Add T30/T35 listeners the same way.
+    - `setupStore` creates one `createListenerMiddleware()` per store (prepended) and registers feature listeners, e.g. `startFavouritesPersistence(listenerMiddleware.startListening as FavouritesStartListening)`. Add T35 listeners the same way. (T30's NetInfo subscription is not a store listener: it is a native subscription owned by the root layout, see §3.9.)
     - Type them as `TypedStartListening<RootState>`; using `AppDispatch` would be circular.
     - `setupStore` dispatches a no-op `store/initialised` so listeners also see preloaded state.
 - **Hooks**
@@ -509,7 +579,7 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
     - the card `Pressable` (one `button`; label `getDiscoveryCardLabel(item, isFavourite)`, ending "In favourites" when saved);
     - the `FavouriteButton` over the image's top-right corner.
     - **Never nest a pressable inside the card button.** Tests: the card button is `getByTestId('discovery-card')`, the heart `getByTestId('discovery-card-favourite')`.
-  - Images use `expo-image` with `recyclingKey={item.id}` and the default disk cache. Missing or failed images show a placeholder.
+  - Images use `expo-image` with `recyclingKey={item.id}` and `cachePolicy={DISCOVERY_IMAGE_CACHE_POLICY}` (`'memory-disk'`, T34; set in `DiscoveryImage`, shared by cards, the APOD highlight and Details), so a picture loaded once can be shown offline. Missing or failed images show a placeholder.
   - Test IDs: `<testID>` (card button), `-image`, `-image-fallback`, `-source`, `-video`, `-favourite` (the heart button).
   - **Testing gotcha:** a `View` containing an `Icon` has the icon's glyph character in its text content, so `toHaveTextContent('News')` fails on the badge. Use `within(badge).getByText('News')`.
 - **`FavouriteButton`** (T28, `src/features/favourites/components/favourite-button.tsx`): `{ item, appearance?: 'plain' | 'overlay', style?, testID? }`. The only favourite control; use it everywhere (cards, Details, Favourites).
@@ -521,12 +591,12 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - Reads only `selectFavourites` / `selectFavouritesHydrated` / `selectFavouritesReadFailed`. **No RTK Query and no network**, so it works offline. One `FlatList` in every state, like `NewsFeed`.
   - States: not hydrated → `LoadingState` (never "No favourites yet" while a list may still load); hydrated and empty → `EmptyState` with Explore; storage read error (`persistable: false`) → "Couldn’t load your favourites" instead of the empty message.
   - Removal is the cards' own `FavouriteButton`: the selector drops the item at once. Card test IDs are `favourites-list-card-<discovery id>` (heart: `…-favourite`).
-  - **Limitation until T34:** Details doesn't yet look up favourites, so opening a favourite offline shows Details' retryable error.
+  - Since T34, Details resolves a favourite from its saved snapshot, so favourites open offline without a request.
 - **`NewsFeed`** (T24, `src/features/discovery/components/news-feed.tsx`): `{ onPressItem(item), ListHeaderComponent?, testID? }`.
   - **Always one `FlatList` (T25):** loading, error and empty are its `ListEmptyComponent`. Never render the header in a different container per state: the header would remount, and RTK Query refetches a *failed* query when it gains a new subscriber, so any query in the header (APOD) would be re-requested on news state changes.
-  - It owns the news query and its loading, error (Retry), empty and pull-to-refresh states. The route only passes navigation: `router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`.
+  - It owns the news content (`useDiscoveryFeed('news')`, T33: live or saved list) and its loading, error (Retry), empty and pull-to-refresh states. The route only passes navigation: `router.push({ pathname: '/discovery/[id]', params: { id: item.id } })`.
   - `ListHeaderComponent` is shown above the list **and** above the loading and error states. Put Home's other sections there (T25: greeting, APOD) so they don't depend on the news request.
-  - It uses RTK's state directly: `data === undefined` → loading/error; otherwise the list. Never `isFetching` alone, which would blank the cards on every refresh.
+  - Its states come from `useDiscoveryFeed` (T33; before that, RTK's `data` directly). Never `isFetching` alone, which would blank the cards on every refresh.
   - **Testing pull-to-refresh:** the `RefreshControl` is the FlatList's `refreshControl` element, so RNTL's `fireEvent(list, 'refresh')` can't reach it. Call `act(async () => list.props.refreshControl.props.onRefresh())`, the handler the native control calls, and assert `refreshControl.props.refreshing`.
 - **Details (T26):**
   - The route `src/app/(app)/discovery/[id].tsx` → `useDiscoveryItem(id)` → `DiscoveryItemView` (loading / error + Retry / not-found + Go back or Try again / ready) → `DiscoveryDetails` (presentational; add the T28 favourite action here).
@@ -538,14 +608,14 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - RNTL 14's async `renderHook`/`render` already flush a resolved mocked response, so assert a loading state with a request that is still in flight.
 - **Home sections (T25):**
   - `Greeting` (`features/profile/components/greeting.tsx`, `getGreeting(user)` → "Hello, <first name>" or "Hello").
-  - `ApodHighlight` (`features/discovery/components/apod-highlight.tsx`): its own `useGetRecentApodQuery({ days: 3 })`, the newest entry as a featured card, and compact loading / error (Retry) / empty (Check again) cards. Both go in `NewsFeed`'s header.
+  - `ApodHighlight` (`features/discovery/components/apod-highlight.tsx`): its own `useDiscoveryFeed('apod')` (T33; the `getRecentApod({ days: 3 })` query or the saved list), the newest entry as a featured card, and compact loading / error (Retry) / empty (Check again) cards. Both go in `NewsFeed`'s header.
   - `DiscoveryImage` (`discovery-image.tsx`) is the shared picture block (expo-image, placeholder, video marker) used by `DiscoveryCard` and the APOD highlight; reuse it for images on Details (T26).
   - Full-area `LoadingState`/`ErrorState` use `flex: 1`, so inside a section of a scrolling screen use compact cards instead.
 - **State views** (T07, `state-views.tsx`). Use these for every loading, error and empty UI, and keep them presentational:
   - `LoadingState({ message? })`
   - `ErrorState({ message, onRetry, title?, retryLabel? })`
   - `EmptyState({ icon, title, message?, action?: { label, onPress } })`
-  - Show `ErrorState` only when there is no data at all (no live data and no cache). When cached data is displayed, use a non-blocking notice instead (T36).
+  - Show `ErrorState` only when there is no data at all (no live data and no cache). When cards are displayed and a refresh failed, use `RefreshFailedNotice` instead (T36, driven by `useDiscoveryFeed().refreshFailed`).
 - **Testing pattern:**
   - Query by role/label (`getByRole('button', { name })`, `getByLabelText`).
   - `SafeAreaView` renders in Jest without a mock. Its `edges` prop appears in object form (`{ top: 'additive', … }`).
@@ -637,4 +707,5 @@ Never claim something works unless it was verified. Clearly separate checks Clau
 | D9 | Favourites stored per user ID and kept on logout (only the session is cleared). | Proposed |
 | D12 | NASA APOD uses the **APOD Basic API** (`science.nasa.gov/wp-json/wp/v2/apod-basic`, no key) because `api.nasa.gov/planetary/apod` was retired on 2026-12-01. All NASA key configuration (`EXPO_PUBLIC_NASA_API_KEY`, `DEMO_KEY` fallback, `.env.example`) was removed. | **Approved** by the user (T22 prompt); applied in T22 |
 | D11 | One RTK Query `baseApi` (`reducerPath: 'api'`) whose `fetchBaseQuery()` has **no `baseUrl`**; every injected endpoint uses an **absolute https URL** from the central config (T18). RTK Query keeps absolute URLs unchanged (verified in `joinUrls`). | Applied (T08) |
+| D13 | **Reconnection refresh = a dedicated listener on `connectivityChanged`** (explicit `initiate` with `forceRefetch` for Home's news and APOD lists on a real `false → true` transition, signed in only), **not** RTK Query `setupListeners` + `refetchOnReconnect`. RTK refetches on every `onOnline` and only subscribed queries; this reuses T30's single NetInfo subscription and refreshes each source exactly once whatever screen is shown. | Applied (T35) |
 | D10 | App identity. **Display name `"Orbitly"` — APPROVED and applied (T03).** Slug change `ORBITLY` → `orbitly` — **NOT approved; slug stays `ORBITLY`** pending a separate decision. Scheme stays `orbitly`. No bundle/package identifiers are set in `app.json`; don't add or change them without approval. | Partially approved (name only) |
