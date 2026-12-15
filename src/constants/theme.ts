@@ -145,6 +145,22 @@ export const Opacity = {
   disabled: 0.4,
 } as const;
 
+/**
+ * Motion (T42): short, subtle feedback animations. Every animation ends at scale 1, so an
+ * interrupted or skipped animation (reduced motion) always leaves the control at its normal size.
+ */
+export const Motion = {
+  /** Card scale while a finger is down. */
+  pressScale: 0.97,
+  pressInMs: 90,
+  pressOutMs: 140,
+  /** Favourite heart: grows when added, dips when removed, then settles back to 1. */
+  favouriteAddScale: 1.25,
+  favouriteRemoveScale: 0.85,
+  favouriteOutMs: 110,
+  favouriteBackMs: 170,
+} as const;
+
 /** Border widths for outlined controls. `focused` gives a visibly thicker focus/error outline. */
 export const BorderWidth = {
   default: 1,

@@ -1,14 +1,17 @@
+import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { Screen } from '@/components/ui/screen';
 import { Spacing } from '@/constants/theme';
 import { FormInfoBanner } from '@/features/auth/components/form-error-banner';
 import { LoginForm } from '@/features/auth/components/login-form';
 import { parseRegistrationNotice } from '@/features/auth/registration-notice';
+
+/** Matches the 288 px source at @3x. */
+const BrandMarkSize = 96;
 
 export default function LoginScreen() {
   // Untrusted params (may come from Register or a deep link): validated before use.
@@ -24,7 +27,14 @@ export default function LoginScreen() {
   return (
     <Screen scrollable avoidKeyboard contentStyle={styles.content}>
       <View style={styles.brand}>
-        <Icon name="star" size={32} color="accent" />
+        {/* Decorative: the app name below is the accessible label. */}
+        <Image
+          source={require('@/assets/images/brand-mark.png')}
+          style={styles.mark}
+          contentFit="contain"
+          accessible={false}
+          testID="login-brand-mark"
+        />
         <ThemedText type="display" style={styles.centered}>
           Orbitly
         </ThemedText>
@@ -66,6 +76,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
     marginBottom: Spacing.two,
+  },
+  mark: {
+    width: BrandMarkSize,
+    height: BrandMarkSize,
   },
   register: {
     alignItems: 'center',

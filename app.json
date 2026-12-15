@@ -7,10 +7,8 @@
     "icon": "./assets/images/icon.png",
     "scheme": "orbitly",
     "userInterfaceStyle": "dark",
-    "ios": {
-      "icon": "./assets/expo.icon"
-    },
     "android": {
+      "package": "com.hansanauom.orbitly",
       "adaptiveIcon": {
         "backgroundColor": "#0B0D17",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -30,7 +28,7 @@
         {
           "backgroundColor": "#0B0D17",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 224
         }
       ],
       "expo-secure-store"
@@ -38,6 +36,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "496cf084-f2d3-4aa3-b426-76fae7c68a43"
+      }
+    },
+    "owner": "hansana47"
   }
 }

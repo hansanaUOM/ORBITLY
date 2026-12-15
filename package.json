@@ -67,8 +67,13 @@
     "setupFiles": [
       "<rootDir>/test/jest-setup.ts"
     ],
+    "setupFilesAfterEnv": [
+      "<rootDir>/test/jest-setup-after-env.ts"
+    ],
+    "resolver": "<rootDir>/test/jest-resolver.js",
     "moduleNameMapper": {
-      "\\.css$": "<rootDir>/test/style-mock.js"
+      "\\.css$": "<rootDir>/test/style-mock.js",
+      "^@/assets/(.*)$": "<rootDir>/assets/$1"
     },
     "transformIgnorePatterns": [
       "/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|standard-navigation|immer|@reduxjs/toolkit|react-redux))",

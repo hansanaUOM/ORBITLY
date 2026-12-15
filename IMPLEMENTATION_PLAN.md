@@ -46,7 +46,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | 4 – Main application | T23–T29 | NOT STARTED |
 | 5 – Offline-first (mandatory) | T30–T36 | NOT STARTED |
 | 6 – Testing & quality | T37–T40 | NOT STARTED |
-| 7 – Finalisation | T41–T46 | NOT STARTED |
+| 7 – Finalisation | T41–T46 | IN PROGRESS (T41–T45 completed; T46 not started) |
 
 **Requirement → task traceability**
 
@@ -2445,6 +2445,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 
 ## T40 — Full QA pass and bug fixing
 - **Status:** COMPLETED (2026-12-15) — automated QA done and all checks clean; the user's on-device checklist run (Expo Go, no emulator) is still REQUIRED
+- **Update (recorded in T44, 2026-12-15):** the user reported, in the T41 task prompt, that the physical-phone manual QA behaved as expected. Per-item pass/fail results were not recorded.
 - **Objective:** End-to-end check against the requirement checklist in `CLAUDE.md` §2; fix bugs.
 - **Prerequisites:** T37, T39
 - **Scope:** Standard checks, `npx expo-doctor`, `npx expo install --check`; walk the checklist; fix defects (split into follow-up tasks if large).
@@ -2517,44 +2518,279 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 7 — Finalisation
 
 ## T41 — UI polish and branding
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15). Assets and config were validated programmatically. The installed-app icon and native splash have **not** been seen on a device; that check is deferred to T45.
 - **Objective:** App icon, splash, consistent spacing, subtle visual polish.
 - **Prerequisites:** T40
 - **Scope:** Orbitly icon/splash assets (user-provided or generated simple asset), `app.json` updates, minor visual tweaks. No new features.
 - **Acceptance criteria:** Icon/splash show Orbitly branding; standard checks pass.
 - **Manual verification:** Launch app → branded splash and icon.
 - **Expected outcome:** Professional look.
+- **Outcome:**
+  - **Identity.** The emblem is a violet planet (`primary`) inside a tilted cyan orbit (`accent`), with a small white moon on the front of the orbit, on deep space (`#0B0D17`).
+    - The orbit passes behind the planet at the top and in front of it at the bottom. Dark gaps separate the front parts, so the depth still reads at launcher size.
+    - The splash adds a monoline "Orbitly" wordmark (`text`), with the dot of the "i" in cyan.
+    - All colours are existing theme tokens.
+  - **Generator.** `scripts/generate-brand-assets.js` is the only way the assets are made: `node scripts/generate-brand-assets.js`, about 20 s.
+    - It needs no dependencies. It draws shapes with distance functions, anti-aliases with 4×4 supersampling (8×8 for the favicon) and writes PNGs with Node's `zlib`.
+    - It also prints safe-zone measurements.
+  - **Assets** (all in `assets/images/`, same filenames, RGBA PNG):
+    - `icon.png` 1024² is opaque (alpha 255 everywhere) and full-bleed, as iOS requires.
+    - `android-icon-foreground.png` 1024² has a transparent background. The emblem extent is 303.5 px, inside the 66/108 dp safe circle (312.9 px).
+    - `android-icon-background.png` 1024² is an opaque gradient with three faint stars.
+    - `android-icon-monochrome.png` 1024² is a white silhouette with transparent gaps.
+    - `splash-icon.png` 1024² is transparent and contains the emblem and wordmark.
+    - `favicon.png` 48² is the icon rendered at that size.
+    - **New:** `brand-mark.png` 288² is the emblem alone, for Login.
+    - **Removed:** `assets/expo.icon/` (Expo's Icon Composer bundle with the Expo logo).
+  - **`app.json`:** two changes; the name, slug, scheme, plugins and Android settings are unchanged.
+    - The `ios.icon` → `./assets/expo.icon` entry was removed. iOS now uses the top-level `icon` (documented fallback: "If specified, this overrides the top-level `icon` key").
+    - The splash `imageWidth` went from 76 to 224.
+  - **Splash sizing** (checked in the installed `expo-splash-screen` plugin source, `withAndroidSplashImages.js`):
+    - Android draws the image `imageWidth` dp square, centred in a 288 dp canvas, as the Android 12+ splash icon. Only the central 192 dp circle (radius 96 dp) is visible.
+    - The furthest wordmark bounding-box corner is 418.7 px from the centre of the 1024 px image, i.e. 91.6 dp at 224 dp. The artwork therefore stays inside the visible circle.
+    - iOS shows the same image at 224 pt.
+    - The tagline was left out of the native splash: at this size it would be about 6 dp tall and unreadable. It stays on the Login screen.
+  - **UI polish:**
+    - The spacing audit found every margin, padding and gap already uses `Spacing` tokens, and there are no raw colours in components. Nothing changed there.
+    - One inconsistency was fixed: Login's brand block showed a generic Feather `star`. It now shows the Orbitly emblem (`brand-mark.png`, expo-image, 96 dp). The image is decorative (`accessible={false}`) because the visible "Orbitly" heading follows it. Test ID `login-brand-mark`.
+  - **Jest:** added `"^@/assets/(.*)$": "<rootDir>/assets/$1"` to `jest.moduleNameMapper`, mirroring tsconfig's `@/assets/*`. jest-expo's generic `@/*` → `src/*` mapping otherwise resolved `@/assets/...` into `src/` and failed 26 tests in 9 router suites that render Login.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false`: 73/73 suites and 1238/1238 tests pass (cold run 59 s, warm 48 s).
+    - `npm run lint`: 0 problems. `npx tsc --noEmit`: exit 0.
+    - `npx expo export --platform android` (output to a temp dir): exit 0, one 3.5 MB Hermes bundle. `brand-mark.png` is in the exported assets (MD5 match).
+    - `npx expo-doctor`: 20/20. `npx expo install --check`: up to date. `git diff --check`: clean.
+    - `npx expo config --type public` shows the expected icon, adaptive-icon and splash paths.
+    - Every referenced asset was decoded with `jimp-compact` (from `@expo/image-utils`) to confirm its dimensions and alpha range.
+  - **Remaining (T45):** check the launcher icon (adaptive mask, themed icon) and the native splash on the installed release APK. Expo Go shows its own icon and doesn't show the configured splash.
 
 ## T42 — Bonus feature
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15). Option (a), chosen by the user. Automated checks pass. The animations have **not** been seen on a phone; checking them in Expo Go is OPTIONAL (README Manual QA row 21).
 - **Objective:** Implement exactly one bonus option, only after all mandatory work is complete.
 - **Prerequisites:** T40
 - **Options:** (a) Smooth Reanimated interaction — e.g. animated favourite heart + card press scale (Reanimated 4 already installed; **recommended**, low risk); (b) dark-mode toggle persisted in AsyncStorage (light palette already exists from T04); (c) additional RNTL component tests.
 - **Acceptance criteria:** Chosen feature works, documented in README; standard checks pass.
 - **Manual verification:** Depends on choice.
 - **Expected outcome:** Up to +5 marks.
+- **Outcome:**
+  - **Versions:** `react-native-reanimated` 4.7.1 and `react-native-worklets` 0.13.0, both already installed. No dependency was added. `babel-preset-expo` applies the worklets plugin automatically; the exported Hermes bundle contains worklet hashes. Before T42, no app code imported Reanimated.
+  - **`Motion` tokens** in `src/constants/theme.ts`: `pressScale 0.97`, `pressInMs 90`, `pressOutMs 140`, `favouriteAddScale 1.25`, `favouriteRemoveScale 0.85`, `favouriteOutMs 110`, `favouriteBackMs 170`.
+  - **Favourite heart (`favourite-button.tsx`):**
+    - An `Animated.View` wrapper (test ID `<testID>-animated`) holds the layout `style` and the scale. The `IconButton` inside keeps its label, state, 48 dp size, backdrop and test ID.
+    - `onPress` dispatches `toggleFavourite` **first**. It then sets `withSequence(withTiming(1.25 or 0.85), withTiming(1))` (adding or removing).
+    - Each press replaces the running animation, and every sequence ends at 1, so rapid taps can't leave it stuck.
+    - It animates only on the user's press, never on store changes (such as hydration after sign-in), so lists don't flash.
+    - Redux remains the only source of the favourite state.
+  - **Card (`discovery-card.tsx`):**
+    - The outer `View` is now an `Animated.View` (test ID `<testID>-container`), so the card and its heart scale together.
+    - It uses the card `Pressable`'s own `onPressIn` (`withTiming(0.97)`) and `onPressOut` (`withTiming(1)`). There are no new pressables or nesting, and the existing `Opacity.pressed` dimming stays.
+    - Press-out also fires for cancelled presses, so the card always returns to scale 1.
+  - **Reduced motion:**
+    - `useReducedMotion()` (Reanimated 4) reads the system setting when the app starts; it doesn't re-render when the setting changes. When it is on, the heart's scale is set to 1 and the card doesn't scale.
+    - Reanimated's default `ReduceMotion.System` would also jump `withTiming` to its end value, but the explicit check skips the animation entirely and makes the behaviour testable.
+    - The meaning never depends on motion: the filled circle, labels and `selected` state come from Redux.
+  - **React Compiler:** shared values are written with `.set()` and read with `.get()`. The `react-hooks/immutability` rule (React Compiler is enabled) rejects `.value =` on hook results, and Reanimated 4 provides `get`/`set` for this case.
+  - **Jest setup for Reanimated:**
+    - **Problem:** importing `react-native-reanimated` under Jest failed (`Cannot read properties of undefined (reading 'loadUnpackersWithCode')`). The card and heart are rendered by most router suites.
+    - **Fix, as in Reanimated's testing guide:**
+      - `test/jest-resolver.js` chains Reanimated's resolver in front of the preset's `@react-native/jest-preset` resolver, so existing resolution is unchanged.
+      - `test/jest-setup-after-env.ts` calls `setUpTests()`.
+      - `package.json` gets the matching `jest.resolver` and `jest.setupFilesAfterEnv` entries.
+    - **Typing:** `src/test-utils/animated-style.ts` (`animatedScale(element)`) reads the real animated scale. Reanimated's published TS types resolve to the web stub `getAnimatedStyle(): void`, so the helper restores the native Jest signature in one place.
+  - **Tests (11 new):**
+    - `favourite-button-animation-test.tsx` (5): initial scale 1; add pops (>1, ≤1.25) then 1, with state, label and selected immediate; remove dips (<1, ≥0.85) then 1; 5 rapid taps end at 1 in the correct state; reduce motion keeps the scale at 1 throughout.
+    - `discovery-card-press-test.tsx` (6): press-in → 0.97, press-out → 1; a cancelled press → 1 with no navigation; a full press calls `onPress` once and ends at 1; label, hint, role, 48 dp and two separate buttons are kept while pressed; the heart toggles without opening Details or scaling the card; reduce motion → no scale and `onPress` still fires.
+  - **Mutation check:** five deliberate breakages were each caught by the new tests:
+    - no press-in scale (1 test failed);
+    - no press-out restore (2);
+    - heart not settling at 1 (3);
+    - ignoring reduced motion (1);
+    - same pop for removal (1).
+    - The originals were restored.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false`: 75/75 suites and 1249/1249 tests pass (84–101 s).
+    - `npm run lint`: 0 problems. `npx tsc --noEmit`: exit 0.
+    - `npx expo export --platform android` (to a temp dir): exit 0. The Hermes bundle is 4.4 MB, up from 3.5 MB in T41 because Reanimated is now imported.
+    - `npx expo-doctor`: 20/20. `npx expo install --check`: up to date. `git diff --check`: clean.
+  - **Jest warning:**
+    - Parallel runs printed "A worker process has failed to exit gracefully".
+    - A full in-band run with `--detectOpenHandles` reported no open handles.
+    - A baseline run with **all T42 changes temporarily reverted** printed the same warning, so it isn't caused by T42.
+    - The machine was under heavy load during this task: run times varied from 66 to 421 s. Two cold-cache runs, one with and one without T42, had 25 load timeouts each; both passed on re-run.
+  - **Not verified:** how the animations look and feel on a phone (Jest only checks timing and end states), and reduced motion on a real device.
 
 ## T43 — README finalisation and screenshots
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-16). The README was completed on 2026-12-15. All six screenshots were captured by the user on their physical Android phone, inspected, and added to the README on 2026-12-16. Three differ slightly from the requested state (see the 2026-12-16 update); optional recaptures are listed.
 - **Objective:** Final README: screenshots, accurate feature list, architecture, state-management reasoning, Key decisions.
 - **Prerequisites:** T41 (T42 if done)
 - **Scope:** User captures screenshots into `docs/screenshots/`; Claude updates README text and links.
 - **Acceptance criteria:** No "planned" items remain that are actually implemented (and vice versa).
 - **Expected outcome:** Submission-quality README.
+- **Outcome:**
+  - **README restructured, not replaced.** Most existing content is kept; the order is now:
+    1. intro (problem, value, offline-first, highlights, status, no backend);
+    2. Screenshots (pending table);
+    3. Features, grouped by area;
+    4. Tech stack (packages the app actually uses, each with its purpose);
+    5. External APIs;
+    6. Architecture (layers, accurate folder tree, navigation, API and normalisation, authentication);
+    7. a new **State management** section with a data-ownership table and the reasoning;
+    8. a new **Offline-first design** section (a Mermaid data-flow diagram, 8 behaviour rules, images-offline limits, storage overview, verification checklist A–E);
+    9. Design system, accessibility and motion;
+    10. Getting started (real clone URL);
+    11. **Testing and quality** (a quality-checks table, then the suites by area in a collapsible block);
+    12. Maestro, Manual QA, Key decisions (now 14), Future backend, Academic information, License.
+  - **Outdated statements corrected:**
+    - the Tech stack said Reanimated was "not used directly by app code";
+    - Key decision 2 said RTK Query "provides refetch-on-reconnect", contradicting decision 10 (D13);
+    - the test results were T37's (72 suites, 1184 tests);
+    - "Maestro … covers the main journey" implied a run that never happened. Maestro is now marked **written but not run**, with no result claimed;
+    - the folder tree listed `services/api` twice and lacked `hooks/use-hide-splash-screen`, `store/actions` and `devtools`, `test-utils/`, `test/`, `docs/` and `.maestro/`;
+    - "Status" columns that marked everything "Implemented"/"Installed" were removed;
+    - the Jest "worker failed to exit" note now says it isn't limited to cold runs (seen on warm runs under load in T42; no open handles in-band);
+    - the prerequisites no longer require an emulator;
+    - the "Typed routes" and "CSS imports" notes moved out of the Maestro section.
+  - **New Key decisions:** no custom backend; shared token-based components; accessibility built into components; motion is cosmetic and optional. Existing decisions are kept, and D13 is reflected consistently.
+  - **Accuracy verification:**
+    - every quoted UI string was checked against the source with grep (offline banner, "Not available offline", "Couldn't update …", "You're still viewing saved content.", "Saved … · Last updated …", "N saved items · newest first", "Registration request sent", "Incorrect username or password.", Home section titles, tab titles);
+    - `NEWS_FEED_LIMIT` = 20 and `APOD_HIGHLIGHT_DAYS` = 3;
+    - versions come from `package.json`, scripts from `package.json` `scripts`, and the clone URL from `git remote -v`;
+    - every listed package was confirmed by grep to be imported by app code.
+  - **Screenshots:**
+    - `docs/screenshots/README.md` is the capture guide: Expo Go on a phone, no emulator. It gives required states, steps and filenames: `login.png`, `home.png`, `details.png`, `favourites.png`, `offline-home.png`, `profile.png`, plus optional `register.png` and `offline-not-available.png`.
+    - **None captured.** The README lists them as "Pending capture" with no image links.
+  - **Link check:** a script (GitHub slug rules) found 35 links in README.md with 0 broken anchors or missing files, and 0 active image references.
+  - **Checks (actual):**
+    - First coverage run: 12 suites failed, all environmental. There were 12 × 15 s timeouts, and suites failed to start with Windows `realpath` "unknown error"s on existing files, under heavy machine load (491 s).
+    - **Re-run (warm):** `npx jest --coverage`: 75/75 suites and 1249/1249 tests pass, Jest exit 0 (113 s). Statements 98.54%, branches 97.05%, functions 97.86%, lines 98.72%.
+    - `npm run lint`: 0 problems. `npx tsc --noEmit`: exit 0.
+    - `npx expo export --platform android` (to a temp dir): exit 0.
+    - `npx expo-doctor`: 20/20. `npx expo install --check`: up to date. `git diff --check`: clean.
+  - **Open for the user:**
+    - capture the screenshots (T43 follow-up: then the README gallery is added). **Done on 2026-12-16, see below;**
+    - `LICENSE` is still the Expo template's MIT file (Copyright 650 Industries). The README now says so; replacing it is the user's decision.
+  - **Screenshots update (2026-12-16):**
+    - **Files:** the user captured six screenshots in Expo Go on their physical Android phone and committed them (`7011170`): `login.jpg`, `home.jpg`, `details.jpg`, `favourites.jpg`, `offline-home.jpg`, `profile.jpg`.
+      - They are JPG, **not** the `.png` names the guide had proposed. They were kept as captured: not converted, edited or resized.
+      - Checked by parsing the JPEG headers: all are valid baseline JPEGs with an end-of-image marker, 1080 × 2400 (9:20), 196–860 KB.
+    - **Contents, inspected visually:**
+      - **Exact match** with the requested state: `login`, `favourites` (2 items, news + APOD, newest first) and `profile`.
+      - **`home`:** the greeting and the APOD card are visible, but the news cards start just below the visible area (only the "Space news" heading shows).
+      - **`details`:** a news article with every field, but the heart is the **outline** (not saved) rather than the filled state requested.
+      - **`offline-home`:** shows the airplane-mode icon and the offline banner, but **no "Saved … · Last updated" label**. The label renders between the APOD heading and the card (`apod-highlight.tsx`, `feed.origin === 'cache'`), and that area is visible. So this is in-memory live data after going offline, not the cold-start saved-list state.
+    - **Docs:**
+      - README "Screenshots": the pending table became a 2 × 3 gallery (`<img>` at width 240, with descriptive alt text). Each caption describes only what is visible. A note explains why the offline screenshot has no "Last updated" label.
+      - The "screenshots" item was removed from the README status note.
+      - `docs/screenshots/README.md` was rewritten: a status table per file (✅ or ⚠️ with the reason), the offline note, optional recaptures, and how to replace a file (same `.jpg` name).
+    - **Checks:**
+      - all 6 referenced images exist, and every image in the folder is referenced;
+      - 0 `.png` references to the six screenshots remain in any Markdown file;
+      - README link and anchor check: 0 problems;
+      - `git diff --check`: clean.
+      - No app checks were run (documentation only).
+    - **Optional (user):** recapture `offline-home.jpg` after an offline cold start, `details.jpg` with the heart filled, and `home.jpg` with a news card visible. The steps are in the guide.
 
 ## T44 — AI_USAGE.md finalisation
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15)
 - **Objective:** Ensure AI_USAGE.md contains real examples, including at least one corrected AI output with reasons.
-- **Prerequisites:** T43
+- **Prerequisites:** T43. The T43 README is complete; its screenshots are pending, which T44 doesn't depend on.
 - **Expected outcome:** Assignment documentation requirement met.
+- **Outcome:**
+  - **`AI_USAGE.md` reorganised.** Sections: Summary; AI tools used; How the work was organised; Who did what; How AI output was reviewed and verified; Corrected AI output; Limitations and things the AI did not verify; Task log.
+    - "Who did what" separates AI-generated implementation, AI-assisted investigation, AI-assisted planning (ChatGPT), developer decisions (D5, D8, D10 name only, D12, the bonus choice; D6 approval not recorded) and developer verification.
+    - Every existing log row was kept word for word, apart from these changes:
+      - the T00 row: "Pending review" became "reviewed and committed (`6fdcc31`)", and the T00 notes were folded in;
+      - the cross-references now link to the four corrections;
+      - the T40 row has a dated note (below);
+      - a T44 row was added.
+    - A stale statement was fixed: the developer was said to run the app "on a device or emulator", but no emulator was used.
+  - **Corrected AI output, four case studies** (context, initial output, problem, correction, reasoning, verification):
+    1. **T12:** the ChatGPT-prepared prompt specified `getCurrentUser` as an RTK Query query with the access token as its argument, which would have stored the token in Redux. It became a mutation.
+       - Verified by `auth-api.ts` (`build.mutation`), the auth-api test "keeps the access token (its argument) and the password out of the Redux state", and RTK's `buildSlice.ts` (`originalArgs`).
+    2. **T14 → T14a:** Claude's `Screen` used `flex: 1` on the ScrollView content. All tests passed, but **the developer found on the phone** that the Register form couldn't scroll. It became `flexGrow: 1`.
+       - Verified by `screen.tsx` and the regression tests in `screen-test.tsx` and `auth-screen-layout-test.tsx`.
+       - The T14a device re-test is still recorded as pending; this is stated in the document.
+    3. **T26:** the ChatGPT-prepared prompt named `src/app/discovery/[id].tsx`, which would have been outside the auth guard. The existing protected `src/app/(app)/discovery/[id].tsx` was used instead.
+       - Verified: only that file exists, and `navigation-test.tsx` and `details-flow-test.tsx` cover it.
+    4. **T40 → T43:** the README (commit `c548075`, Key decision 2) said *"RTK Query provides … refetch-on-reconnect"*, which contradicts D13. T40's log said this claim had been corrected, but this occurrence was missed until T43.
+       - Verified: no `setupListeners`/`refetchOnReconnect` call exists in `src/` (only an explanatory comment in `reconnect-refresh.ts`), and `reconnect-refresh-test.ts` covers the listener.
+    - Initial outputs from prompts are labelled paraphrases, because prompts are not stored in the repository. Correction 4 quotes the committed README.
+    - The Maestro wording fix (T38 → T43) and the smaller self-corrections are listed separately, marked as AI self-corrections, not human corrections.
+  - **New finding, recorded rather than silently fixed:** the T40 AI_USAGE row claimed the refetch-on-reconnect README claim had been corrected, but one occurrence remained until T43. The row now carries an annotation, not a rewrite.
+  - **Consistency note:** T40 got a dated update recording the user's report, in the T41 prompt, that the phone QA behaved as expected, with no per-item results.
+  - **Checks (actual):**
+    - A link and anchor check (GitHub slug rules) found 11 links in `AI_USAGE.md` with 0 problems; `README.md` re-checked at 35 links with 0 problems.
+    - Every repository path in `AI_USAGE.md` exists, except the two that are meant not to (the wrong T26 route) and `buildSlice.ts`, which is RTK Query library source, found at `node_modules/@reduxjs/toolkit/src/query/core/buildSlice.ts` and still storing `originalArgs`.
+    - The heading hierarchy is checked (one H1, H2 sections, H3 case studies).
+    - `git diff --check`: clean.
+    - **No app checks were run** (documentation only).
+  - **Remaining gaps:**
+    - the chat prompts and transcripts are not in the repository;
+    - per-item results of the T40 phone QA, and the T14a re-test, were not recorded;
+    - the Maestro flow has not been run;
+    - the screenshots are pending (T43).
+  - **T45 prerequisites (T40) are satisfied.** T45 needs the user to log in to Expo/EAS interactively. Not started.
 
 ## T45 — Release build verification
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-16). The EAS preview APK was built, installed on the user's physical Android phone, and every smoke test was reported PASS by the user.
 - **Objective:** Produce an installable Android build (EAS preview APK) and verify it.
 - **Prerequisites:** T40
 - **Scope:** `npx eas-cli@latest build:configure` / `eas.json` preview profile (user must log in to Expo — interactive); build; user installs and smoke-tests including offline flow.
 - **Checks:** Build succeeds; user smoke test.
 - **Expected outcome:** App runs outside the dev server.
+- **Outcome:**
+  - **Initial audit:**
+    - Expo SDK 58 (`expo ~58.1.3`), React Native 0.88.2. Name `Orbitly`, slug `ORBITLY`, scheme `orbitly`, version 1.0.0.
+    - Icons and splash from T41. Plugins: `expo-router`, `expo-splash-screen`, `expo-secure-store` (the Android backup exclusion).
+    - **No** `eas.json`, **no** EAS project ID or owner, **no** `android.package`, no `android/` or `ios/` folders (CNG). No build-time environment variables or secrets (none are used since T22).
+  - **User approvals** (asked before acting, through the CLI's prompts explained in chat):
+    - Android package **`com.hansanauom.orbitly`**: D10 updated in `CLAUDE.md`. The slug stays `ORBITLY`.
+    - EAS project owned by the personal account **`hansana47`**. The login can also use the team `hansana47s-team`; it was not chosen.
+    - Create and link the project **without** uploading a dashboard icon (`--no-icon`).
+    - **Generate an EAS-managed Android keystore**, stored on Expo's servers. It is not in the repository.
+  - **EAS CLI:** used through npx and **pinned to `eas-cli@28.4.0`**.
+    - The first call was cut off by a 180 s `timeout` and left a truncated file in the npx cache (`semver/internal/re.js` → `SyntaxError: Unexpected end of input`). Deleting that single npx cache folder fixed it.
+    - During the task, `eas-cli@latest` became 28.4.1, which failed to install (`ETARGET`: `@expo/eas-json@28.4.1` not published), so 28.4.0 was used throughout.
+  - **Files changed:**
+    - **`eas.json` (new):** `cli.version` `>= 28.0.0`, `cli.appVersionSource` `local` (the version stays in `app.json`), and a single `preview` profile with `distribution: internal` and `android.buildType: apk`.
+      - There is no development profile (it would need `expo-dev-client`, which isn't installed) and no production profile (not needed for the assignment).
+    - **`app.json`:** `android.package`; `extra.eas.projectId` `496cf084-f2d3-4aa3-b426-76fae7c68a43`; `owner` `hansana47`.
+      - `eas init` also wrote `extra.router.asyncRoutes.web: true`. That value is the `expo-router` plugin's own default (checked in `withRouter.js`, `normalizeAsyncRoutesProp`), so the duplicate was removed.
+      - `npx expo config --type public` still shows it, applied by the plugin, so behaviour is unchanged.
+    - **`CLAUDE.md`:** D10 and the EAS notes in §3.12.
+  - **Commands:**
+    - `npx eas-cli@28.4.0 whoami`: logged in as `hansana47`. The user logged in interactively; no credentials were shared.
+    - `npx eas-cli@28.4.0 init --account hansana47 --no-icon --non-interactive`: "Created @hansana47/ORBITLY", "Project successfully linked (ID: 496cf084-…)".
+    - `npx eas-cli@28.4.0 build --platform android --profile preview --non-interactive --no-wait --message "T45 preview APK"`:
+      - "Using remote Android credentials (Expo server)", "Created keystore";
+      - the project was uploaded (1.6 MB);
+      - no EAS environment variables exist for `preview`.
+  - **Build:** ID **`f3470e5a-fa81-4122-9e30-73b69f9665ae`**, https://expo.dev/accounts/hansana47/projects/ORBITLY/builds/f3470e5a-fa81-4122-9e30-73b69f9665ae.
+    - `build:view` showed `IN_QUEUE` at 18:32 UTC and `IN_PROGRESS` at 18:40 UTC: Android, profile preview, internal distribution, version 1.0.0, versionCode 1, SDK 58.0.0.
+    - The background status watcher was stopped by Claude Code because the PC was low on memory, and wasn't restarted.
+    - The **final status "Succeeded" and the APK artifact were confirmed by the user** on the EAS build page.
+  - **Upload contents:** checked before upload. Git-tracked and untracked non-ignored files only: `.env*.local`, `node_modules/`, `coverage/` and `.expo/` are ignored, and the tracked `.claude/settings.json` and `.vscode/` contain no secrets.
+  - **Installation (user):**
+    - Installing through the build page's Install/QR link failed on the phone: Android said "App not installed as package appears to be invalid".
+    - Downloading the APK on the PC, copying it to the phone and installing it from there **succeeded**.
+    - The failure was **not investigated further** at the user's instruction, and no configuration was changed: the same APK installed fine. The likely cause (an incomplete or interrupted download on the phone) is **unconfirmed**.
+  - **Physical-device smoke test:** the user ran the APK on their Android phone with no Metro or dev server running and reported **PASS for every item**. The group results:
+    - **A — standalone launch:** A1 opened from the app drawer, with Orbitly icon and splash and no crash; A2 no Expo Go, Metro or developer UI; A3 the launcher icon is the Orbitly emblem.
+    - **B — authentication:** B1 logout to Login; B2 demo sign-in → Home, "Hello, Emily", tabs; B3 logout; B4 sign in again.
+    - **C — main functionality:** C1 Home order and content; C2 pull-to-refresh; C3 APOD Details; C4 news Details and in-app browser; C5 favourite added, heart pops; C6 Favourites tab; C7 removal, heart dips, empty state; C8 two favourites saved; C9 Profile.
+    - **D — offline:** D1 banner in airplane mode; D2 banner on all tabs; D3 offline cold start with saved lists, "Last updated" and no errors; D4 news and APOD Details offline (uncached images as placeholders); D5 favourites open offline; D6 "Read full article" offline doesn't crash; D7 the banner clears and both sections refresh by themselves on reconnection.
+    - **E — persistence:** E1 the session is restored on reopen; E2 favourites kept; E3 still signed in and favourites kept after a phone restart; E4 favourites kept across logout and login; E5 logout → reopen shows Login.
+    - This also verifies the T41 icon and splash and the T42 animations on an installed build.
+  - **Automated vs manual:**
+    - No application code changed in T45, so the test suite wasn't re-run. T42's run, 75 suites and 1249 tests passing, still applies to this code.
+    - Configuration checks after the changes: `npx expo config --type public` resolves (package, owner, projectId); `npx expo-doctor` 20/20; `npx expo install --check` up to date; `eas.json` is valid JSON; `git diff --check` clean.
+    - All device results above are the **user's manual reports**.
+  - **Limitations:**
+    - "Not available offline" for a never-saved item can't be reached by normal navigation; it is covered by automated tests only (`offline-details-flow-test.tsx`).
+    - The refresh-failure notice was not tested on the device (it needs a single blocked host; README checklist D).
+    - The build is a **preview** (internal distribution), not a store release.
+    - The iOS build is not covered.
+    - The install-link failure is unexplained (see above).
+  - **T46 prerequisites (T43, T45):** T45 is complete. T43's README is complete, but its **screenshots are still pending**, and the demo script doesn't depend on them. T46 not started.
 
 ## T46 — Demo video preparation
 - **Status:** NOT STARTED
