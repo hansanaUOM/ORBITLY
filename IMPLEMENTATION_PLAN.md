@@ -46,7 +46,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | 4 – Main application | T23–T29 | NOT STARTED |
 | 5 – Offline-first (mandatory) | T30–T36 | NOT STARTED |
 | 6 – Testing & quality | T37–T40 | NOT STARTED |
-| 7 – Finalisation | T41–T46 | IN PROGRESS (T41, T42, T44 completed; T43 README done, screenshots pending) |
+| 7 – Finalisation | T41–T46 | IN PROGRESS (T41, T42, T44, T45 completed; T43 README done, screenshots pending) |
 
 **Requirement → task traceability**
 
@@ -2711,12 +2711,66 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **T45 prerequisites (T40) are satisfied.** T45 needs the user to log in to Expo/EAS interactively. Not started.
 
 ## T45 — Release build verification
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-16). The EAS preview APK was built, installed on the user's physical Android phone, and every smoke test was reported PASS by the user.
 - **Objective:** Produce an installable Android build (EAS preview APK) and verify it.
 - **Prerequisites:** T40
 - **Scope:** `npx eas-cli@latest build:configure` / `eas.json` preview profile (user must log in to Expo — interactive); build; user installs and smoke-tests including offline flow.
 - **Checks:** Build succeeds; user smoke test.
 - **Expected outcome:** App runs outside the dev server.
+- **Outcome:**
+  - **Initial audit:**
+    - Expo SDK 58 (`expo ~58.1.3`), React Native 0.88.2. Name `Orbitly`, slug `ORBITLY`, scheme `orbitly`, version 1.0.0.
+    - Icons and splash from T41. Plugins: `expo-router`, `expo-splash-screen`, `expo-secure-store` (the Android backup exclusion).
+    - **No** `eas.json`, **no** EAS project ID or owner, **no** `android.package`, no `android/` or `ios/` folders (CNG). No build-time environment variables or secrets (none are used since T22).
+  - **User approvals** (asked before acting, through the CLI's prompts explained in chat):
+    - Android package **`com.hansanauom.orbitly`**: D10 updated in `CLAUDE.md`. The slug stays `ORBITLY`.
+    - EAS project owned by the personal account **`hansana47`**. The login can also use the team `hansana47s-team`; it was not chosen.
+    - Create and link the project **without** uploading a dashboard icon (`--no-icon`).
+    - **Generate an EAS-managed Android keystore**, stored on Expo's servers. It is not in the repository.
+  - **EAS CLI:** used through npx and **pinned to `eas-cli@28.4.0`**.
+    - The first call was cut off by a 180 s `timeout` and left a truncated file in the npx cache (`semver/internal/re.js` → `SyntaxError: Unexpected end of input`). Deleting that single npx cache folder fixed it.
+    - During the task, `eas-cli@latest` became 28.4.1, which failed to install (`ETARGET`: `@expo/eas-json@28.4.1` not published), so 28.4.0 was used throughout.
+  - **Files changed:**
+    - **`eas.json` (new):** `cli.version` `>= 28.0.0`, `cli.appVersionSource` `local` (the version stays in `app.json`), and a single `preview` profile with `distribution: internal` and `android.buildType: apk`.
+      - There is no development profile (it would need `expo-dev-client`, which isn't installed) and no production profile (not needed for the assignment).
+    - **`app.json`:** `android.package`; `extra.eas.projectId` `496cf084-f2d3-4aa3-b426-76fae7c68a43`; `owner` `hansana47`.
+      - `eas init` also wrote `extra.router.asyncRoutes.web: true`. That value is the `expo-router` plugin's own default (checked in `withRouter.js`, `normalizeAsyncRoutesProp`), so the duplicate was removed.
+      - `npx expo config --type public` still shows it, applied by the plugin, so behaviour is unchanged.
+    - **`CLAUDE.md`:** D10 and the EAS notes in §3.12.
+  - **Commands:**
+    - `npx eas-cli@28.4.0 whoami`: logged in as `hansana47`. The user logged in interactively; no credentials were shared.
+    - `npx eas-cli@28.4.0 init --account hansana47 --no-icon --non-interactive`: "Created @hansana47/ORBITLY", "Project successfully linked (ID: 496cf084-…)".
+    - `npx eas-cli@28.4.0 build --platform android --profile preview --non-interactive --no-wait --message "T45 preview APK"`:
+      - "Using remote Android credentials (Expo server)", "Created keystore";
+      - the project was uploaded (1.6 MB);
+      - no EAS environment variables exist for `preview`.
+  - **Build:** ID **`f3470e5a-fa81-4122-9e30-73b69f9665ae`**, https://expo.dev/accounts/hansana47/projects/ORBITLY/builds/f3470e5a-fa81-4122-9e30-73b69f9665ae.
+    - `build:view` showed `IN_QUEUE` at 18:32 UTC and `IN_PROGRESS` at 18:40 UTC: Android, profile preview, internal distribution, version 1.0.0, versionCode 1, SDK 58.0.0.
+    - The background status watcher was stopped by Claude Code because the PC was low on memory, and wasn't restarted.
+    - The **final status "Succeeded" and the APK artifact were confirmed by the user** on the EAS build page.
+  - **Upload contents:** checked before upload. Git-tracked and untracked non-ignored files only: `.env*.local`, `node_modules/`, `coverage/` and `.expo/` are ignored, and the tracked `.claude/settings.json` and `.vscode/` contain no secrets.
+  - **Installation (user):**
+    - Installing through the build page's Install/QR link failed on the phone: Android said "App not installed as package appears to be invalid".
+    - Downloading the APK on the PC, copying it to the phone and installing it from there **succeeded**.
+    - The failure was **not investigated further** at the user's instruction, and no configuration was changed: the same APK installed fine. The likely cause (an incomplete or interrupted download on the phone) is **unconfirmed**.
+  - **Physical-device smoke test:** the user ran the APK on their Android phone with no Metro or dev server running and reported **PASS for every item**. The group results:
+    - **A — standalone launch:** A1 opened from the app drawer, with Orbitly icon and splash and no crash; A2 no Expo Go, Metro or developer UI; A3 the launcher icon is the Orbitly emblem.
+    - **B — authentication:** B1 logout to Login; B2 demo sign-in → Home, "Hello, Emily", tabs; B3 logout; B4 sign in again.
+    - **C — main functionality:** C1 Home order and content; C2 pull-to-refresh; C3 APOD Details; C4 news Details and in-app browser; C5 favourite added, heart pops; C6 Favourites tab; C7 removal, heart dips, empty state; C8 two favourites saved; C9 Profile.
+    - **D — offline:** D1 banner in airplane mode; D2 banner on all tabs; D3 offline cold start with saved lists, "Last updated" and no errors; D4 news and APOD Details offline (uncached images as placeholders); D5 favourites open offline; D6 "Read full article" offline doesn't crash; D7 the banner clears and both sections refresh by themselves on reconnection.
+    - **E — persistence:** E1 the session is restored on reopen; E2 favourites kept; E3 still signed in and favourites kept after a phone restart; E4 favourites kept across logout and login; E5 logout → reopen shows Login.
+    - This also verifies the T41 icon and splash and the T42 animations on an installed build.
+  - **Automated vs manual:**
+    - No application code changed in T45, so the test suite wasn't re-run. T42's run, 75 suites and 1249 tests passing, still applies to this code.
+    - Configuration checks after the changes: `npx expo config --type public` resolves (package, owner, projectId); `npx expo-doctor` 20/20; `npx expo install --check` up to date; `eas.json` is valid JSON; `git diff --check` clean.
+    - All device results above are the **user's manual reports**.
+  - **Limitations:**
+    - "Not available offline" for a never-saved item can't be reached by normal navigation; it is covered by automated tests only (`offline-details-flow-test.tsx`).
+    - The refresh-failure notice was not tested on the device (it needs a single blocked host; README checklist D).
+    - The build is a **preview** (internal distribution), not a store release.
+    - The iOS build is not covered.
+    - The install-link failure is unexplained (see above).
+  - **T46 prerequisites (T43, T45):** T45 is complete. T43's README is complete, but its **screenshots are still pending**, and the demo script doesn't depend on them. T46 not started.
 
 ## T46 — Demo video preparation
 - **Status:** NOT STARTED

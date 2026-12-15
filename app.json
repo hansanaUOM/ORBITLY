@@ -8,6 +8,7 @@
     "scheme": "orbitly",
     "userInterfaceStyle": "dark",
     "android": {
+      "package": "com.hansanauom.orbitly",
       "adaptiveIcon": {
         "backgroundColor": "#0B0D17",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -35,6 +36,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "496cf084-f2d3-4aa3-b426-76fae7c68a43"
+      }
+    },
+    "owner": "hansana47"
   }
 }
