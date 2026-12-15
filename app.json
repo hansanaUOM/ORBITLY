@@ -7,9 +7,6 @@
     "icon": "./assets/images/icon.png",
     "scheme": "orbitly",
     "userInterfaceStyle": "dark",
-    "ios": {
-      "icon": "./assets/expo.icon"
-    },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#0B0D17",
@@ -30,7 +27,7 @@
         {
           "backgroundColor": "#0B0D17",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 224
         }
       ],
       "expo-secure-store"

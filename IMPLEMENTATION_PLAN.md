@@ -46,7 +46,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | 4 – Main application | T23–T29 | NOT STARTED |
 | 5 – Offline-first (mandatory) | T30–T36 | NOT STARTED |
 | 6 – Testing & quality | T37–T40 | NOT STARTED |
-| 7 – Finalisation | T41–T46 | NOT STARTED |
+| 7 – Finalisation | T41–T46 | IN PROGRESS (T41 completed) |
 
 **Requirement → task traceability**
 
@@ -2517,13 +2517,50 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 7 — Finalisation
 
 ## T41 — UI polish and branding
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15). Assets and config were validated programmatically. The installed-app icon and native splash have **not** been seen on a device; that check is deferred to T45.
 - **Objective:** App icon, splash, consistent spacing, subtle visual polish.
 - **Prerequisites:** T40
 - **Scope:** Orbitly icon/splash assets (user-provided or generated simple asset), `app.json` updates, minor visual tweaks. No new features.
 - **Acceptance criteria:** Icon/splash show Orbitly branding; standard checks pass.
 - **Manual verification:** Launch app → branded splash and icon.
 - **Expected outcome:** Professional look.
+- **Outcome:**
+  - **Identity.** The emblem is a violet planet (`primary`) inside a tilted cyan orbit (`accent`), with a small white moon on the front of the orbit, on deep space (`#0B0D17`).
+    - The orbit passes behind the planet at the top and in front of it at the bottom. Dark gaps separate the front parts, so the depth still reads at launcher size.
+    - The splash adds a monoline "Orbitly" wordmark (`text`), with the dot of the "i" in cyan.
+    - All colours are existing theme tokens.
+  - **Generator.** `scripts/generate-brand-assets.js` is the only way the assets are made: `node scripts/generate-brand-assets.js`, about 20 s.
+    - It needs no dependencies. It draws shapes with distance functions, anti-aliases with 4×4 supersampling (8×8 for the favicon) and writes PNGs with Node's `zlib`.
+    - It also prints safe-zone measurements.
+  - **Assets** (all in `assets/images/`, same filenames, RGBA PNG):
+    - `icon.png` 1024² is opaque (alpha 255 everywhere) and full-bleed, as iOS requires.
+    - `android-icon-foreground.png` 1024² has a transparent background. The emblem extent is 303.5 px, inside the 66/108 dp safe circle (312.9 px).
+    - `android-icon-background.png` 1024² is an opaque gradient with three faint stars.
+    - `android-icon-monochrome.png` 1024² is a white silhouette with transparent gaps.
+    - `splash-icon.png` 1024² is transparent and contains the emblem and wordmark.
+    - `favicon.png` 48² is the icon rendered at that size.
+    - **New:** `brand-mark.png` 288² is the emblem alone, for Login.
+    - **Removed:** `assets/expo.icon/` (Expo's Icon Composer bundle with the Expo logo).
+  - **`app.json`:** two changes; the name, slug, scheme, plugins and Android settings are unchanged.
+    - The `ios.icon` → `./assets/expo.icon` entry was removed. iOS now uses the top-level `icon` (documented fallback: "If specified, this overrides the top-level `icon` key").
+    - The splash `imageWidth` went from 76 to 224.
+  - **Splash sizing** (checked in the installed `expo-splash-screen` plugin source, `withAndroidSplashImages.js`):
+    - Android draws the image `imageWidth` dp square, centred in a 288 dp canvas, as the Android 12+ splash icon. Only the central 192 dp circle (radius 96 dp) is visible.
+    - The furthest wordmark bounding-box corner is 418.7 px from the centre of the 1024 px image, i.e. 91.6 dp at 224 dp. The artwork therefore stays inside the visible circle.
+    - iOS shows the same image at 224 pt.
+    - The tagline was left out of the native splash: at this size it would be about 6 dp tall and unreadable. It stays on the Login screen.
+  - **UI polish:**
+    - The spacing audit found every margin, padding and gap already uses `Spacing` tokens, and there are no raw colours in components. Nothing changed there.
+    - One inconsistency was fixed: Login's brand block showed a generic Feather `star`. It now shows the Orbitly emblem (`brand-mark.png`, expo-image, 96 dp). The image is decorative (`accessible={false}`) because the visible "Orbitly" heading follows it. Test ID `login-brand-mark`.
+  - **Jest:** added `"^@/assets/(.*)$": "<rootDir>/assets/$1"` to `jest.moduleNameMapper`, mirroring tsconfig's `@/assets/*`. jest-expo's generic `@/*` → `src/*` mapping otherwise resolved `@/assets/...` into `src/` and failed 26 tests in 9 router suites that render Login.
+  - **Checks (actual results):**
+    - `npm test -- --watchAll=false`: 73/73 suites and 1238/1238 tests pass (cold run 59 s, warm 48 s).
+    - `npm run lint`: 0 problems. `npx tsc --noEmit`: exit 0.
+    - `npx expo export --platform android` (output to a temp dir): exit 0, one 3.5 MB Hermes bundle. `brand-mark.png` is in the exported assets (MD5 match).
+    - `npx expo-doctor`: 20/20. `npx expo install --check`: up to date. `git diff --check`: clean.
+    - `npx expo config --type public` shows the expected icon, adaptive-icon and splash paths.
+    - Every referenced asset was decoded with `jimp-compact` (from `@expo/image-utils`) to confirm its dimensions and alpha range.
+  - **Remaining (T45):** check the launcher icon (adaptive mask, themed icon) and the native splash on the installed release APK. Expo Go shows its own icon and doesn't show the configured splash.
 
 ## T42 — Bonus feature
 - **Status:** NOT STARTED
