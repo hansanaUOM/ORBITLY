@@ -46,7 +46,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 | 4 – Main application | T23–T29 | NOT STARTED |
 | 5 – Offline-first (mandatory) | T30–T36 | NOT STARTED |
 | 6 – Testing & quality | T37–T40 | NOT STARTED |
-| 7 – Finalisation | T41–T46 | IN PROGRESS (T41, T42 completed; T43 README done, screenshots pending) |
+| 7 – Finalisation | T41–T46 | IN PROGRESS (T41, T42, T44 completed; T43 README done, screenshots pending) |
 
 **Requirement → task traceability**
 
@@ -2445,6 +2445,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 
 ## T40 — Full QA pass and bug fixing
 - **Status:** COMPLETED (2026-12-15) — automated QA done and all checks clean; the user's on-device checklist run (Expo Go, no emulator) is still REQUIRED
+- **Update (recorded in T44, 2026-12-15):** the user reported, in the T41 task prompt, that the physical-phone manual QA behaved as expected. Per-item pass/fail results were not recorded.
 - **Objective:** End-to-end check against the requirement checklist in `CLAUDE.md` §2; fix bugs.
 - **Prerequisites:** T37, T39
 - **Scope:** Standard checks, `npx expo-doctor`, `npx expo install --check`; walk the checklist; fix defects (split into follow-up tasks if large).
@@ -2669,10 +2670,45 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
     - `LICENSE` is still the Expo template's MIT file (Copyright 650 Industries). The README now says so; replacing it is the user's decision.
 
 ## T44 — AI_USAGE.md finalisation
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15)
 - **Objective:** Ensure AI_USAGE.md contains real examples, including at least one corrected AI output with reasons.
-- **Prerequisites:** T43
+- **Prerequisites:** T43. The T43 README is complete; its screenshots are pending, which T44 doesn't depend on.
 - **Expected outcome:** Assignment documentation requirement met.
+- **Outcome:**
+  - **`AI_USAGE.md` reorganised.** Sections: Summary; AI tools used; How the work was organised; Who did what; How AI output was reviewed and verified; Corrected AI output; Limitations and things the AI did not verify; Task log.
+    - "Who did what" separates AI-generated implementation, AI-assisted investigation, AI-assisted planning (ChatGPT), developer decisions (D5, D8, D10 name only, D12, the bonus choice; D6 approval not recorded) and developer verification.
+    - Every existing log row was kept word for word, apart from these changes:
+      - the T00 row: "Pending review" became "reviewed and committed (`6fdcc31`)", and the T00 notes were folded in;
+      - the cross-references now link to the four corrections;
+      - the T40 row has a dated note (below);
+      - a T44 row was added.
+    - A stale statement was fixed: the developer was said to run the app "on a device or emulator", but no emulator was used.
+  - **Corrected AI output, four case studies** (context, initial output, problem, correction, reasoning, verification):
+    1. **T12:** the ChatGPT-prepared prompt specified `getCurrentUser` as an RTK Query query with the access token as its argument, which would have stored the token in Redux. It became a mutation.
+       - Verified by `auth-api.ts` (`build.mutation`), the auth-api test "keeps the access token (its argument) and the password out of the Redux state", and RTK's `buildSlice.ts` (`originalArgs`).
+    2. **T14 → T14a:** Claude's `Screen` used `flex: 1` on the ScrollView content. All tests passed, but **the developer found on the phone** that the Register form couldn't scroll. It became `flexGrow: 1`.
+       - Verified by `screen.tsx` and the regression tests in `screen-test.tsx` and `auth-screen-layout-test.tsx`.
+       - The T14a device re-test is still recorded as pending; this is stated in the document.
+    3. **T26:** the ChatGPT-prepared prompt named `src/app/discovery/[id].tsx`, which would have been outside the auth guard. The existing protected `src/app/(app)/discovery/[id].tsx` was used instead.
+       - Verified: only that file exists, and `navigation-test.tsx` and `details-flow-test.tsx` cover it.
+    4. **T40 → T43:** the README (commit `c548075`, Key decision 2) said *"RTK Query provides … refetch-on-reconnect"*, which contradicts D13. T40's log said this claim had been corrected, but this occurrence was missed until T43.
+       - Verified: no `setupListeners`/`refetchOnReconnect` call exists in `src/` (only an explanatory comment in `reconnect-refresh.ts`), and `reconnect-refresh-test.ts` covers the listener.
+    - Initial outputs from prompts are labelled paraphrases, because prompts are not stored in the repository. Correction 4 quotes the committed README.
+    - The Maestro wording fix (T38 → T43) and the smaller self-corrections are listed separately, marked as AI self-corrections, not human corrections.
+  - **New finding, recorded rather than silently fixed:** the T40 AI_USAGE row claimed the refetch-on-reconnect README claim had been corrected, but one occurrence remained until T43. The row now carries an annotation, not a rewrite.
+  - **Consistency note:** T40 got a dated update recording the user's report, in the T41 prompt, that the phone QA behaved as expected, with no per-item results.
+  - **Checks (actual):**
+    - A link and anchor check (GitHub slug rules) found 11 links in `AI_USAGE.md` with 0 problems; `README.md` re-checked at 35 links with 0 problems.
+    - Every repository path in `AI_USAGE.md` exists, except the two that are meant not to (the wrong T26 route) and `buildSlice.ts`, which is RTK Query library source, found at `node_modules/@reduxjs/toolkit/src/query/core/buildSlice.ts` and still storing `originalArgs`.
+    - The heading hierarchy is checked (one H1, H2 sections, H3 case studies).
+    - `git diff --check`: clean.
+    - **No app checks were run** (documentation only).
+  - **Remaining gaps:**
+    - the chat prompts and transcripts are not in the repository;
+    - per-item results of the T40 phone QA, and the T14a re-test, were not recorded;
+    - the Maestro flow has not been run;
+    - the screenshots are pending (T43).
+  - **T45 prerequisites (T40) are satisfied.** T45 needs the user to log in to Expo/EAS interactively. Not started.
 
 ## T45 — Release build verification
 - **Status:** NOT STARTED
