@@ -68,7 +68,7 @@ export function DiscoveryDetails({ item, testID = 'discovery-details' }: Discove
             <ThemedText type="label" themeColor="accent">
               {sourceLine}
             </ThemedText>
-            <ThemedText type="title" accessibilityRole="header">
+            <ThemedText type="title" accessibilityRole="header" testID={`${testID}-title`}>
               {item.title}
             </ThemedText>
           </View>

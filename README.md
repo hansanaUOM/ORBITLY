@@ -603,7 +603,60 @@ High coverage doesn't prove every behaviour is right. The suites below were writ
 
 Jest can't reproduce real connectivity changes, the keyboard, scrolling, safe-area insets, native image caching or screen-reader speech. Check those by hand with the [Offline verification checklist](#offline-verification-checklist) and in Expo Go.
 
-There are no end-to-end (Maestro) tests yet. An optional flow is planned in T38.
+One optional end-to-end flow covers the main journey on a real emulator; see the next section.
+
+### End-to-end flow (Maestro, optional)
+
+[Maestro](https://docs.maestro.dev/) drives the real app on an Android emulator or device by tapping and reading the screen, the way a user would. Orbitly has **one** optional flow, `.maestro/login-and-favourite.yaml`. It is evidence for the main journey, not a full automated test of the app: the Jest suites above remain the main safety net.
+
+**What the flow verifies:**
+
+1. **Fresh start.** It opens Orbitly in Expo Go. If a saved session goes straight to Home, it logs out first, so the login screen is always used.
+2. **Login.** It signs in with the DummyJSON demo account (`emilys` / `emilyspass`, also shown on the Login screen) and checks that the tabs replace the Login screen.
+3. **Home.** It waits for the news feed (the live list, or the saved list) and opens the first news card.
+4. **Details.** It checks that Details shows the **same** title as the card that was tapped.
+5. **Favourite.** It waits until the heart is enabled and taps it, then checks that the heart's accessibility label changes from `Add "…" to favourites` to `Remove "…" from favourites`.
+6. **Favourites tab.** It goes back, opens the Favourites tab, and checks that the newest favourite has exactly that title and shows a saved heart.
+
+**How it stays repeatable:**
+
+- **Titles.** Live news changes, so the flow never hard-codes a title. It copies the title it opened and compares strings in JavaScript. Titles are never used as Maestro `text:` selectors, because Maestro treats those as regular expressions and titles often contain `(`, `?` or `.`.
+- **Existing favourites.** Favourites persist per user on the device. If the article is still saved from an earlier run, the flow removes it first, so the "add" action is always performed and checked.
+- **App data.** The flow never clears app data. `launchApp: clearState` would wipe Expo Go itself.
+- **After a run.** The favourite stays saved, and the app stays signed in.
+
+**Prerequisites:**
+
+- **Maestro CLI** and **Java 17+** (`java -version`). On Windows, use the native install:
+  1. Download `maestro.zip` from the [latest release](https://github.com/mobile-dev-inc/maestro/releases/latest/download/maestro.zip).
+  2. Extract it, for example to `C:\maestro`.
+  3. Add `C:\maestro\bin` to your user `PATH` (System Properties → Environment Variables).
+  4. Open a new terminal and run `maestro --version`.
+  - On macOS/Linux: `curl -fsSL "https://get.maestro.mobile.dev" | bash`.
+  - See the [install guide](https://docs.maestro.dev/maestro-cli/how-to-install-maestro-cli).
+- **Emulator:** an Android emulator (Android Studio → Device Manager) or a USB-debugging device, visible in `adb devices`. Keep the on-screen keyboard enabled; the flow closes it with the Back key after typing.
+- **Network:** internet access for DummyJSON (login) and the Spaceflight News API (the feed).
+
+**Run it:**
+
+```bash
+npx expo start          # in one terminal; press "a" to install/open Expo Go on the emulator once
+maestro test .maestro/login-and-favourite.yaml
+```
+
+- **App URL.** The flow opens `exp://127.0.0.1:8081`. Expo CLI forwards that port to the emulator when you press `a`.
+- **Physical device, or a different port.** Pass the URL Expo prints, e.g. `maestro test -e EXPO_URL=exp://192.168.1.20:8081 .maestro/login-and-favourite.yaml`.
+- **Other credentials.** Override them with `-e USERNAME=… -e PASSWORD=…`.
+
+**A successful run** ends with every step green and `[Passed] login-and-favourite`. The article it opened then appears first on the Favourites tab.
+
+**Common reasons for a failure that isn't an app bug:**
+
+- **DummyJSON unreachable.** The login error banner stays on screen, and the wait for the tabs times out.
+- **Spaceflight News unreachable** with no saved list yet. Home shows the error state instead of cards, and the wait for a card times out. After one successful load the saved list is used instead.
+- **Metro not running, or the wrong URL.** Expo Go shows a connection error. Check `npx expo start` and `EXPO_URL`.
+- **First bundle too slow.** The flow allows 2 minutes for the first JavaScript bundle. Run it again once the bundle is cached.
+- **Expo Go prompts.** Expo Go may show its own prompts on first use (the developer-menu introduction is dismissed automatically). Dismiss any other prompt once by hand and run the flow again.
 
 **Typed routes:** Expo generates the route types (`.expo/types/router.d.ts`, gitignored) when the dev server starts. Run `npx expo start` once after cloning or after changing routes, so that `npm run typecheck` checks routes strictly.
 

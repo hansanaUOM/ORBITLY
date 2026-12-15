@@ -1,0 +1,144 @@
+# Orbitly (T38): Login → Home → Details → Favourite → Favourites tab.
+#
+# Runs the app inside Expo Go on Android (Orbitly has no Android package of its own, see D10), so
+# the app is opened with its development URL instead of launchApp. Start Metro first:
+#   npx expo start   (press "a" once to install/open Expo Go on the emulator)
+# then:
+#   maestro test .maestro/login-and-favourite.yaml
+# Optional overrides: -e EXPO_URL=exp://<lan-ip>:8081 -e USERNAME=... -e PASSWORD=...
+#
+# Selectors are React Native testIDs (Maestro `id:`). Article titles change with the live news
+# feed, so the flow never hard-codes one: it copies the title it opened and compares strings in
+# JavaScript (titles are not used as `text:` selectors, which Maestro treats as regular expressions).
+appId: host.exp.exponent
+---
+# 1. Open Orbitly in Expo Go from a fresh start.
+- stopApp
+- openLink: ${EXPO_URL || "exp://127.0.0.1:8081"}
+- extendedWaitUntil:
+    visible:
+      id: "login-submit|tab-home" # Login, or Home when a saved session was restored
+    timeout: 120000 # the first bundle can take a while to build
+# Expo Go's one-time developer-menu introduction (not part of Orbitly).
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+
+# 2. Always start signed out, so the login screen is really exercised (favourites are kept per
+#    user on logout, D9).
+- runFlow:
+    when:
+      visible:
+        id: tab-home
+    commands:
+      - tapOn:
+          id: tab-profile
+      - tapOn:
+          id: logout-button
+      - extendedWaitUntil:
+          visible:
+            id: login-submit
+          timeout: 15000
+
+# 3. Sign in with the DummyJSON demo account shown on the Login screen.
+- tapOn:
+    id: login-username
+- eraseText
+- inputText: ${USERNAME || "emilys"}
+- tapOn:
+    id: login-password
+- eraseText
+- inputText: ${PASSWORD || "emilyspass"}
+- hideKeyboard
+- tapOn:
+    id: login-submit
+- extendedWaitUntil:
+    visible:
+      id: tab-home # the auth guard switched to the tabs
+    timeout: 30000
+- assertNotVisible:
+    id: login-submit
+
+# 4. Home: wait for the news feed (live, or the saved list) and open the first news card.
+- scrollUntilVisible:
+    element:
+      id: discovery-card-title
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- copyTextFrom:
+    id: discovery-card-title
+    index: 0
+- evalScript: ${output.homeTitle = maestro.copiedText}
+- tapOn:
+    id: discovery-card-title
+    index: 0
+
+# 5. Details shows the same item.
+- extendedWaitUntil:
+    visible:
+      id: discovery-details-title
+    timeout: 20000
+- copyTextFrom:
+    id: discovery-details-title
+- evalScript: ${output.title = maestro.copiedText}
+- assertTrue:
+    condition: ${output.title == output.homeTitle}
+    label: Details shows the article that was tapped on Home
+
+# 6. Favourite it. The heart is disabled until the user's favourites are loaded.
+- extendedWaitUntil:
+    visible:
+      id: discovery-details-favourite
+      enabled: true
+    timeout: 10000
+# Repeat runs: if this article is still saved from an earlier run, remove it first so the flow
+# always performs (and checks) the "add" action.
+- runFlow:
+    when:
+      visible:
+        id: discovery-details-favourite
+        text: "Remove .*"
+    commands:
+      - tapOn:
+          id: discovery-details-favourite
+      - extendedWaitUntil:
+          visible:
+            id: discovery-details-favourite
+            text: "Add .*"
+          timeout: 5000
+- assertVisible:
+    id: discovery-details-favourite
+    text: "Add .*" # accessibility label: Add "<title>" to favourites
+- tapOn:
+    id: discovery-details-favourite
+- extendedWaitUntil:
+    visible:
+      id: discovery-details-favourite
+      text: "Remove .*" # now saved: Remove "<title>" from favourites
+    timeout: 5000
+
+# 7. Favourites tab: the same article is listed first (newest saved first).
+- back
+- extendedWaitUntil:
+    visible:
+      id: tab-favourites
+    timeout: 10000
+- tapOn:
+    id: tab-favourites
+- extendedWaitUntil:
+    visible:
+      id: "favourites-list-card-.*-title"
+    timeout: 10000
+- copyTextFrom:
+    id: "favourites-list-card-.*-title"
+    index: 0
+- assertTrue:
+    condition: ${maestro.copiedText == output.title}
+    label: The newest favourite is the article favourited in Details
+- assertVisible:
+    id: "favourites-list-card-.*-favourite"
+    index: 0
+    text: "Remove .*" # its heart shows the saved state

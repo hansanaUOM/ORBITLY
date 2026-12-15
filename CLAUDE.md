@@ -627,7 +627,14 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - The outline of a `TextField` is the input's `.parent` host view.
 - Priority test targets: form validation, normalisers/type guards, favourites reducer, feed-cache "never overwrite on failure" logic, offline banner rendering.
 - Mock native modules (SecureStore, AsyncStorage, NetInfo) using their official jest mocks where provided.
-- Maestro E2E flows are optional (T38).
+- **Maestro E2E (T38, optional):** one flow, `.maestro/login-and-favourite.yaml`, run by the user on an Android emulator through **Expo Go** (`appId: host.exp.exponent`, opened with `openLink` `${EXPO_URL || "exp://127.0.0.1:8081"}`). The app has no Android package (D10), so don't switch to `launchApp`/`clearState`; `clearState` would wipe Expo Go itself. Claude can't run it (no emulator); never report it as passed without the user's result.
+  - **Selectors the flow depends on (don't rename or remove without updating the flow):**
+    - `login-username`, `login-password`, `login-submit`, `logout-button`;
+    - `tab-home`, `tab-favourites`, `tab-profile` (`tabBarButtonTestID`);
+    - `discovery-card-title` (Home news cards), `discovery-details-title`, `discovery-details-favourite`;
+    - `favourites-list-card-<id>-title` / `-favourite`;
+    - the favourite button's `Add "…" to favourites` / `Remove "…" from favourites` labels.
+  - **Never use live titles as `text:` selectors** (Maestro treats them as regex). Copy them with `copyTextFrom` and compare in `assertTrue`.
 
 ---
 

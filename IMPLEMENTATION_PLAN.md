@@ -2344,7 +2344,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
       - the unused `use-color-scheme` hooks.
 
 ## T38 — Maestro E2E flow (optional)
-- **Status:** NOT STARTED
+- **Status:** IMPLEMENTED — awaiting the user's Maestro run (2026-12-15)
 - **Objective:** One Maestro flow: login → Home → open details → favourite → Favourites tab.
 - **Prerequisites:** T37
 - **Scope:** `.maestro/login-and-favourite.yaml`; README instructions. Requires Maestro installed locally and an emulator — user runs it.
@@ -2352,6 +2352,37 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** Claude can't run Maestro without an emulator — state this explicitly.
 - **Manual verification:** `maestro test .maestro/login-and-favourite.yaml`.
 - **Expected outcome:** Optional E2E evidence.
+- **Outcome:**
+  - **Flow** (`.maestro/login-and-favourite.yaml`, 35 commands):
+    1. `stopApp`, then `openLink` into **Expo Go** (`appId: host.exp.exponent`). The URL is overridable with `-e EXPO_URL`.
+    2. If a restored session lands on Home, log out via Profile.
+    3. Sign in with the demo account (overridable with `-e USERNAME/PASSWORD`).
+    4. Wait for the tabs, then scroll to the first Home news card and copy its title.
+    5. Open the card and assert that Details shows the same title.
+    6. Favourite the item. If it was saved by an earlier run, unfavourite it first, so the add is always performed. The heart's label changes from `Add …` to `Remove …`.
+    7. Go back, open the Favourites tab, and assert that the newest favourite's title equals the opened one and that its heart shows the saved state.
+    - Titles are compared with `assertTrue` (JavaScript), never as regex `text:` selectors.
+    - The syntax was checked against the current docs.maestro.dev pages (`openLink` for Expo Go, `extendedWaitUntil`, `scrollUntilVisible`, `copyTextFrom`, `evalScript`, `assertTrue`, `runFlow when`, `stopApp`, `back`). The YAML parses (js-yaml: 2 documents, 35 commands).
+  - **Selectors added (test IDs only, no behaviour change):**
+    - `login-username` / `login-password` on the Login fields;
+    - `tabBarButtonTestID` `tab-home` / `tab-favourites` / `tab-profile`;
+    - `discovery-details-title`;
+    - `<card testID>-title` on `DiscoveryCard` titles (`discovery-card-title` on Home, `favourites-list-card-<id>-title` on Favourites).
+  - **Docs:**
+    - README: a new "End-to-end flow (Maestro, optional)" section (what it verifies, repeatability, prerequisites including the native Windows install and Java 17+, run commands and overrides, the success criteria, and environment failures).
+    - CLAUDE.md §3.11: the selectors the flow depends on, and the Expo Go approach.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → 72/72 suites, 1184/1184 tests.
+    - `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (to a scratch folder). `npx expo-doctor` → 20/20.
+  - **Maestro was NOT executed.** Neither Maestro nor `adb` or an emulator is available in Claude's environment.
+  - **Outstanding (user):**
+    - Run the flow and report the result. T38 is complete only after the user confirms a passing run.
+    - Points the docs don't state explicitly, to confirm on that first run:
+      - multi-key selectors (`id` + `text` / `enabled`) inside `runFlow when.visible`;
+      - `index` on `copyTextFrom`;
+      - `copyTextFrom` reading a card title nested in an `accessible` Pressable on Android;
+      - `exp://127.0.0.1:8081` reaching Metro via `adb reverse`.
+  - **No dependencies added.**
 
 ## T39 — Accessibility, touch-target and responsiveness audit
 - **Status:** NOT STARTED
