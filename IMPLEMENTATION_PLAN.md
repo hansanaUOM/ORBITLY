@@ -2444,7 +2444,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
   - **No dependencies added.**
 
 ## T40 — Full QA pass and bug fixing
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15) — automated QA done and all checks clean; the user's on-device checklist run (Expo Go, no emulator) is still REQUIRED
 - **Objective:** End-to-end check against the requirement checklist in `CLAUDE.md` §2; fix bugs.
 - **Prerequisites:** T37, T39
 - **Scope:** Standard checks, `npx expo-doctor`, `npx expo install --check`; walk the checklist; fix defects (split into follow-up tasks if large).
@@ -2452,6 +2452,65 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks, expo-doctor.
 - **Manual verification:** User runs through the full checklist on a device.
 - **Expected outcome:** Submission-ready app.
+- **Outcome:**
+  - **Requirement audit.** Every item of CLAUDE.md §2 was checked against the code, tests and docs (table in the T40 report).
+    - **Met:** all mandatory app requirements (auth, navigation, Home, Details, state, favourites, styling, quality, offline-first 1–9).
+    - **Not done yet, planned:** README screenshots (T43) and the demo video (T44).
+    - **Optional, not done:** the bonus (T42).
+    - **Needs a device:** on-device behaviour.
+    - **Verified:** the GitHub repo `hansanaUOM/ORBITLY` is public (GitHub API 200). `AI_USAGE.md` contains two real human corrections (T12, T14a).
+  - **Defects fixed:**
+    1. **The README was out of date and partly false.**
+       - The status line said "Early development … features have not been built yet".
+       - Features rows said "not yet used by a screen" or "no UI yet", or that loading/error states existed only on Home.
+       - Tech stack said "discovery endpoints planned". There was a duplicate "Planned" folder tree, and the current tree had no `features/offline/`.
+       - "Planned: name on Home (T25)" was still listed.
+       - It claimed RTK Query refetches on reconnect, which contradicts D13.
+       - The T39 text wrongly said the card's screen-reader label includes the summary.
+       - Root cause: earlier tasks updated their own sections but not the summary sections. All corrected.
+    2. **Jest oversubscription** (the intermittent worker-exit warning and cold-run timeouts).
+       - Diagnosis:
+         - the in-band run exits cleanly with no open handles;
+         - the JS heap is 120–300 MB per worker (median 207 MB);
+         - the default 11 workers on a 7.7 GB machine gave 61 s runs with a warning in 1 of 3 runs; 2 workers gave 0 of 3 and were no slower.
+       - Fix: `jest.maxWorkers: "50%"`.
+       - Validation:
+         - a cold `--coverage` run after `--clearCache` passed with 0 timeouts (T37 had 19);
+         - warm runs take 17–19 s with no warning;
+         - one warning remained on a cold run (teardown timing under load; no handles open).
+       - No timeouts were raised and nothing was suppressed.
+  - **Reviewed, no change:**
+    - The unused template packages `expo-device`, `expo-symbols`, `expo-glass-effect` and `@expo/ui` are kept, with evidence in CLAUDE.md §3.12:
+      - `expo-glass-effect` is an `expo-router` dependency;
+      - `@expo/ui` and `expo-symbols` are optional peers of `expo-router`;
+      - `expo-device` is unreferenced;
+      - none has a plugin;
+      - removing them gains nothing and churns the lockfile.
+    - Security sweeps found nothing:
+      - no `console` calls in app code;
+      - no `http://` URLs;
+      - only the storage wrappers import AsyncStorage or SecureStore;
+      - tokens appear only in the auth feature;
+      - no TODOs.
+  - **Docs:**
+    - README: the corrections above, a new "Manual QA checklist (physical phone)" section (20 checks plus offline sections A–E), Contents, and the Jest note.
+    - CLAUDE.md:
+      - §10 statuses: D2/D3/D4/D9 → Applied; D6 → Applied, with "explicit user approval not recorded";
+      - §3.12 dependency decision;
+      - §3.11 worker count.
+    - AI_USAGE.md: log entries for T37–T40.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → **73/73 suites, 1238/1238 tests** (16.6 s).
+    - `npm run lint` → exit 0, no problems. `npx tsc --noEmit` → exit 0.
+    - `npx expo export --platform android` → exit 0 (to a scratch folder). `npx expo-doctor` → 20/20.
+    - `npx expo install --check` → "Dependencies are up to date". `git diff --check` → clean.
+  - **Remaining:**
+    - The user's run of the README manual QA checklist on a phone (Expo Go).
+    - T38's Maestro flow is still unexecuted.
+    - Screenshots (T43), demo video (T44), optional bonus (T42).
+    - Follow-ups from T39: APOD alt text; a screen-reader alternative to pull-to-refresh; optional tablet grid.
+    - External services (DummyJSON, Spaceflight News, NASA) must be reachable for live data; DummyJSON registration is simulated by design (D5).
+  - **No dependencies added or removed.**
 
 ---
 
