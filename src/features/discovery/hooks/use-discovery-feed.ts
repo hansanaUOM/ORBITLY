@@ -5,6 +5,7 @@ import { DEFAULT_NEWS_LIMIT, useGetNewsArticlesQuery } from '@/features/discover
 import { useGetRecentApodQuery } from '@/features/discovery/api/apod-api';
 import type { DiscoveryItem } from '@/features/discovery/types';
 import type { FeedSource } from '@/features/offline/feed-cache';
+import { useIsOnline } from '@/features/offline/use-is-online';
 import {
   selectFeedCacheEntry,
   selectFeedCacheHydration,
@@ -50,6 +51,12 @@ export type DiscoveryFeedView = {
 };
 
 export type DiscoveryFeed = DiscoveryFeedView & {
+  /**
+   * The latest request (launch, Retry, pull-to-refresh or the T35 reconnection refresh) failed while
+   * cards are still shown (saved list, or live data RTK Query kept). Only while known to be online:
+   * offline, the banner already explains it. See `selectRefreshFailed`.
+   */
+  refreshFailed: boolean;
   /** Refetches this source's live list only (Retry / pull-to-refresh). */
   refetch: () => Promise<unknown>;
 };
@@ -91,6 +98,21 @@ export function selectDiscoveryFeed(
 }
 
 /**
+ * Whether a section should show its non-blocking "Couldn't update" notice (T36, pure). True only when
+ * all of these hold:
+ * - cards are shown (`items` non-empty): with nothing to show, the section's own error state applies;
+ * - the latest request for the source failed (`isError`; it is false while a request is pending, so
+ *   a Retry or refresh in progress hides the notice, and a later success clears it);
+ * - the device is known to be online (`true`). Offline (`false`) the offline banner already explains
+ *   why nothing updates, and while unknown (`null`, e.g. `false → null → true` while reconnecting)
+ *   an error from the offline period would be misleading.
+ * An empty live response is not a failure (the saved list is shown without this notice).
+ */
+export function selectRefreshFailed(view: DiscoveryFeedView, live: LiveFeedState, isOnline: boolean | null): boolean {
+  return view.items.length > 0 && live.isError && isOnline === true;
+}
+
+/**
  * One Home section's content (`news` or `apod`): its own live RTK Query list (the same request and
  * cache entry as before, so no extra network calls) combined with that source's saved list. The two
  * sources are independent: each section calls this with its own source, and `refetch` only
@@ -102,7 +124,9 @@ export function useDiscoveryFeed(source: FeedSource): DiscoveryFeed {
   const live = source === 'news' ? news : apod;
   const cache = useAppSelector((state) => selectFeedCacheEntry(state, source));
   const hydration = useAppSelector((state) => selectFeedCacheHydration(state, source));
+  const isOnline = useIsOnline();
 
-  const view = selectDiscoveryFeed({ data: live.data, isError: live.isError, error: live.error }, cache, hydration);
-  return { ...view, refetch: live.refetch };
+  const liveState: LiveFeedState = { data: live.data, isError: live.isError, error: live.error };
+  const view = selectDiscoveryFeed(liveState, cache, hydration);
+  return { ...view, refreshFailed: selectRefreshFailed(view, liveState, isOnline), refetch: live.refetch };
 }

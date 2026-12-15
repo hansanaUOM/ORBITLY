@@ -9,6 +9,7 @@ import { DiscoveryImage } from '@/features/discovery/components/discovery-image'
 import { useDiscoveryFeed } from '@/features/discovery/hooks/use-discovery-feed';
 import type { DiscoveryItem } from '@/features/discovery/types';
 import { LastUpdatedNotice } from '@/features/offline/components/last-updated-notice';
+import { RefreshFailedNotice } from '@/features/offline/components/refresh-failed-notice';
 import { useTheme } from '@/hooks/use-theme';
 import { toAppError } from '@/services/api/app-error';
 import { formatDate } from '@/utils/format-date';
@@ -41,7 +42,9 @@ export function getApodHighlightLabel(item: DiscoveryItem): string {
  * cards, so Home never blanks or blocks the news because of APOD (decision D6).
  *
  * Content comes from `useDiscoveryFeed('apod')` (T33): the newest live picture, otherwise the newest
- * saved one with a "Last updated" notice.
+ * saved one with a "Last updated" notice. T36: if the latest request failed while a picture is
+ * shown (online), a non-blocking "Couldn't update the picture of the day" notice with Retry appears
+ * above it; the compact error card is only for when there is no picture at all.
  */
 export function ApodHighlight({ onPressItem, testID = 'apod-highlight' }: ApodHighlightProps) {
   const feed = useDiscoveryFeed('apod');
@@ -87,6 +90,13 @@ export function ApodHighlight({ onPressItem, testID = 'apod-highlight' }: ApodHi
       <ThemedText type="heading" accessibilityRole="header">
         {SECTION_TITLE}
       </ThemedText>
+      {latest && feed.refreshFailed && (
+        <RefreshFailedNotice
+          subject="the picture of the day"
+          onRetry={() => void refetch()}
+          testID={`${testID}-refresh-failed`}
+        />
+      )}
       {latest && feed.origin === 'cache' && (
         <LastUpdatedNotice subject="picture" savedAt={feed.savedAt} testID={`${testID}-last-updated`} />
       )}

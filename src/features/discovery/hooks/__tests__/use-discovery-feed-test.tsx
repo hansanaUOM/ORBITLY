@@ -6,6 +6,7 @@ import { Provider } from 'react-redux';
 import { apodImageCurrent, newsArticlesPage } from '@/features/discovery/__fixtures__/api-responses';
 import {
   selectDiscoveryFeed,
+  selectRefreshFailed,
   useDiscoveryFeed,
   type LiveFeedState,
 } from '@/features/discovery/hooks/use-discovery-feed';
@@ -123,6 +124,33 @@ describe('selectDiscoveryFeed', () => {
         }
       }
     }
+  });
+});
+
+describe('selectRefreshFailed (T36)', () => {
+  const failed = (state: LiveFeedState, cache: FeedCacheEntry | null, isOnline: boolean | null) =>
+    selectRefreshFailed(selectDiscoveryFeed(state, cache, 'loaded'), state, isOnline);
+
+  it('is true when the latest request failed while the saved list is shown, online', () => {
+    expect(failed(live({ isError: true, error: ERROR }), CACHE, true)).toBe(true);
+  });
+
+  it('is true when a refresh failed while earlier live data is still shown, online', () => {
+    expect(failed(live({ data: NEWS, isError: true, error: ERROR }), CACHE, true)).toBe(true);
+    expect(failed(live({ data: NEWS, isError: true, error: ERROR }), null, true)).toBe(true);
+  });
+
+  it.each([false, null])('is false while connectivity is %p (offline: the banner explains it; unknown: not yet known)', (isOnline) => {
+    expect(failed(live({ isError: true, error: ERROR }), CACHE, isOnline)).toBe(false);
+  });
+
+  it.each([
+    ['nothing to show: the section shows its full error state instead', live({ isError: true, error: ERROR }), null],
+    ['a request in flight (isError false while pending)', live({ error: ERROR }), CACHE],
+    ['a successful refresh', live({ data: NEWS }), CACHE],
+    ['a valid empty response (not a failure)', live({ data: [] }), CACHE],
+  ])('is false for %s', (_label, state, cache) => {
+    expect(failed(state, cache, true)).toBe(false);
   });
 });
 

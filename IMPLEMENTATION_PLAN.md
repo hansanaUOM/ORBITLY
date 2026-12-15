@@ -2233,7 +2233,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
     - T36 (refresh-failure notice) not started.
 
 ## T36 — Offline failure handling and verification
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15) — automated checks pass; manual check on a device REQUIRED
 - **Objective:** Prove a failed refresh never destroys cached content or favourites; polish failure messaging.
 - **Prerequisites:** T34, T35
 - **Scope:** Non-blocking error notice when a refresh fails while cached data is displayed; integration-style test: cache present → refetch rejected → cache + favourites unchanged; manual offline test checklist added to README.
@@ -2241,6 +2241,52 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Follow README offline checklist (cold start offline, toggle while browsing, flaky network, restart).
 - **Expected outcome:** Offline requirement 9 met; Phase 5 complete.
+- **Outcome (T36):**
+  - **Before T36:**
+    - A failed request never touched the cache or favourites: T32 writes only on a valid, non-empty `matchFulfilled`, RTK keeps `data` through a failed refetch, and `feedCacheHydrated` and `feedCacheSaved` never clear anything.
+    - The UI showed nothing about the failure. With saved content, the section showed the saved list plus "Last updated" and stayed silent. With live content, a failed pull-to-refresh was also silent.
+    - Only "nothing to show" had an error state: news `ErrorState`, APOD compact error card. Empty responses fell back to the saved list.
+  - **Notice:**
+    - `selectRefreshFailed(view, live, isOnline)` (pure, in `use-discovery-feed.ts`) drives `useDiscoveryFeed().refreshFailed`. It needs cards shown, RTK's `isError` (false while pending), and `isOnline === true`.
+    - So it is not shown offline (the banner applies), while connectivity is unknown (e.g. `false → null → true`), during a refresh, after a valid empty response, or when there is nothing to show (the existing error states remain).
+    - It also covers a failed refresh of live content still on screen (e.g. pull-to-refresh). This is the same condition, not a new state.
+    - `RefreshFailedNotice` (new, `features/offline/components/`): "Couldn't update the news" / "Couldn't update the picture of the day" + "You're still viewing saved content.", a warning icon, one polite `alert` view, and a ghost Retry button (that source's `refetch` only). It never shows API error text.
+    - Placed in `NewsFeed`'s always-present header `View` and in `ApodHighlight` above the featured card. Each section reads its own source, so the two are independent.
+  - **Unchanged:** feed-cache persistence, hydration, T35 listener, favourites, Details resolver, endpoints, normalisers, `selectDiscoveryFeed`. No new listener, retry policy or connectivity subscription.
+  - **Tests (22 new; 1169 total, 72 suites):**
+    - `src/__tests__/offline-refresh-failure-flow-test.tsx` (12, integration on the real routes, app store, T27, T32 and T35 listeners and AsyncStorage's mock; only `fetch` stubbed per source). Setup: saved news and APOD lists, two saved favourites (one favourite-only), an offline session, then a reconnection:
+      - news 503 + APOD live:
+        - saved news, its label and only the news notice; no error or loading state, no raw error text;
+        - live APOD with no notice; one request per source;
+        - news storage and in-memory entry unchanged, APOD saved by T32;
+        - favourites equal, storage string equal, no favourites `setItem`;
+        - a saved card opens Details;
+      - after a failed refresh, the Favourites tab lists both and the favourite-only item opens with no request;
+      - APOD fails + news live (mirror);
+      - both 503: both notices, snapshot of storage, entries and favourites unchanged;
+      - invalid 200 bodies: same as failure, nothing overwritten;
+      - empty bodies: no notice, no empty state, nothing overwritten;
+      - Retry on the news notice: 1 news request, notice gone, new list saved, APOD notice and storage kept;
+      - pull-to-refresh success clears the notice;
+      - no notice offline or while unknown; no notice or loading state during a held refresh, then live data;
+      - nothing saved + news 503: full error state, no notice;
+      - live content + failed pull-to-refresh: cards kept, news notice only.
+    - `use-discovery-feed-test.tsx` (+8, `selectRefreshFailed` truth table). `refresh-failed-notice-test.tsx` (2: text, alert and live region, Retry with hint).
+    - **Mutation checks**, each caught:
+      - unknown treated as online (2 failures);
+      - no "cards shown" check (1 unit, then 1 integration after a Home-level test was added);
+      - no `isError` check (10).
+  - **README:**
+    - "Offline verification checklist" (A cold start, B Details and Favourites, C reconnection, D failed refresh, E restart).
+    - D explains that airplane mode can't produce the notice. It describes blocking one API host on the network (with the HTTP-cache and DNS caveats) or running the integration suite.
+    - Also: a features row, item 7 and the notice conditions in the Offline-first section, and the new suites in Testing.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → **1169/1169, 72 suites**, twice, with no failures and no console output in the new suite.
+    - `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (scratch folder). `npx expo-doctor` → 20/20.
+  - **No dependencies added.**
+  - **Limitations:**
+    - While NetInfo reports unknown (`null`), no notice is shown, even for a real failure; the cards stay and pull-to-refresh still works.
+    - A real failure can only be produced on a device by blocking an API host on the network. Android's HTTP cache (news 10 min, APOD 1 min) can answer instead within its lifetime.
 
 ---
 

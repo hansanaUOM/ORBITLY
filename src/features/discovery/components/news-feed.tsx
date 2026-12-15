@@ -7,6 +7,7 @@ import { DiscoveryCard } from '@/features/discovery/components/discovery-card';
 import { useDiscoveryFeed } from '@/features/discovery/hooks/use-discovery-feed';
 import type { DiscoveryItem } from '@/features/discovery/types';
 import { LastUpdatedNotice } from '@/features/offline/components/last-updated-notice';
+import { RefreshFailedNotice } from '@/features/offline/components/refresh-failed-notice';
 import { useTheme } from '@/hooks/use-theme';
 import { toAppError } from '@/services/api/app-error';
 
@@ -45,6 +46,9 @@ const Separator = () => <View style={styles.separator} />;
  * returned nothing. Loading/error/empty only appear when there are no cards to show at all.
  * - Cards (live or saved) or the empty state: pull-to-refresh, which refetches the news only. A
  *   refresh keeps the current cards visible; if it fails, the cards stay.
+ * - T36: when the latest request failed while cards are shown (and the device is online), a
+ *   non-blocking "Couldn't update the news" notice with Retry appears above the cards instead of
+ *   any error state; it goes away while a retry runs and after a success.
  */
 export function NewsFeed({ onPressItem, ListHeaderComponent, testID = 'news-feed' }: NewsFeedProps) {
   const theme = useTheme();
@@ -113,6 +117,14 @@ export function NewsFeed({ onPressItem, ListHeaderComponent, testID = 'news-feed
         // Always this one View, so the screen's header is never remounted when the notice toggles.
         <View>
           {ListHeaderComponent}
+          {feed.refreshFailed && (
+            <RefreshFailedNotice
+              subject="the news"
+              onRetry={() => void refetch()}
+              style={styles.notice}
+              testID={`${testID}-refresh-failed`}
+            />
+          )}
           {feed.origin === 'cache' && (
             <LastUpdatedNotice
               subject="news"
@@ -143,6 +155,9 @@ const styles = StyleSheet.create({
     height: Spacing.three,
   },
   lastUpdated: {
+    marginBottom: Spacing.three,
+  },
+  notice: {
     marginBottom: Spacing.three,
   },
 });

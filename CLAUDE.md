@@ -355,6 +355,19 @@ src/
     - Details queries are not refetched here. T34's resolver un-skips its own query when `isOnline` becomes `true`.
   - **Don't add `setupListeners`/`refetchOnReconnect` or another NetInfo subscription**: they would refresh the same queries a second time.
   - **Tests:** any test that dispatches `connectivityChanged(false)` then `true` on a signed-in store also triggers these two list requests. Assert them explicitly, as in `use-discovery-item-offline-test.tsx`, rather than expecting no other requests. Router tests must reset `connectivityChanged(null)` in `afterEach`.
+- **Refresh failure (T36):** a failed refresh never changes the cache or favourites, because T32 writes only on a valid success. The UI reports it without blocking anything.
+  - `useDiscoveryFeed` returns `refreshFailed`, computed by the pure `selectRefreshFailed(view, live, isOnline)`. It is true only when all three hold:
+    - cards are shown;
+    - RTK's `isError` is set. `isError` is false while a request is pending, so a Retry or refresh in progress hides the notice and a success clears it;
+    - `isOnline === true`. Offline, the banner explains it; while unknown (`null`), a stale error from the offline period would mislead.
+  - A valid empty response is not a failure.
+  - **UI:** `RefreshFailedNotice` (`features/offline/components/refresh-failed-notice.tsx`):
+    - title "Couldn't update <subject>" plus the fixed `REFRESH_FAILED_MESSAGE`, a `warning` `alert-circle`, one polite `alert` view, and a ghost **Retry** button that refetches that source only;
+    - never shows API error text;
+    - placed in `NewsFeed`'s always-present header `View` (`news-feed-refresh-failed`) and above the featured picture in `ApodHighlight` (`apod-highlight-refresh-failed`);
+    - the sections' full error states remain for "nothing to show".
+  - **Don't** show the notice from `isError` alone, and don't add another retry or polling mechanism.
+  - **Integration test:** `src/__tests__/offline-refresh-failure-flow-test.tsx`, a pattern for asserting storage and favourites byte for byte with `snapshot()`. The manual checklist is in README "Offline verification checklist".
 - Images: rely on `expo-image` disk caching (`cachePolicy="disk"` or the default) for previously viewed images; images never seen online can't be shown offline (show fallback).
 
 ### 3.10 Expo rules (from AGENTS.md)
@@ -602,7 +615,7 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - `LoadingState({ message? })`
   - `ErrorState({ message, onRetry, title?, retryLabel? })`
   - `EmptyState({ icon, title, message?, action?: { label, onPress } })`
-  - Show `ErrorState` only when there is no data at all (no live data and no cache). When cached data is displayed, use a non-blocking notice instead (T36).
+  - Show `ErrorState` only when there is no data at all (no live data and no cache). When cards are displayed and a refresh failed, use `RefreshFailedNotice` instead (T36, driven by `useDiscoveryFeed().refreshFailed`).
 - **Testing pattern:**
   - Query by role/label (`getByRole('button', { name })`, `getByLabelText`).
   - `SafeAreaView` renders in Jest without a mock. Its `edges` prop appears in object form (`{ top: 'additive', … }`).
