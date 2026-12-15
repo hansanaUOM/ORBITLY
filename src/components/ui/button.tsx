@@ -82,9 +82,8 @@ export function Button({
         style,
       ]}>
       {/* The label stays in the layout while loading so the button keeps its width. */}
-      <Text style={[styles.label, { color: contentColor }, loading && styles.hidden]} numberOfLines={1}>
-        {label}
-      </Text>
+      {/* Wraps instead of truncating, so long labels stay readable at large system font sizes. */}
+      <Text style={[styles.label, { color: contentColor }, loading && styles.hidden]}>{label}</Text>
       {loading && (
         <View style={styles.spinner}>
           <ActivityIndicator color={contentColor} testID={testID ? `${testID}-spinner` : undefined} />

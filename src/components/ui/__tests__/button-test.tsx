@@ -90,4 +90,14 @@ describe('Button', () => {
     });
     expect(screen.getByText('Ghost')).toHaveStyle({ color: palette.primary });
   });
+
+  it('lets a long label wrap instead of cutting it off (large system font sizes, narrow phones)', async () => {
+    const label = 'Explore discoveries from across the solar system';
+    await render(<Button label={label} onPress={jest.fn()} />);
+
+    const text = screen.getByText(label);
+    expect(text).not.toHaveProp('numberOfLines');
+    expect(text).not.toHaveProp('ellipsizeMode');
+    expect(screen.getByRole('button', { name: label })).toBeOnTheScreen();
+  });
 });

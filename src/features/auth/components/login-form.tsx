@@ -92,6 +92,7 @@ export function LoginForm({ initialUsername = '' }: LoginFormProps) {
 
       <TextField
         label="Username"
+        testID="login-username"
         value={username}
         onChangeText={onChangeUsername}
         error={fieldErrors.username}
@@ -104,6 +105,7 @@ export function LoginForm({ initialUsername = '' }: LoginFormProps) {
       />
       <TextField
         label="Password"
+        testID="login-password"
         value={password}
         onChangeText={onChangePassword}
         error={fieldErrors.password}

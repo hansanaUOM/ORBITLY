@@ -420,7 +420,16 @@ src/
   - `renderHook` tests that subscribe to RTK queries: unmount the hooks **before** `resetApiState()` in `afterEach`. Otherwise RNTL's own cleanup unmounts afterwards and RTK's unused-data removal timer outlives the file ("torn down" / "failed to exit gracefully"). See `renderFeed` in `use-discovery-feed-test.tsx`.
   - The mock reports a stored `''` as missing (a device returns `''`), so stub `getItem` directly for that case.
   - Every real store loads AsyncStorage through the favourites listener, so don't remove this setup.
-  - **Cold transform cache:** after a dependency change, the first full run can time out (15 s) in a few heavy suites while Jest transforms them. Re-run before investigating; warm runs must pass.
+  - **Cold transform cache:** after a dependency change, the first full run can time out (15 s) in a few heavy suites while Jest transforms them. Re-run before investigating; warm runs must pass. The same happens on the first `--coverage` run and after any change to the `jest` config in `package.json` (both invalidate the cache; seen in T37).
+  - **Worker count (T40): `jest.maxWorkers: "50%"`.**
+    - **Evidence:** the in-band run exits cleanly (no open handles). The JS heap is 120–300 MB per worker. Jest's default (CPUs − 1 = 11 on the 12-CPU / 7.7 GB dev PC) oversubscribed memory: runs took about 61 s and sometimes printed "A worker process has failed to exit gracefully".
+    - **Result with 50%:** warm runs take 17–19 s with no warning, and a cold `--coverage` run after `--clearCache` had 0 timeouts (19 in T37).
+    - The warning can still appear on a cold run. It is teardown timing under load, not a leak.
+    - Don't raise `testTimeout` or add `--forceExit` to hide it.
+- **Coverage (T37):** `npm test -- --coverage`. `collectCoverageFrom` in `package.json` covers all of `src/` except `__tests__/`, `__fixtures__/`, `src/test-utils/` and `.d.ts`, so files no test imports show as 0%. `/coverage` is gitignored. There is deliberately **no threshold**: add tests for behaviours, not lines.
+  - **README "Testing" lists every suite, grouped by area.** A task that adds a test file adds it there.
+  - **Platform-specific behaviour:** jest-expo runs as iOS. To test the Android branch, use `const p = jest.replaceProperty(Platform, 'OS', 'android')` and `p.restore()` in `finally` (example: `offline-banner-test.tsx`).
+  - **`AccessibilityInfo` is already mocked (T39).** React Native's Jest setup makes its methods `jest.fn()`s, and `jest.spyOn` returns that same mock, still holding calls from earlier tests in the file. Call `spy.mockClear()` right after `spyOn` (see `text-field-test.tsx`).
 - **SecureStore in tests:** use the shared `src/test-utils/secure-store-mock.ts` with `jest.mock('expo-secure-store', () => jest.requireActual<typeof import('@/test-utils/secure-store-mock')>('@/test-utils/secure-store-mock').createSecureStoreMock())` and `resetSecureStoreMock` in `beforeEach`. Any test that exercises login needs it.
 - **No Node built-ins in tests:** `fs`, `path` and friends fail typecheck (`types: ["jest"]`, no `@types/node`). Do static source checks as verification commands, not tests.
 - **Test files must be inside a `__tests__/` folder,** where Jest treats **every** `.ts(x)`/`.js` file as a test suite. A `*-test.tsx` elsewhere is silently ignored (found in T09). A non-test helper inside `__tests__/` fails with "must contain at least one test" (found in T20; the earlier note that only `*-test` files are collected was wrong).
@@ -441,7 +450,12 @@ src/
   - Expo Go shows the app icon instead of the configured splash, so check the splash's appearance in a dev or release build.
 - **Brand background colour:** `#0B0D17` (deep space) is `Colors.dark.background` and is also hard-coded in `app.json` (splash + Android adaptive icon). If the token changes, update `app.json` too.
 - **Root layout (T04):** the navigation `ThemeProvider` uses `DarkTheme` overridden with palette tokens, and `<StatusBar style="light" />` is rendered. `src/hooks/use-color-scheme(.ts|.web.ts)` are currently unused (kept for the T42 bonus toggle).
-- **Unused dependencies:** these template dependencies are installed but not imported by app code: `expo-device`, `expo-symbols`, `expo-glass-effect`, `@expo/ui`. They were kept on purpose (no removals without a reason); review them in T40.
+- **Unused dependencies:** these template dependencies are installed but not imported by app code: `expo-device`, `expo-symbols`, `expo-glass-effect`, `@expo/ui`. Reviewed in T40 and **kept**:
+  - `expo-glass-effect` is a regular dependency of `expo-router`, so it is installed anyway.
+  - `@expo/ui` and `expo-symbols` are optional peer dependencies of `expo-router` (its native tabs and toolbars, which Orbitly doesn't use).
+  - `expo-device` is unreferenced.
+  - None has a config plugin; Expo Go ships them anyway; `expo-doctor` and `expo install --check` are clean.
+  - Removing them would gain nothing functional and would churn the lockfile before submission. Revisit only if a development build's size matters.
 - Remaining template assets: `icon.png`, `splash-icon.png`, `favicon.png`, `android-icon-*`, `assets/expo.icon/` (iOS icon). They still show Expo branding until T41 replaces them.
 
 ### 3.15 Redux store (T08) — `src/store/`, `src/services/api/base-api.ts`
@@ -539,13 +553,14 @@ src/
 - **`Spacing`** (`half 2, one 4, two 8, three 16, four 24, five 32, six 64`), **`Radius`** (`sm 8` badges/chips, `md 12` buttons, inputs and cards, `lg 20` large cards/sheets, `full 9999` pills & circles, e.g. IconButton), **`Opacity`** (`pressed 0.85`, `disabled 0.4`), **`BorderWidth`** (`default 1`, `focused 2`), **`Typography`** (`display, title, heading, body, caption, label`; spread into styles), **`TouchTarget = 48`**, **`MaxContentWidth = 800`**, **`Fonts`** (system families).
 - **`ThemedText`:** props `type: TypographyVariant` (default `body`) and `themeColor: ThemeColor` (default `text`).
 - **`ThemedView`:** prop `type: 'background' | 'surface' | 'surfaceElevated' | 'overlay'` (default `background`).
-- **Adding a colour:** add it to **both** palettes with a contrast check (≥ 4.5:1 for text, ≥ 3:1 for large text/UI boundaries). The `Palette` type enforces key parity at compile time.
+- **Adding a colour:** add it to **both** palettes with a contrast check (≥ 4.5:1 for text, ≥ 3:1 for large text/UI boundaries). The `Palette` type enforces key parity at compile time. `src/constants/__tests__/theme-contrast-test.ts` (T39) checks every text colour on every surface (≥ 4.5:1) in both palettes, so a failing colour change is caught there.
 
 ### 3.14 Shared UI components (T06–T07) — `src/components/ui/`
 Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loading/error UI in screens.
 - **`Button`**
   - `{ label, onPress, variant?: 'primary'|'secondary'|'ghost', disabled?, loading?, accessibilityHint?, style?, testID? }`
   - `loading` shows a spinner (`${testID}-spinner`) and blocks presses; use it while a request is pending.
+  - The label wraps and is **never truncated** (T39: no `numberOfLines`), so it stays readable at large system font sizes on narrow phones.
   - `style` is for layout only.
 - **`IconButton`**
   - `{ icon: IconName, accessibilityLabel (required), onPress, color?: ThemeColor, size?, disabled?, selected?, accessibilityHint?, style?, testID? }`
@@ -554,7 +569,7 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
 - **`TextField`**
   - `{ label, error?, secure?, containerStyle?, ...TextInputProps }`
   - Controlled via `value`/`onChangeText`, or uncontrolled via `defaultValue`.
-  - `error` gives a red outline and error text, which is read by screen readers via `accessibilityHint`.
+  - `error` gives a red outline and error text, which is read by screen readers via `accessibilityHint`. A new error is also announced: on Android through the error text's polite live region, on iOS (T39) with `announceForAccessibilityWithOptions('<label>: <error>', { queue: true })`, once per new message. Don't add a second announcement for field errors in forms.
   - `secure` gives a password field with a "Show/Hide {label}" toggle.
   - Pass `autoComplete`, `textContentType`, `keyboardType` and `autoCapitalize` through for auth forms.
 - **Accessibility pattern:**
@@ -624,7 +639,14 @@ Use these instead of raw `Pressable`/`TextInput`/`SafeAreaView` or ad-hoc loadin
   - The outline of a `TextField` is the input's `.parent` host view.
 - Priority test targets: form validation, normalisers/type guards, favourites reducer, feed-cache "never overwrite on failure" logic, offline banner rendering.
 - Mock native modules (SecureStore, AsyncStorage, NetInfo) using their official jest mocks where provided.
-- Maestro E2E flows are optional (T38).
+- **Maestro E2E (T38, optional):** one flow, `.maestro/login-and-favourite.yaml`, run by the user on an Android emulator through **Expo Go** (`appId: host.exp.exponent`, opened with `openLink` `${EXPO_URL || "exp://127.0.0.1:8081"}`). The app has no Android package (D10), so don't switch to `launchApp`/`clearState`; `clearState` would wipe Expo Go itself. Claude can't run it (no emulator); never report it as passed without the user's result.
+  - **Selectors the flow depends on (don't rename or remove without updating the flow):**
+    - `login-username`, `login-password`, `login-submit`, `logout-button`;
+    - `tab-home`, `tab-favourites`, `tab-profile` (`tabBarButtonTestID`);
+    - `discovery-card-title` (Home news cards), `discovery-details-title`, `discovery-details-favourite`;
+    - `favourites-list-card-<id>-title` / `-favourite`;
+    - the favourite button's `Add "…" to favourites` / `Remove "…" from favourites` labels.
+  - **Never use live titles as `text:` selectors** (Maestro treats them as regex). Copy them with `copyTextFrom` and compare in `assertTrue`.
 
 ---
 
@@ -697,14 +719,14 @@ Never claim something works unless it was verified. Clearly separate checks Clau
 | ID | Decision | Status |
 |---|---|---|
 | D1 | Keep **Expo Router** (already installed) instead of adding React Navigation directly; auth via `Stack.Protected`. | Applied (T09) |
-| D2 | **RTK Query** for all remote data; plain slices for session, favourites, connectivity, feed cache. | Proposed |
-| D3 | Custom feed-cache persistence (AsyncStorage, write-on-success only) instead of `redux-persist`, so a failed request can never overwrite the cache. | Proposed |
-| D4 | Tokens + minimal profile in `expo-secure-store`; favourites and feed cache in AsyncStorage. | Proposed |
+| D2 | **RTK Query** for all remote data; plain slices for session, favourites, connectivity, feed cache. | Applied (T08, T21–T22, T27, T30, T32) |
+| D3 | Custom feed-cache persistence (AsyncStorage, write-on-success only) instead of `redux-persist`, so a failed request can never overwrite the cache. | Applied (T32) |
+| D4 | Tokens + minimal profile in `expo-secure-store`; favourites and feed cache in AsyncStorage. | Applied (T11, T27, T32) |
 | D5 | Registration: call `POST /users/add` (simulated), then return to Login (`router.dismissTo`) with **only** `{ notice: 'registered', username }` as params, the username pre-filled and an informational (non-error) notice that DummyJSON does not persist accounts (verified: new users cannot log in). Demo credentials shown on Login. No automatic sign-in, no session, no stored credentials. | **Approved** by the user; implemented in T14 |
-| D6 | Home is built on **Spaceflight News** (reliable, verified); NASA APOD is a separate "Astronomy Picture" section with its own loading/error/cached state, because APOD returned 503 on 2026-12-13. | Proposed — **needs user approval** |
+| D6 | Home is built on **Spaceflight News** (reliable, verified); NASA APOD is a separate "Astronomy Picture" section with its own loading/error/cached state, because APOD returned 503 on 2026-12-13. | Applied (T24–T25; APOD moved to the APOD Basic API in T22, D12). Explicit user approval was not recorded |
 | D7 | JS `Tabs` (expo-router) replace template `NativeTabs` to render Feather icons. | Applied (T09) |
 | D8 | Dark, space-themed palette is the default (`#0B0D17` background); light palette with identical keys kept for a possible dark-mode-toggle bonus. `userInterfaceStyle: "dark"`; `useTheme()` always returns the dark palette. | **Approved** (applied in T04) |
-| D9 | Favourites stored per user ID and kept on logout (only the session is cleared). | Proposed |
+| D9 | Favourites stored per user ID and kept on logout (only the session is cleared). | Applied (T27) |
 | D12 | NASA APOD uses the **APOD Basic API** (`science.nasa.gov/wp-json/wp/v2/apod-basic`, no key) because `api.nasa.gov/planetary/apod` was retired on 2026-12-01. All NASA key configuration (`EXPO_PUBLIC_NASA_API_KEY`, `DEMO_KEY` fallback, `.env.example`) was removed. | **Approved** by the user (T22 prompt); applied in T22 |
 | D11 | One RTK Query `baseApi` (`reducerPath: 'api'`) whose `fetchBaseQuery()` has **no `baseUrl`**; every injected endpoint uses an **absolute https URL** from the central config (T18). RTK Query keeps absolute URLs unchanged (verified in `joinUrls`). | Applied (T08) |
 | D13 | **Reconnection refresh = a dedicated listener on `connectivityChanged`** (explicit `initiate` with `forceRefetch` for Home's news and APOD lists on a real `false → true` transition, signed in only), **not** RTK Query `setupListeners` + `refetchOnReconnect`. RTK refetches on every `onOnline` and only subscribed queries; this reuses T30's single NetInfo subscription and refreshes each source exactly once whatever screen is shown. | Applied (T35) |

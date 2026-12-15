@@ -268,4 +268,35 @@ describe('favourites storage format', () => {
   it('rebuilds items from known fields only (unknown stored fields are dropped)', () => {
     expect(parseStoredDiscoveryItem({ ...NEWS, injected: '<script>', accessToken: 'x' })).toEqual(NEWS);
   });
+
+  // Shared by favourites and the feed cache (T32), so a wrongly typed field must never reach a screen.
+  it.each([
+    ['a list instead of an object', [NEWS]],
+    ['a string', 'news-1'],
+    ['a non-string summary', { ...NEWS, summary: null }],
+    ['a non-string publisher', { ...NEWS, sourceName: 42 }],
+    ['a non-string credit', { ...APOD, credit: { name: 'NASA' } }],
+    ['a non-string publish date', { ...NEWS, publishedAt: 1765699200000 }],
+    ['a non-string external link', { ...NEWS, externalUrl: { href: 'https://example.com' } }],
+    ['a missing ID', { ...NEWS, id: undefined }],
+  ])('rejects a stored item with %s', (_case, value) => {
+    expect(parseStoredDiscoveryItem(value)).toBeNull();
+    expect(parseStoredFavourites([{ item: value, savedAt: T1 }])).toEqual([]);
+  });
+
+  it('keeps a stored credit, and drops an empty one instead of showing a blank attribution', () => {
+    expect(parseStoredDiscoveryItem({ ...APOD, credit: 'NASA, ESA' })).toEqual({ ...APOD, credit: 'NASA, ESA' });
+    expect(parseStoredDiscoveryItem({ ...APOD, credit: '' })).not.toHaveProperty('credit');
+  });
+});
+
+describe('favourites ordering', () => {
+  it('orders items saved at the same instant by ID, so the list never reshuffles between renders or launches', () => {
+    const saveInOrder = (items: DiscoveryItem[]) =>
+      selectFavourites(rootState(items.reduce((s, item) => favouritesReducer(s, toggleFavourite(item, T1)), hydratedFor(1))));
+
+    const expected = [APOD.id, NEWS.id, NEWS_2.id].sort();
+    expect(saveInOrder([NEWS, APOD, NEWS_2]).map((item) => item.id)).toEqual(expected);
+    expect(saveInOrder([NEWS_2, NEWS, APOD]).map((item) => item.id)).toEqual(expected);
+  });
 });

@@ -2293,7 +2293,7 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 # Phase 6 — Testing & quality
 
 ## T37 — Test suite review and gap filling
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15)
 - **Objective:** Ensure ≥3 meaningful tests (expected: validation, normalisers, favourites, feed cache, offline banner, components) and fill gaps.
 - **Prerequisites:** T36
 - **Scope:** Review coverage of critical logic; add missing tests; `npm test -- --coverage` summary in report.
@@ -2301,9 +2301,50 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks + coverage.
 - **Manual verification:** Run `npm test`.
 - **Expected outcome:** Testing requirement clearly satisfied.
+- **Outcome:**
+  - **Audit.** All six areas were reviewed against the production code and coverage, which was also measured over every `src/` file, including files no test imports.
+    - Validation, normalisers, favourites, feed cache, the offline banner and the shared components were already covered by meaningful behaviour tests: boundaries, malformed input, races, per-source independence and accessibility.
+    - Genuine gaps were found in four places (below).
+    - Validation and normalisers needed no new tests: `validation.ts` and `normalizers.ts` are already at 100% branches, with boundary and junk-input tests.
+  - **Tests added (15 new test cases, 1169 → 1184, in 4 files):**
+    - `offline-banner-test.tsx`:
+      - on Android, the banner relies on its live region and makes no imperative announcement (this guards against double speech);
+      - on iOS, it announces again when it reappears after a reconnection.
+      - The `Platform.OS === 'ios'` else-branch was previously never run.
+    - `refresh-failed-notice-test.tsx`:
+      - Retry stays outside the `accessible` alert group (nested, it would be unreachable by screen readers);
+      - the icon is the `warning`-coloured `alert-circle`, and decorative.
+    - `favourites-slice-test.ts`:
+      - `parseStoredDiscoveryItem` (shared by favourites **and** the feed cache) rejects a non-object item and wrongly typed `summary`, `sourceName`, `credit`, `publishedAt`, `externalUrl` or a missing `id`;
+      - an empty stored credit is dropped;
+      - items saved at the same instant have a stable ID order (the selector's tie-break was untested).
+    - `feed-cache-persistence-test.ts`: lists that arrive while a write hangs collapse. Exactly two writes happen (the hung one, then the newest), the middle list is skipped, and storage and Redux end with the newest. The superseded-write branch was previously never run.
+  - **Config:**
+    - `package.json` → `jest.collectCoverageFrom` (all of `src/` minus tests, fixtures, `test-utils`, `.d.ts`), so coverage reports production code only and shows unimported files. No threshold.
+    - `.gitignore` → `/coverage` (it appeared as untracked after the first coverage run).
+  - **Docs:**
+    - README "Testing" was rewritten: tools, commands (all, coverage, one file, a folder, by name, watch), the cold-cache note, T37 results, and **all 72 suites grouped by area** (verified by script against the file list). The "What still needs a device" note covers what Jest can't reproduce, and states that no Maestro tests exist yet.
+    - The obsolete "Planned suites" list was removed, along with the incorrect claim that only `*-test` files are collected.
+    - CLAUDE.md §3.11: coverage conventions, the README suite list, the `jest.replaceProperty(Platform, 'OS', …)` pattern, and the cold-cache note extended to coverage and Jest-config changes.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → **72/72 suites, 1184/1184 tests**.
+    - `npm test -- --coverage` (warm) → 72/72, 1184/1184. Coverage: **98.52% statements, 97.02% branches, 97.83% functions, 98.70% lines**.
+    - `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (to a scratch folder). `npx expo-doctor` → 20/20.
+  - **No production code changed. No dependencies added.**
+  - **Remaining issues:**
+    - **Cold runs time out.** The first `--coverage` run, and the first run after editing the Jest config, timed out in heavy router suites while Jest re-transformed the files: 19 and 1 failures, all 15 s timeouts or follow-on failures. Warm re-runs passed. This is the known cold-cache behaviour, not a test defect.
+    - **Intermittent worker-exit warning.** "A worker process has failed to exit gracefully" was printed after some parallel runs (all tests passing), including before any T37 test change.
+      - `npx jest --detectOpenHandles` (in-band) reports no open handles, so the leaking suite wasn't identified.
+      - Recommended follow-up (T40): bisect with `--runInBand` per folder or `--logHeapUsage`.
+    - **Uncovered lines are defensive or unreachable:**
+      - the `never` fallback in `app-error.ts`;
+      - the loading guard in `register-form.tsx` behind a disabled button;
+      - Details' `router.replace('/')` (the stack anchor makes `canGoBack()` true);
+      - the owner-mismatch guard in `favourites-persistence.ts`;
+      - the unused `use-color-scheme` hooks.
 
 ## T38 — Maestro E2E flow (optional)
-- **Status:** NOT STARTED
+- **Status:** IMPLEMENTED — awaiting the user's Maestro run (2026-12-15)
 - **Objective:** One Maestro flow: login → Home → open details → favourite → Favourites tab.
 - **Prerequisites:** T37
 - **Scope:** `.maestro/login-and-favourite.yaml`; README instructions. Requires Maestro installed locally and an emulator — user runs it.
@@ -2311,9 +2352,40 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** Claude can't run Maestro without an emulator — state this explicitly.
 - **Manual verification:** `maestro test .maestro/login-and-favourite.yaml`.
 - **Expected outcome:** Optional E2E evidence.
+- **Outcome:**
+  - **Flow** (`.maestro/login-and-favourite.yaml`, 35 commands):
+    1. `stopApp`, then `openLink` into **Expo Go** (`appId: host.exp.exponent`). The URL is overridable with `-e EXPO_URL`.
+    2. If a restored session lands on Home, log out via Profile.
+    3. Sign in with the demo account (overridable with `-e USERNAME/PASSWORD`).
+    4. Wait for the tabs, then scroll to the first Home news card and copy its title.
+    5. Open the card and assert that Details shows the same title.
+    6. Favourite the item. If it was saved by an earlier run, unfavourite it first, so the add is always performed. The heart's label changes from `Add …` to `Remove …`.
+    7. Go back, open the Favourites tab, and assert that the newest favourite's title equals the opened one and that its heart shows the saved state.
+    - Titles are compared with `assertTrue` (JavaScript), never as regex `text:` selectors.
+    - The syntax was checked against the current docs.maestro.dev pages (`openLink` for Expo Go, `extendedWaitUntil`, `scrollUntilVisible`, `copyTextFrom`, `evalScript`, `assertTrue`, `runFlow when`, `stopApp`, `back`). The YAML parses (js-yaml: 2 documents, 35 commands).
+  - **Selectors added (test IDs only, no behaviour change):**
+    - `login-username` / `login-password` on the Login fields;
+    - `tabBarButtonTestID` `tab-home` / `tab-favourites` / `tab-profile`;
+    - `discovery-details-title`;
+    - `<card testID>-title` on `DiscoveryCard` titles (`discovery-card-title` on Home, `favourites-list-card-<id>-title` on Favourites).
+  - **Docs:**
+    - README: a new "End-to-end flow (Maestro, optional)" section (what it verifies, repeatability, prerequisites including the native Windows install and Java 17+, run commands and overrides, the success criteria, and environment failures).
+    - CLAUDE.md §3.11: the selectors the flow depends on, and the Expo Go approach.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → 72/72 suites, 1184/1184 tests.
+    - `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (to a scratch folder). `npx expo-doctor` → 20/20.
+  - **Maestro was NOT executed.** Neither Maestro nor `adb` or an emulator is available in Claude's environment.
+  - **Outstanding (user):**
+    - Run the flow and report the result. T38 is complete only after the user confirms a passing run.
+    - Points the docs don't state explicitly, to confirm on that first run:
+      - multi-key selectors (`id` + `text` / `enabled`) inside `runFlow when.visible`;
+      - `index` on `copyTextFrom`;
+      - `copyTextFrom` reading a card title nested in an `accessible` Pressable on Android;
+      - `exp://127.0.0.1:8081` reaching Metro via `adb reverse`.
+  - **No dependencies added.**
 
 ## T39 — Accessibility, touch-target and responsiveness audit
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15) — audited by source inspection and automated tests; no emulator or device (the user can't run emulators), see "Not verified on a device"
 - **Objective:** Verify ≥44pt/48dp targets, labels, contrast, small phones and tablets.
 - **Prerequisites:** T36
 - **Scope:** Audit all pressables; fix issues; check layouts at small width and tablet width (`MaxContentWidth`, grid columns on wide screens if cheap).
@@ -2321,9 +2393,58 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks.
 - **Manual verification:** Try a small emulator and a tablet emulator; enable TalkBack/VoiceOver briefly on Login and Home.
 - **Expected outcome:** Styling requirements satisfied.
+- **Outcome:**
+  - **Audit scope.**
+    - Screens: Login, Register, Home (greeting, APOD, news cards), Details, Favourites, Profile, the session-restore error, the offline banner, and the refresh-failed / last-updated notices.
+    - Components: `Button`, `IconButton`, `TextField`, `Card`, state views, `DiscoveryCard`, `FavouriteButton`, `DiscoveryImage`, form banners, the tab bar and the Details header.
+    - Method: every `Pressable`/`onPress`, every fixed size, `numberOfLines` and `hitSlop`, every horizontal row, and the palette contrast were checked in the source.
+  - **Touch targets: no defects.**
+    - `Button`, `IconButton` (favourite heart, password toggle) and `TextField` enforce `minHeight`/`minWidth` = `TouchTarget` (48), covered by existing tests.
+    - Cards, the APOD card and the compact notices have `minHeight` 48. Tab items have `minHeight` 48 (about ⅓ of the screen width).
+    - The card heart is a sibling of the card button (no nested or overlapping pressables). No `hitSlop` is needed anywhere.
+  - **Accessibility: one defect fixed.**
+    - **Fixed:** form field errors weren't announced on iOS. `TextField` only had `accessibilityLiveRegion`, which is Android-only, so a VoiceOver user who submitted an invalid form heard nothing. It now calls `announceForAccessibilityWithOptions('<label>: <error>', { queue: true })` on iOS, once per new message; queued, so several errors are all read. Android is unchanged (no double speech).
+    - **No change needed:**
+      - roles, names and states: cards (label with source, title and "In favourites"), toggles (`selected`), disabled/busy;
+      - decorative icons and pictures hidden; headers on section titles and the Details title;
+      - loading as a busy `progressbar`; errors, the offline banner and refresh failures as polite alerts;
+      - the iOS banner announcement (T37 tests); the profile avatar as a labelled image;
+      - the tab bar (expo-router tabs provide the `tab` role and selected state); the Details back button (platform label).
+    - **Contrast:** verified by computation. Every text colour on every surface is ≥ 4.5:1 in both palettes; the lowest is 4.57 in dark. It is now guarded by a test.
+  - **Responsiveness: one defect fixed.**
+    - **Fixed:** `Button` labels were limited to one line, so at large system font sizes on narrow phones longer labels (e.g. "Explore discoveries" inside the empty state's padding, about 240 dp of width at 320 dp) would be truncated. Labels now wrap. The button grows taller, and the loading spinner still overlays the label.
+    - **No change needed:**
+      - no fixed widths: images use `width: '100%'` plus `aspectRatio`, and the avatar is 96 dp;
+      - every text-bearing row lets the text shrink (`flex: 1` / `flexShrink: 1`);
+      - long titles wrap on Details (no limit), and cards cap them at 3 lines with the full text in their accessibility label;
+      - `Screen` caps content at `MaxContentWidth` (800) and centres it, which also applies to the `FlatList` screens.
+    - Grid columns on tablets were not added. A single column of cards at most 800 dp wide is readable, and a grid would change Home's single-`FlatList` structure (T25). It is optional per the plan.
+  - **Tests (+54; 73 suites, 1238 tests):**
+    - `text-field-test.tsx`:
+      - on iOS, a new error is announced once with the field name and queued, not re-announced while unchanged, and announced again when it changes;
+      - on Android, only the live region is used.
+    - `button-test.tsx`: a long label has no `numberOfLines` or `ellipsizeMode`.
+    - `src/constants/__tests__/theme-contrast-test.ts` (new): a reference check of the WCAG formula, plus every text colour × surface × palette and `onPrimary` on `primary`.
+  - **Test gotcha found:** `jest.spyOn(AccessibilityInfo, …)` returns React Native's existing Jest mock, with calls left over from earlier tests, so the spy needs `mockClear()` (recorded in CLAUDE.md §3.11).
+  - **Docs:**
+    - README: a new "Accessibility and responsiveness" section, plus the Testing suite list.
+    - CLAUDE.md: the `TextField` iOS announcement, the rule that `Button` labels never truncate, the contrast test, and the `AccessibilityInfo` spy note.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → 73/73 suites, 1238/1238 tests.
+    - `npm run lint` → exit 0. `npx tsc --noEmit` → exit 0. `npx expo export --platform android` → exit 0 (to a scratch folder). `npx expo-doctor` → 20/20. `git diff --check` → clean.
+  - **Not verified on a device** (no emulator by the user's decision; Jest can't render real layouts or speech):
+    - actual rendering at about 320 dp width and on a tablet;
+    - TalkBack and VoiceOver order and speech;
+    - the iOS queued announcement as actually spoken;
+    - the tab bar at the largest font sizes (React Navigation's own layout).
+  - **Follow-ups (not done, larger than T39):**
+    - **APOD alt text.** The APOD API provides `alt` text, but `DiscoveryItem` drops it, so pictures are decorative. Adding it means a model and normaliser change plus a cache/favourites format consideration.
+    - **Pull-to-refresh** has no screen-reader alternative while content is shown. Reconnection refresh and Retry cover failures; an accessibility "Refresh" action on the lists could be added.
+    - Optional tablet grid columns.
+  - **No dependencies added.**
 
 ## T40 — Full QA pass and bug fixing
-- **Status:** NOT STARTED
+- **Status:** COMPLETED (2026-12-15) — automated QA done and all checks clean; the user's on-device checklist run (Expo Go, no emulator) is still REQUIRED
 - **Objective:** End-to-end check against the requirement checklist in `CLAUDE.md` §2; fix bugs.
 - **Prerequisites:** T37, T39
 - **Scope:** Standard checks, `npx expo-doctor`, `npx expo install --check`; walk the checklist; fix defects (split into follow-up tasks if large).
@@ -2331,6 +2452,65 @@ Keep this plan current: if a task turns out to be too big, split it (e.g. `T24a`
 - **Checks:** standard checks, expo-doctor.
 - **Manual verification:** User runs through the full checklist on a device.
 - **Expected outcome:** Submission-ready app.
+- **Outcome:**
+  - **Requirement audit.** Every item of CLAUDE.md §2 was checked against the code, tests and docs (table in the T40 report).
+    - **Met:** all mandatory app requirements (auth, navigation, Home, Details, state, favourites, styling, quality, offline-first 1–9).
+    - **Not done yet, planned:** README screenshots (T43) and the demo video (T44).
+    - **Optional, not done:** the bonus (T42).
+    - **Needs a device:** on-device behaviour.
+    - **Verified:** the GitHub repo `hansanaUOM/ORBITLY` is public (GitHub API 200). `AI_USAGE.md` contains two real human corrections (T12, T14a).
+  - **Defects fixed:**
+    1. **The README was out of date and partly false.**
+       - The status line said "Early development … features have not been built yet".
+       - Features rows said "not yet used by a screen" or "no UI yet", or that loading/error states existed only on Home.
+       - Tech stack said "discovery endpoints planned". There was a duplicate "Planned" folder tree, and the current tree had no `features/offline/`.
+       - "Planned: name on Home (T25)" was still listed.
+       - It claimed RTK Query refetches on reconnect, which contradicts D13.
+       - The T39 text wrongly said the card's screen-reader label includes the summary.
+       - Root cause: earlier tasks updated their own sections but not the summary sections. All corrected.
+    2. **Jest oversubscription** (the intermittent worker-exit warning and cold-run timeouts).
+       - Diagnosis:
+         - the in-band run exits cleanly with no open handles;
+         - the JS heap is 120–300 MB per worker (median 207 MB);
+         - the default 11 workers on a 7.7 GB machine gave 61 s runs with a warning in 1 of 3 runs; 2 workers gave 0 of 3 and were no slower.
+       - Fix: `jest.maxWorkers: "50%"`.
+       - Validation:
+         - a cold `--coverage` run after `--clearCache` passed with 0 timeouts (T37 had 19);
+         - warm runs take 17–19 s with no warning;
+         - one warning remained on a cold run (teardown timing under load; no handles open).
+       - No timeouts were raised and nothing was suppressed.
+  - **Reviewed, no change:**
+    - The unused template packages `expo-device`, `expo-symbols`, `expo-glass-effect` and `@expo/ui` are kept, with evidence in CLAUDE.md §3.12:
+      - `expo-glass-effect` is an `expo-router` dependency;
+      - `@expo/ui` and `expo-symbols` are optional peers of `expo-router`;
+      - `expo-device` is unreferenced;
+      - none has a plugin;
+      - removing them gains nothing and churns the lockfile.
+    - Security sweeps found nothing:
+      - no `console` calls in app code;
+      - no `http://` URLs;
+      - only the storage wrappers import AsyncStorage or SecureStore;
+      - tokens appear only in the auth feature;
+      - no TODOs.
+  - **Docs:**
+    - README: the corrections above, a new "Manual QA checklist (physical phone)" section (20 checks plus offline sections A–E), Contents, and the Jest note.
+    - CLAUDE.md:
+      - §10 statuses: D2/D3/D4/D9 → Applied; D6 → Applied, with "explicit user approval not recorded";
+      - §3.12 dependency decision;
+      - §3.11 worker count.
+    - AI_USAGE.md: log entries for T37–T40.
+  - **Checks (actual):**
+    - `npm test -- --watchAll=false` → **73/73 suites, 1238/1238 tests** (16.6 s).
+    - `npm run lint` → exit 0, no problems. `npx tsc --noEmit` → exit 0.
+    - `npx expo export --platform android` → exit 0 (to a scratch folder). `npx expo-doctor` → 20/20.
+    - `npx expo install --check` → "Dependencies are up to date". `git diff --check` → clean.
+  - **Remaining:**
+    - The user's run of the README manual QA checklist on a phone (Expo Go).
+    - T38's Maestro flow is still unexecuted.
+    - Screenshots (T43), demo video (T44), optional bonus (T42).
+    - Follow-ups from T39: APOD alt text; a screen-reader alternative to pull-to-refresh; optional tablet grid.
+    - External services (DummyJSON, Spaceflight News, NASA) must be reachable for live data; DummyJSON registration is simulated by design (D5).
+  - **No dependencies added or removed.**
 
 ---
 

@@ -31,10 +31,11 @@ export default function TabsLayout() {
           // Home renders its own hero header (safe-area top handled by <Screen>).
           headerShown: false,
           tabBarIcon: tabIcon('home'),
+          tabBarButtonTestID: 'tab-home',
         }}
       />
-      <Tabs.Screen name="favourites" options={{ title: 'Favourites', tabBarIcon: tabIcon('heart') }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: tabIcon('user') }} />
+      <Tabs.Screen name="favourites" options={{ title: 'Favourites', tabBarIcon: tabIcon('heart'), tabBarButtonTestID: 'tab-favourites' }} />
+      <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: tabIcon('user'), tabBarButtonTestID: 'tab-profile' }} />
     </Tabs>
   );
 }

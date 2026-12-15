@@ -98,7 +98,7 @@ export function DiscoveryCard({ item, onPress, style, testID = 'discovery-card' 
               </View>
             </View>
 
-            <ThemedText type="heading" numberOfLines={TITLE_LINES}>
+            <ThemedText type="heading" numberOfLines={TITLE_LINES} testID={`${testID}-title`}>
               {item.title}
             </ThemedText>
 
